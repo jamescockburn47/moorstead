@@ -2679,7 +2679,7 @@ export class Entities {
       // hurt flash
       const f = mob.flash > 0 ? 0.7 : 0;
       mob.model.group.traverse(o => {
-        if (o.isMesh && !o.material.emissiveIntensity) o.material.emissive.setRGB(f, 0, 0);
+        if (o.isMesh && o.material && o.material.emissive && !o.material.emissiveIntensity) o.material.emissive.setRGB(f, 0, 0);
       });
     }
     this.mobs = this.mobs.filter(m => !m.dead);
@@ -2748,7 +2748,7 @@ export class Entities {
     if (mob.model.wings) mob.model.wings.forEach((w, i) => { w.rotation.z = (i === 0 ? 1 : -1) * flap; });
     if (audio && Math.random() < 0.004) audio.mobAmbient(mob.type, distP);
     const f = mob.flash > 0 ? 0.7 : 0;
-    mob.model.group.traverse(o => { if (o.isMesh && !o.material.emissiveIntensity) o.material.emissive.setRGB(f, 0, 0); });
+    mob.model.group.traverse(o => { if (o.isMesh && o.material && o.material.emissive && !o.material.emissiveIntensity) o.material.emissive.setRGB(f, 0, 0); });
   }
 
   // boids-lite: cohesion, alignment an' a bit o' personal space, among t' same kind
