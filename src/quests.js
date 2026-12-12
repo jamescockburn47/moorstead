@@ -1891,7 +1891,8 @@ export class Quests {
 
   async updateCroft(dt) {
     const g = this.game, p = g.player.pos;
-    const plot = this.geo.village.plot;
+    const plot = this.geo && this.geo.village && this.geo.village.plot;
+    if (!plot) return;
     // a nudge t' first time tha sets foot on thi plot
     if (!this.croftToasted && p.x >= plot.x0 && p.x <= plot.x1 + 1 && p.z >= plot.z0 && p.z <= plot.z1 + 1) {
       this.croftToasted = true;

@@ -10,6 +10,7 @@
 // at grade (tiles laid straight over the rail columns). No plank bridges, no level crossings.
 import * as THREE from 'three';
 import { B, CHUNK, HEIGHT } from './defs.js';
+import { hash2i, mulberry32 } from './noise.js';
 
 const WINDOW = 220;        // chainage either side o' t' player kept dressed
 const REBUILD_MOVE = 80;   // rebuild when t' player's drifted this far
@@ -20,6 +21,41 @@ const STRIDE = 0.4;        // rasterise the centreline this fine so diagonals st
 // t' per-frame lerp allocates nowt ([22] hoist lesson); shared across every RoadLayer.
 const LANE_DRY = new THREE.Color(0x6e5a3e);
 const LANE_WET = new THREE.Color(0x4a3a26);
+
+// Procedural 16px Yorkshire packed-earth & gravel lane texture: neutral bright buff
+// so earthMat.color (LANE_DRY -> LANE_WET) tints it faithfully, matching the 16px
+// voxel atlas aesthetic instead of flat untextured polygons. Headless-safe.
+function makeLaneTexture() {
+  if (typeof document === 'undefined') return null;
+  const S = 16;
+  const c = document.createElement('canvas');
+  c.width = S; c.height = S;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const rng = mulberry32(0x4c414e45); // 'LANE' — deterministic across clients
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      // subtle wheel-rut bands at x=3..4 and x=11..12, grassy/stony grit along edges
+      const rut = (x === 3 || x === 4 || x === 11 || x === 12) ? -18 : 0;
+      const edge = (x === 0 || x === S - 1) ? -12 : 0;
+      const grit = Math.round((rng() - 0.5) * 34);
+      const pebble = rng() < 0.08 ? 22 : (rng() < 0.07 ? -22 : 0);
+      const v = Math.max(150, Math.min(255, 224 + rut + edge + grit + pebble));
+      const r = Math.min(255, v + 6);
+      const g = v;
+      const b = Math.max(0, v - 10);
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
 
 // Block sets for the lane. SOFT = natural soil the lane beds onto. BUILDING = structures the lane
 // must SKIRT (never tiled, never cleared). CLEAR = what the lane CARVES out of its column so nowt
@@ -44,7 +80,7 @@ const CLEAR = new Set([
 function clearAndGround(world, geo, x, z) {
   const rx = Math.round(x), rz = Math.round(z);
   const dem = geo.height(rx, rz);
-  if (!world.chunkAt(Math.floor(rx / CHUNK), Math.floor(rz / CHUNK))) return dem + 1;
+  if (!world.chunkAt(Math.floor(rx / CHUNK), Math.floor(rz / CHUNK))) return null;
   let softY = null, topSolid = null;
   for (let y = dem + 24; y >= dem - 16 && y > 1; y--) {
     const b = world.getBlock(rx, y, rz);
@@ -70,10 +106,15 @@ export class RoadLayer {
     this.meshes = [];
     this.timer = 0;
     this.lastPos = null;
-    this.earthMat = new THREE.MeshLambertMaterial({ color: 0x6e5a3e });  // packed-earth lane
-    // one shared flat tile: a 1-block-wide packed-earth slab, a touch under a full block so adjacent
-    // tiles show a hairline seam (reads as a row o' blocks, not a poured ribbon).
-    this.tileGeom = new THREE.BoxGeometry(0.98, 0.16, 0.98);
+    this._lastChunks = -1;
+    this._laneTex = makeLaneTexture();
+    this.earthMat = new THREE.MeshLambertMaterial({
+      color: 0x6e5a3e,
+      ...(this._laneTex ? { map: this._laneTex } : {}),
+    });  // packed-earth lane
+    // one shared flat tile: full 1-block flush slab with procedural earth/gravel texture
+    // so the lane reads as cohesive Yorkshire ground rather than floating plastic squares.
+    this.tileGeom = new THREE.BoxGeometry(1.004, 0.14, 1.004);
   }
 
   // nearest chainage on a given path to a point — coarse stride scan, only for t' window
@@ -95,8 +136,11 @@ export class RoadLayer {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.5;
-    // dress every lane near the player; rebuild only when she's drifted far enough
-    if (this.lastPos && Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) < REBUILD_MOVE && this.meshes.length) return;
+    // dress every lane near the player; rebuild when drifted OR when newly streamed chunks arrive
+    const chunkCount = (this.world && this.world.chunks) ? this.world.chunks.size : 0;
+    if (this.lastPos && Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) < REBUILD_MOVE &&
+        this.meshes.length && chunkCount === this._lastChunks) return;
+    this._lastChunks = chunkCount;
     this.clear();
     let any = false;
     for (const edge of this.geo.roadPaths()) {
@@ -140,12 +184,26 @@ export class RoadLayer {
 
     const mesh = new THREE.InstancedMesh(this.tileGeom, this.earthMat, place.length);
     const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3(1, 1, 1);
+    const up = new THREE.Vector3(0, 1, 0);
+    const col = new THREE.Color();
     for (let n = 0; n < place.length; n++) {
       const [x, y, z] = place[n];
-      m.makeTranslation(x + 0.5, y - 0.04, z + 0.5);   // top a whisker proud o' the surface, base sunk in
+      const h = hash2i(x, z, 0x524f);
+      // subtle deterministic tone jitter so consecutive lane tiles never read stamped
+      const tone = 0.93 + h * 0.14;
+      col.setRGB(tone, tone * (0.98 + hash2i(x, z, 0x5251) * 0.04), tone * 0.96);
+      mesh.setColorAt(n, col);
+      q.setFromAxisAngle(up, ((Math.floor(h * 4)) & 3) * (Math.PI * 0.5));
+      pos.set(x + 0.5, y - 0.045, z + 0.5);
+      m.compose(pos, q, scl);
       mesh.setMatrixAt(n, m);
     }
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.receiveShadow = true;
     mesh.frustumCulled = false;
     this.scene.add(mesh);
     this.meshes.push(mesh);
@@ -162,6 +220,7 @@ export class RoadLayer {
 
   dispose() {
     this.clear();
+    if (this._laneTex) { this._laneTex.dispose(); this._laneTex = null; }
     this.earthMat.dispose();
     this.tileGeom.dispose();
   }

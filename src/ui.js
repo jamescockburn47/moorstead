@@ -1988,7 +1988,7 @@ export class UI {
   toast(text, ms = 3500, kind = null) {
     const t = this.el('div', 'toast', this.toastBox, text);
     setTimeout(() => t.remove(), ms);
-    while (this.toastBox.children.length > 4) this.toastBox.firstChild.remove();
+    while (this.toastBox.children.length > 3) this.toastBox.firstChild.remove();
     if (kind === 'warn') {
       const a = this.game && this.game.audio;
       if (a && a.warnKnock) a.warnKnock();
