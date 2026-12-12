@@ -772,17 +772,28 @@ export class Sky {
                    * smoothstep(0.02, 0.18, dir.y);
           col += vec3(0.52, 0.58, 0.70) * (mw * uStarAmt * 0.07);
           float up = clamp(dir.y, 0.0, 1.0);
+          // Subtle Rayleigh horizon sun-glow scatter at low solar angles (warm atmospheric depth)
+          if (uGoldenCloud > 0.001) {
+            float sGlow = pow(max(0.0, dot(dir, uSunDir)), 4.0) * (1.0 - smoothstep(0.0, 0.55, up));
+            col += vec3(1.0, 0.58, 0.26) * (sGlow * uGoldenCloud * 0.28);
+          }
           if (up > 0.02) {
             vec2 uv = dir.xz / max(dir.y, 0.06) * 0.55 + uTime * vec2(0.012, 0.007);
             float n = fbm(uv);
+            // Painterly volumetric self-shadowing: sample cloud density slightly sunward
+            // so cumulus tops catch bright cream sunlight while bellies cool to slate-blue.
+            float nSun = fbm(uv + uSunDir.xz * 0.14);
             float cover = 0.62 - uClouds * 0.42;
             float cloud = smoothstep(cover, cover + 0.2, n) * smoothstep(0.05, 0.4, up);
-            vec3 cCol = cloudCol;
+            float puffShade = clamp((n - nSun) * 2.6 + 0.55, 0.0, 1.0);
+            vec3 cBelly = cloudCol * vec3(0.76, 0.80, 0.88);
+            vec3 cCrown = mix(cloudCol, vec3(1.0, 0.99, 0.96), 0.24) * (1.0 + 0.08 * (1.0 - uClouds));
+            vec3 cCol = mix(cBelly, cCrown, puffShade);
             if (uGoldenCloud > 0.001) {
               float sunRim = pow(max(0.0, dot(dir, uSunDir)), 2.0);
               cCol = mix(cCol, vec3(1.0, 0.72, 0.46), uGoldenCloud * (0.28 + 0.55 * sunRim));
             }
-            col = mix(col, cCol, cloud * 0.85);
+            col = mix(col, cCol, cloud * 0.86);
             // lightning blink: t' deck itself flashes white where there's cloud to catch it
             col = mix(col, vec3(1.0), uFlash * 0.6 * cloud);
           }

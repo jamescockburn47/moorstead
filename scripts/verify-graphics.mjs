@@ -462,17 +462,17 @@ ok(mesherSrc.includes('float shel = clamp((1.0 - vSnowExp * 0.6) + (1.0 - dot(vC
   '[D10] shelter signal from vSnowExp + vColor AO luminance (no new attributes)');
 ok(mesherSrc.includes('float wetEff = pow(uGroundWet, mix(1.7, 0.45, shel));'),
   '[D10] wetEff shapes uGroundWet: exposed (exp 1.7) dries first, AO corners (0.45) last');
-// [D6] puddle mask: threshold slides with uGroundWet, mirror-dark mix, rides wetEff
-ok(mesherSrc.includes('float pud = smoothstep(1.0 - uGroundWet * 1.4, 1.08 - uGroundWet * 1.4, bias * 0.5 + hol * 0.25 + csHash(vec2(floor(vSnowWX), floor(vSnowWZ))) * 0.3) * vSnowExp * step(0.9, vSnowUp) * wetEff;'),
-  '[D6] puddle formula: threshold slides with uGroundWet, hash-irregular edges, rides wetEff (hollows dry last)');
-ok(mesherSrc.includes('diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35 + uWetSky * 0.25, pud);'),
+// [D6] puddle mask: threshold slides with uGroundWet, mirror-dark mix, rides wetEff + isSolidTop (no puddles on vertical flora)
+ok(mesherSrc.includes('float pud = smoothstep(1.02 - uGroundWet * 0.58, 1.12 - uGroundWet * 0.58, bias * 0.5 + hol * 0.25 + csHash(vec2(floor(vSnowWX), floor(vSnowWZ))) * 0.3) * vSnowExp * step(0.9, vSnowUp) * isSolidTop * wetEff;'),
+  '[D6] puddle formula: calibrated threshold slides with uGroundWet, hash-irregular edges, rides wetEff & solid tops only');
+ok(mesherSrc.includes('diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.32 + uWetSky * 0.18, pud);'),
   '[D6] mirror-dark puddle mix — uWetSky BLACK on Plain gives darkening only, tint is Fine-only');
 // [9] Fine sheen: the RED-TEAM-VERIFIED-CORRECT fresnel (normal·view), injected before opaque_fragment
 ok(mesherSrc.includes('float fres = pow(1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0), 3.0);'),
   '[9] correct fresnel literal (normal·view, NOT [17]\'s wrong view-space-y term)');
-ok(mesherSrc.includes('outgoingLight += uSheen * wet * fres * uWetSky;')
+ok(mesherSrc.includes('outgoingLight += uSheen * wet * fres * uWetSky * isSolidTop * (0.26 + 0.74 * pud);')
   && mesherSrc.includes(".replace('#include <opaque_fragment>'"),
-  'sheen added to outgoingLight, injected BEFORE opaque_fragment (shared main() scope in r166 Lambert)');
+  'sheen added to outgoingLight on solid tops (strongest in puddles, zero grey wash on cutout flora)');
 // DRIVE: pure module (DOM-free), tier-flat darkening + Fine sky tint
 ok(src('../src/wetness.js').includes('export function stepGroundWet(w, rainAmount, warmth, dayness, dt)'),
   'stepGroundWet is a pure DOM-free drive in src/wetness.js (snow.js idiom)');
@@ -841,5 +841,11 @@ ok(pollenGate({ warmth: -0.5 }, 0.8, 0.8, 0) === 0, '[D16] no pollen in winter')
 ok(pollenGate({ warmth: 0.7 }, 0.8, 0.7, 0) > 0.3, '[D16] golden-hour summer pollen/midges active');
 ok(swallowGate({ warmth: 0.8 }, 0.8, 0.5) === 0, '[D17] swallows shelter in rain');
 ok(swallowGate({ warmth: 0.8 }, 0.8, 0) > 0.5, '[D17] swallows & skylark fly on warm dry summer days');
+
+// ---- Wave 6: calibrated puddles/cutout-flora exclusion + volumetric clouds + grounded animal shadows ----
+ok(mesherSrc.includes('float isSolidTop = step(0.01, vWet);'),
+  '[Wave6] isSolidTop masks puddles/grazing sheen/heavy snow off vertical cutout flora');
+ok(skySrc.includes('float nSun = fbm(uv + uSunDir.xz * 0.14);') && skySrc.includes('puffShade'),
+  '[Wave6] sky dome cumulus clouds self-shadow along uSunDir with cool undersides + sunlit crowns');
 
 console.log(`verify-graphics: ${n} assertions OK`);

@@ -203,8 +203,12 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         + '  float snow = mix(snowRaw * uSnowAmt, smoothstep(0.34, 0.5, snowRaw) * uSnowAmt, smoothstep(0.4, 0.8, uSnowAmt));\n'
         // [14](b) shadow-blue snow: AO'd snow (against walls, in crevices) cools toward blue.
         // vColor luminance is t' baked 4-level AO — occluded snow (low luminance) leans blue.
+        // Solid tops (vWet > 0) take full blanket cover; vertical cutout flora (vWet == 0,
+        // which bakes normal=[0,1,0] for ground shading) takes gentler hoarfrost dusting so
+        // winter heather & bracken stems stay natural rather than solid chalk-white cutouts.
+        + '  float isSolidTop = step(0.01, vWet);\n'
         + '  vec3 snowCol = mix(vec3(0.96, 0.98, 1.0), vec3(0.78, 0.85, 1.0), 1.0 - clamp(dot(vColor.rgb, vec3(0.33)), 0.0, 1.0));\n'
-        + '  diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snow * 1.25, 0.0, 1.0));\n'
+        + '  diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snow * mix(0.42, 1.25, isSolidTop), 0.0, 1.0));\n'
         // [14](c) frost sparkle: daylight twinkle on t' snow tops via t' SHARED sparkle-cell
         // helper. Fires only where t' snow wash is active (× snow), Fine-only (uSparkle 0 Plain).
         // scale 22 (sub-texel points, not 1/6-block tiles) + strength 0.18 + fast phase:
@@ -224,12 +228,12 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         + '  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62) * vec3(0.92, 0.96, 1.04), wet);\n'
         // [D6] puddles: hollowness (int part o' aWet) + soak-bias (fraction) + a hash
         // to break t' block-square edges; threshold slides wi' uGroundWet so puddles
-        // grow/shrink; mirror-dark mix toward diffuse*0.35 + uWetSky*0.25. uWetSky is
-        // BLACK on Plain (darkening only, no sky tint — tier-flat darkenin' by design);
-        // t' whole term rides wetEff so AO-dark hollows fill first an' dry last.
+        // grow/shrink in genuine hollows & tracks without flooding 100% of flat grass or
+        // vertical cutout plants (isSolidTop gates off vWet==0 flora). uWetSky is BLACK
+        // on Plain (darkening only, no sky tint — tier-flat darkenin' by design).
         + '  float hol = floor(vWet), bias = fract(vWet);\n'
-        + '  float pud = smoothstep(1.0 - uGroundWet * 1.4, 1.08 - uGroundWet * 1.4, bias * 0.5 + hol * 0.25 + csHash(vec2(floor(vSnowWX), floor(vSnowWZ))) * 0.3) * vSnowExp * step(0.9, vSnowUp) * wetEff;\n'
-        + '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.35 + uWetSky * 0.25, pud);\n'
+        + '  float pud = smoothstep(1.02 - uGroundWet * 0.58, 1.12 - uGroundWet * 0.58, bias * 0.5 + hol * 0.25 + csHash(vec2(floor(vSnowWX), floor(vSnowWZ))) * 0.3) * vSnowExp * step(0.9, vSnowUp) * isSolidTop * wetEff;\n'
+        + '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.32 + uWetSky * 0.18, pud);\n'
         // [D14] pale-underside flash: as a gust turns t' foliage it flashes momentarily paler —
         // t' silvery wave that reads at 100+ blocks where t' geometric sway is sub-pixel. Gated
         // by vSway (0 on grass tops/opaque, so ground never flashes) an' uWindAmt (0 = today).
@@ -252,7 +256,7 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
       // stone/cobble/wood texture stays sharp inside every lantern/torch/range pool, both tiers).
       .replace('#include <opaque_fragment>',
         '  float fres = pow(1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0), 3.0);\n'
-        + '  outgoingLight += uSheen * wet * fres * uWetSky;\n'
+        + '  outgoingLight += uSheen * wet * fres * uWetSky * isSolidTop * (0.26 + 0.74 * pud);\n'
         + '  if (uLampGlow > 0.001 && vLamp > 0.001) {\n'
         + '    float lp = vLamp * (0.52 + 0.48 * vLamp);\n'
         + '    outgoingLight += diffuseColor.rgb * (lp * uLampGlow * vec3(1.32, 0.78, 0.30));\n'

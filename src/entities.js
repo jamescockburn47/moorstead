@@ -100,6 +100,7 @@ function makeSheep() {
 
 function makeGrouse() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.28, 0.34));
   const body = box(0.34, 0.3, 0.5, 0x6e3a26); body.position.y = 0.32; g.add(body);
   const head = box(0.18, 0.18, 0.18, 0x7a4630); head.position.set(0, 0.52, 0.28); g.add(head);
   const comb = box(0.1, 0.05, 0.1, 0xd03a2a); comb.position.set(0, 0.62, 0.28); g.add(comb);
@@ -115,6 +116,7 @@ function makeGrouse() {
 
 function makeHare() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.28, 0.40));
   const body = box(0.34, 0.36, 0.6, 0x8a6e4e); body.position.y = 0.32; g.add(body);
   const head = box(0.24, 0.24, 0.24, 0x96785a); head.position.set(0, 0.52, 0.36); g.add(head);
   for (const x of [-0.07, 0.07]) {
@@ -250,6 +252,7 @@ function makeWreck() {
 
 function makeCow() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.72, 0.96));
   const body = box(1.0, 0.8, 1.5, 0x5a4632); body.position.y = 0.9; g.add(body);
   const patch = box(1.02, 0.5, 0.8, 0xe8e2d4); patch.position.set(0, 1.0, 0.1); g.add(patch); // a white flank
   const head = box(0.46, 0.46, 0.5, 0x4a3a28); head.position.set(0, 1.15, 0.95); g.add(head);
@@ -281,6 +284,7 @@ function makeBull() {
 
 function makeLlama() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.58, 0.78));
   // tall, slim body in cream wool
   const body = box(0.85, 0.85, 1.2, 0xead8b6); body.position.y = 1.1; g.add(body);
   // long neck reaching up
@@ -308,6 +312,7 @@ function makeLlama() {
 
 function makePony() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.68, 0.96));
   // a stocky moorland pony — bay brown wi' black points (mane, tail, lower legs),
   // a mealy muzzle an' feathered fetlocks. Built an' eyeballed frae two angles afore shipping.
   const BODY = 0x4d3925, BELLY = 0x402f1d, PT = 0x161009, MEALY = 0xa08a6a, HOOF = 0x0d0a07;
@@ -345,6 +350,7 @@ function makePony() {
 // ---- companions: dog, cat, pig, rat ----
 function makeDog() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.34, 0.56));
   const DARK = 0x20242a, WHITE = 0xe6e2d6;
   const body = box(0.42, 0.42, 0.9, DARK); body.position.y = 0.5; g.add(body);
   const bib = box(0.44, 0.32, 0.42, WHITE); bib.position.set(0, 0.46, 0.3); g.add(bib);
@@ -365,6 +371,7 @@ function makeDog() {
 
 function makeCat() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.24, 0.42));
   const FUR = 0x4a4038;
   const body = box(0.28, 0.3, 0.62, FUR); body.position.y = 0.42; g.add(body);
   const head = box(0.28, 0.26, 0.26, FUR); head.position.set(0, 0.56, 0.4); g.add(head);
@@ -381,6 +388,7 @@ function makeCat() {
 
 function makePig() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.46, 0.62));
   const PINK = 0xd29a90, DARK = 0xae766c;
   const body = box(0.62, 0.56, 0.95, PINK); body.position.y = 0.55; g.add(body);
   const head = box(0.42, 0.4, 0.36, PINK); head.position.set(0, 0.56, 0.62); g.add(head);
