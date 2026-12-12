@@ -142,7 +142,7 @@ class PackTests(unittest.TestCase):
         self.assertEqual((migrated.state(), self.cells()), before)
         self.assertTrue(migrated.apply("ahenry", command)["duplicate"])
         with migrated.connect() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
             self.assertEqual(list(db.execute("SELECT * FROM checkpoint")), checkpoint)
         self.apply("undo")
         self.assertEqual(self.cells(), [])

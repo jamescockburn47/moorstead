@@ -3,7 +3,7 @@
 import assert from 'node:assert';
 import { Gen, MOORS_SEED } from '../src/worldgen.js';
 import { B, WATER_LEVEL } from '../src/defs.js';
-import { npcVoxelPos, townAnchor, steerWalk, walkableStep, npcActivity, surfaceHeight, __resetSurfCache, idHash, waiterRank, waitMode, PLATFORM_CAP, WAIT_LEAD, platformPoint, roadWaypoints, ridesThisLeg, RIDE_PACE, RosterClient, railWaitMode, RAIL_WAIT_LEAD } from '../src/roster.js';
+import { npcVoxelPos, townAnchor, steerWalk, walkableStep, npcActivity, surfaceHeight, __resetSurfCache, idHash, waiterRank, waitMode, PLATFORM_CAP, WAIT_LEAD, platformPoint, roadWaypoints, multiHopRoadWaypoints, ridesThisLeg, RIDE_PACE, RosterClient, railWaitMode, RAIL_WAIT_LEAD } from '../src/roster.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const geo = new Gen(MOORS_SEED).geo;
@@ -195,6 +195,11 @@ __resetSurfCache();
   // an unconnected pair -> null (she falls back to a direct walk, no phantom lane)
   ok(roadWaypoints(townAnchor('Castleton', geo), townAnchor('Egton', geo), geo) === null,
     'roadWaypoints null for an unconnected village pair (Castleton / Egton)');
+  // multi-hop lane BFS joins Castleton -> Egton via intermediate villages so riders keep to lanes
+  const mh = multiHopRoadWaypoints(townAnchor('Castleton', geo), townAnchor('Egton', geo), geo);
+  ok(Array.isArray(mh) && mh.length >= 4, 'multiHopRoadWaypoints chains parish lanes across multi-village hops');
+  const mountedAct = npcActivity({ home: 'Castleton', state: { kind: 'walk', from: 'Castleton', to: 'Danby' } }, null, true);
+  ok(mountedAct.short.includes('(horse)') && mountedAct.full.includes('riding a pony'), 'npcActivity reports horse travel when mounted');
 }
 
 // --- ridesThisLeg: who saddles up for a leg — deterministic, role + distance weighted ----------

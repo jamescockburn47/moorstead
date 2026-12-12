@@ -6,7 +6,7 @@ import re
 ROOM = "family-freeplay"
 SEED = 419947177  # strSeed('t-moors-1900'), the client generator's MOORS_SEED.
 PROTOCOL = 1
-CONTENT_VERSION = 7
+CONTENT_VERSION = 8
 LIMIT = 8192
 MAX_CELLS = 8_000_000
 MAX_CHUNKS = 1024
@@ -58,6 +58,7 @@ def validate_command(value):
         "edit": {"edits"}, "blast": {"bomb", "center"},
         "weapon": {"weapon", "center"}, "build": {"shape", "origin", "rotation", "block"},
         "vehicle-convert": {"core", "from", "to", "mode"}, "vehicle-edit": {"vehicleId"},
+        "npc-spawn": {"role", "name", "pos"}, "npc-remove": {"npcId"},
         "undo": set(), "reset": {"confirm"}, "restore": {"confirm"},
     }
     if not isinstance(kind, str) or kind not in extra:
@@ -99,6 +100,13 @@ def validate_command(value):
         from freeplay_vehicles import valid_id
         if not valid_id(value["vehicleId"]):
             raise Refused("vehicle", "Invalid vehicle identifier.")
+    elif kind == "npc-spawn":
+        from freeplay_npcs import validate_spawn
+        validate_spawn(value)
+    elif kind == "npc-remove":
+        from freeplay_npcs import valid_id
+        if not valid_id(value["npcId"]):
+            raise Refused("npc", "Invalid townsperson identifier.")
     elif kind == "edit":
         edits = value["edits"]
         if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDIT:

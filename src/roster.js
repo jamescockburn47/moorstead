@@ -119,6 +119,7 @@ export function townAnchor(name, geo) {
 // edge within tolerance. Returns the edge's pts re-ordered to run FROM `from` TO `to` (reversed if
 // the edge was stored to->from), so a walker can follow them in order. Pure; geo caches the net.
 const ROAD_MATCH_TOL = 36;     // an anchor must sit within this of an edge end to count as that end
+// Direct edge only (exported contract): returns the single road edge joining from->to, or null.
 export function roadWaypoints(from, to, geo) {
   if (!from || !to || typeof geo.roadPaths !== 'function') return null;
   let best = null;
@@ -136,6 +137,51 @@ export function roadWaypoints(from, to, geo) {
   return best.reversed ? best.pts.slice().reverse() : best.pts;
 }
 
+// Multi-hop parish lane routing (up to 4 hops via BFS over geo.roadPaths()) so mounted riders
+// and walkers follow actual winding lanes even when travelling across 2-3 villages.
+export function multiHopRoadWaypoints(from, to, geo, maxHops = 4) {
+  const direct = roadWaypoints(from, to, geo);
+  if (direct) return direct;
+  if (!from || !to || typeof geo.roadPaths !== 'function') return null;
+  const edges = geo.roadPaths();
+  if (!edges || !edges.length) return null;
+  const close = (a, b) => Math.hypot(a.x - b.x, a.z - b.z) <= ROAD_MATCH_TOL;
+  // Queue entries: { endPt, chain: [{ pts, rev }, ...] }
+  const queue = [];
+  const visited = new Set();
+  for (let i = 0; i < edges.length; i++) {
+    const pts = edges[i].path && edges[i].path.pts;
+    if (!pts || pts.length < 2) continue;
+    if (close(pts[0], from)) { queue.push({ pt: pts[pts.length - 1], chain: [{ pts, rev: false }] }); visited.add(i + ':0'); }
+    if (close(pts[pts.length - 1], from)) { queue.push({ pt: pts[0], chain: [{ pts, rev: true }] }); visited.add(i + ':1'); }
+  }
+  while (queue.length) {
+    const cur = queue.shift();
+    if (close(cur.pt, to)) {
+      const merged = [];
+      for (const seg of cur.chain) {
+        const list = seg.rev ? seg.pts.slice().reverse() : seg.pts;
+        for (let k = merged.length ? 1 : 0; k < list.length; k++) merged.push(list[k]);
+      }
+      return merged;
+    }
+    if (cur.chain.length >= maxHops) continue;
+    for (let i = 0; i < edges.length; i++) {
+      const pts = edges[i].path && edges[i].path.pts;
+      if (!pts || pts.length < 2) continue;
+      if (!visited.has(i + ':0') && close(pts[0], cur.pt)) {
+        visited.add(i + ':0');
+        queue.push({ pt: pts[pts.length - 1], chain: [...cur.chain, { pts, rev: false }] });
+      }
+      if (!visited.has(i + ':1') && close(pts[pts.length - 1], cur.pt)) {
+        visited.add(i + ':1');
+        queue.push({ pt: pts[0], chain: [...cur.chain, { pts, rev: true }] });
+      }
+    }
+  }
+  return null;
+}
+
 function _spread(id) {
   const h = idHash(id);
   const a = h / 4294967295 * Math.PI * 2;
@@ -150,11 +196,15 @@ function _spread(id) {
 // round) saddle up more often than a townsfolk villager. Short hops are always walked — you don't
 // fetch a pony to nip next door. `from`/`to` are town names, as the walk branch passes them.
 const RIDE_MIN_DIST = 80;          // blocks: legs shorter than this are always walked
-export const RIDE_PACE = 3.5;      // blocks/sec a mounted NPC trots a lane (vs ~2.2 walking) — live-tunable
+export const RIDE_PACE = 4.0;      // blocks/sec a mounted NPC trots a lane (vs ~2.2 walking) — brisk & lively
 const RIDE_SEAT_LIFT = 1.0;        // blocks the rider sits above the pony's standing pos (on her back)
 const RIDE_BASE = 0.225;           // a generic villager's chance on a ride-eligible leg
-// trades that keep/ride a pony — each adds to the base chance (tuned so the cast lands ~20–30%).
-const RIDE_ROLE_BONUS = { drover: 0.22, farmer: 0.16, gentry: 0.18, doctor: 0.14, parson: 0.13, carrier: 0.20, squire: 0.18 };
+// trades that keep/ride a pony — each adds to the base chance (generic villagers remain ~20–30%).
+const RIDE_ROLE_BONUS = {
+  drover: 0.26, farmer: 0.20, gentry: 0.22, doctor: 0.18, parson: 0.16, carrier: 0.24, squire: 0.22,
+  ostler: 0.26, carter: 0.20, shepherd: 0.16, gamekeeper: 0.18, constable: 0.18,
+  'market trader': 0.15, blacksmith: 0.12, postmistress: 0.14, rambler: 0.12,
+};
 export function ridesThisLeg(npc, from, to, geo) {
   const a = townAnchor(from, geo), b = townAnchor(to, geo);
   if (!a || !b) return false;                                  // unknown place -> walk (safe)
@@ -249,7 +299,7 @@ export function npcVoxelPos(npc, nowEff, geo) {
 // `full` for chat. Grounded in the REAL state (where + mode + destination) so a body can ask and
 // get the truth, with the LLM's own intent quoted as the voice. `ride` is the client-side committed
 // rail journey, which overrides the brain state while she's actually aboard the visible train.
-export function npcActivity(d, ride) {
+export function npcActivity(d, ride, mounted = false) {
   const st = (d && d.state) || {};
   const intent = ((d && d.intent) || '').trim();
   const home = (d && d.home) || st.place || '';
@@ -266,8 +316,8 @@ export function npcActivity(d, ride) {
     where = `taking the ${st.line} train to ${st.toStn}`;
     short = `→ ${st.toStn} (train)`;
   } else if (st.kind === 'walk') {
-    where = `walking over to ${st.to}`;
-    short = `→ ${st.to}`;
+    where = mounted ? `riding a pony over to ${st.to}` : `walking over to ${st.to}`;
+    short = mounted ? `→ ${st.to} (horse)` : `→ ${st.to}`;
   } else {                                            // 'at'
     const place = st.place || home || 'the village';
     if (home && place !== home) { where = `at ${place}, away from home in ${home}`; short = `at ${place}`; }
@@ -539,9 +589,14 @@ export class RosterClient {
   // rides ON the back (not through it, not floating).
   _seatRider(e) {
     const pony = e._pony, m = e.mob; if (!pony || !m) return;
+    const trotBob = Math.abs(Math.sin(pony.walkPhase || 0)) * 0.07;
     m.pos.x = pony.pos.x; m.pos.z = pony.pos.z;
-    m.pos.y = pony.pos.y + RIDE_SEAT_LIFT;               // up on her back
+    m.pos.y = pony.pos.y + RIDE_SEAT_LIFT + trotBob;     // up on her back with natural trot bounce
     m.yaw = pony.yaw;                                    // face the way the pony trots
+    m.walkPhase = 0;                                     // seated, not marching in place
+    if (m.model && m.model.legs) {
+      for (const leg of m.model.legs) leg.rotation.x = -0.38; // seated astride angle
+    }
   }
 
   // Draw + animate the driven pony (the entities AI skips a `ridden` mob, so we own its model).
@@ -570,6 +625,9 @@ export class RosterClient {
       this.game.entities.scene.remove(pony.model.group);
       pony.dead = true;                                  // culled from entities.mobs next frame
     }
+    if (e.mob && e.mob.model && e.mob.model.legs) {
+      for (const leg of e.mob.model.legs) leg.rotation.x = 0; // restore standing legs on dismount
+    }
     e._pony = null;
   }
 
@@ -588,7 +646,7 @@ export class RosterClient {
     for (const [, e] of this.npcs) {
       const m = e.mob; if (!m) continue;
       const grp = m.model && m.model.group;
-      const act = npcActivity(e.data, e.ride);
+      const act = npcActivity(e.data, e.ride, !!e._pony);
       m.activity = act.full; m.activityShort = act.short;
       if (!m.village) m.village = e.data.home || (e.data.state && e.data.state.place) || null;
       // Hailed: face the player and hold; her errand (ride timer included) resumes when chat closes.
@@ -631,7 +689,7 @@ export class RosterClient {
             // resolve the lane ONCE per leg — it's stable for the whole leg. (It was being recomputed
             // every frame for every walker, and a reverse-stored edge re-allocated a full copy of its
             // path each time: needless work + GC churn across the moor.)
-            e._roadLane = roadWaypoints(from, to, this.geo);
+            e._roadLane = multiHopRoadWaypoints(from, to, this.geo);
             if (ridesThisLeg(e.data, s.from, s.to, this.geo)) this._spawnMount(e, m.pos);
             else this._despawnMount(e);
           }
@@ -903,11 +961,23 @@ export class RosterClient {
 
     if (grp && !grp.visible) grp.visible = true;
 
-    if (ride.phase === 'done') {                            // alighted — walk off the platform into town
+    if (ride.phase === 'done') {                            // alighted — walk off the platform well INTO town
       const town = townAnchor(ride.to, this.geo);
       if (!town) { e.ride = null; return; }
-      if ((m.pos.x - town.x) ** 2 + (m.pos.z - town.z) ** 2 < 9) { e.ride = null; return; }  // home in town -> resync
-      this._walkTo(m, town, dt);
+      if (!ride._exitGoal) {
+        const sp = _spread(e.data.id);
+        let gx = town.x + sp.dx * 2.2, gz = town.z + sp.dz * 2.2;
+        const pp = platformPoint(this.world, this.geo, ride.line, ride.to);
+        if (pp && Math.hypot(gx - pp.x, gz - pp.z) < 14) {
+          // Step away from the rail platform into the village green/streets so folk don't linger on tracks
+          const ox = -(pp.nx || 0), oz = -(pp.nz || 0);
+          gx = pp.x + ox * 16 + (pp.tx || 0) * sp.dx;
+          gz = pp.z + oz * 16 + (pp.tz || 0) * sp.dz;
+        }
+        ride._exitGoal = { x: gx, z: gz };
+      }
+      if ((m.pos.x - ride._exitGoal.x) ** 2 + (m.pos.z - ride._exitGoal.z) ** 2 < 9 || ride.t > 35) { e.ride = null; return; }
+      this._walkTo(m, ride._exitGoal, dt, 2.4);
       return;
     }
 
@@ -917,16 +987,9 @@ export class RosterClient {
       this._walkTo(m, platformPoint(this.world, this.geo, ride.line, ride.from) || a, dt);
       return;
     }
-    // Keep ride.dep aimed at a train the VISIBLE service can actually make: the
-    // brain's booked dep is its LOGICAL departure and often doesn't line up with
-    // when the one visible train next dwells at `from`. Re-aim to the real next
-    // dwell when the booked dep is already past (she'd have missed it) or is
-    // further out than a whole cycle (a terminus booking that would strand her).
-    // Reset the phase clock only when the TARGET dwell actually changes, so the
-    // 1500s timeout still tracks the current attempt without being reset every
-    // frame. (James 2026-07-04: booked but never boarded.)
     const nowSec = Date.now() / 1000;
-    if (ride.dep == null || nowSec > ride.dep + 30 || ride.dep - nowSec > 1400) {
+    const trainHereNow = !!(vt && vt.dwelling && vt.station === ride.from);
+    if (!trainHereNow && (ride.dep == null || nowSec > ride.dep + 15 || ride.dep - nowSec > 1400)) {
       const due = this._nextTrainCall(ride.line, ride.from);
       if (due != null) {
         const target = Math.round(nowSec + due);
@@ -934,17 +997,19 @@ export class RosterClient {
         ride.dep = nowSec + due;
       }
     }
-    // Booked journey: they live in the village until the LAST minute, then ALL set off
-    // together (no stagger) so they arrive by the rail no more than ~30s before the
-    // train (James 2026-07-04). The lead is DISTANCE-based (walk time from the village +
-    // ~20s), identical for every NPC of this (line, from), so they leave in step and
-    // reach the platform at the same time — not a trickle.
+    // Booked journey: stay in the village until just before departure (capped <= 60s lead),
+    // AND enforce PLATFORM_CAP so at most 2 passengers loiter on a platform before the train
+    // is actually pulling in (~14s out or dwelling). Stops stations turning into crowds.
     const pt = platformPoint(this.world, this.geo, ride.line, ride.from) || a;
-    const lead = Math.min(150, Math.hypot(a.x - pt.x, a.z - pt.z) / 2.0 + 22);
-    const bm = railWaitMode(Date.now() / 1000, ride.dep, lead);
-    if (bm === 'potter') {
+    const distToPlat = Math.hypot(m.pos.x - pt.x, m.pos.z - pt.z);
+    const lead = Math.min(60, distToPlat / 2.4 + 14);
+    const bm = railWaitMode(nowSec, ride.dep, lead);
+    const group = (rankMap && rankMap.get(ride.line + '|' + ride.from)) || [e.data.id];
+    const rank = waiterRank(e.data.id, group);
+    const secsToDep = ride.dep != null ? ride.dep - nowSec : 999;
+    if (bm === 'potter' || (bm === 'approach' && rank >= PLATFORM_CAP && secsToDep > 14 && !trainHereNow)) {
       const sp = _spread(e.data.id);
-      this._potterAt(m, { x: a.x + sp.dx, z: a.z + sp.dz }, this._nowEff(), dt);
+      this._potterAt(m, { x: a.x + sp.dx * 1.6, z: a.z + sp.dz * 1.6 }, this._nowEff(), dt);
       return;
     }
     if (bm === 'approach') {
@@ -956,20 +1021,19 @@ export class RosterClient {
         if (pt.nx != null) m.yaw = Math.atan2(pt.nx, pt.nz);            // face the rail
         npcMove(m, 0, 0, this.world, dt);                              // stand and wait (gravity settles)
       } else {
-        this._walkTo(m, target, dt);
+        this._walkTo(m, target, dt, 2.5);
       }
       return;
     }
     // (bm === null: dep-less legacy brain — ranked waitMode below still applies)
     const due = this._nextTrainCall(ride.line, ride.from);
-    const group = (rankMap && rankMap.get(ride.line + '|' + ride.from)) || [e.data.id];
-    const mode = waitMode(due, waiterRank(e.data.id, group));
+    const mode = waitMode(due, rank);
     if (mode === 'potter') {                                // wait in town, dispersed like resting folk (not clumped on the marker)
       const sp = _spread(e.data.id);
-      this._potterAt(m, { x: a.x + sp.dx, z: a.z + sp.dz }, this._nowEff(), dt);
+      this._potterAt(m, { x: a.x + sp.dx * 1.6, z: a.z + sp.dz * 1.6 }, this._nowEff(), dt);
       return;
     }
-    this._walkTo(m, platformPoint(this.world, this.geo, ride.line, ride.from) || a, dt);   // approach the platform
+    this._walkTo(m, pt, dt, 2.5);   // approach the platform
   }
 
   // Walk a streamed mob toward a point at a steady pace, grounded on the built surface. Used only
@@ -1058,16 +1122,37 @@ export class RosterClient {
   // a wander over a WIDE radius (roams the streets, not a tight shuffle on the marker),
   // re-aimed every ~7–20s. Used by resting 'at' folk AND by rail travellers waiting for a
   // train that isn't due yet (so they live in the village, not loiter on the platform).
+  _nearStationPlatform(x, z, minDist = 11) {
+    if (!this._stationPts) {
+      this._stationPts = [];
+      if (typeof this.geo.railLines === 'function' && typeof this.geo.railPaths === 'function') {
+        for (const ln of this.geo.railLines()) {
+          for (const st of ln.stops) {
+            const pp = platformPoint(this.world, this.geo, ln.name, st.name);
+            if (pp) this._stationPts.push(pp);
+          }
+        }
+      }
+    }
+    const r2 = minDist * minDist;
+    for (const pp of this._stationPts) {
+      const dx = x - pp.x, dz = z - pp.z;
+      if (dx * dx + dz * dz < r2) return true;
+    }
+    return false;
+  }
+
   _potterAt(m, anchor, nowEff, dt) {
     if (m._ambleT == null || nowEff > m._ambleT) {
       m._ambleT = nowEff + 7 + Math.random() * 13;                 // longer legs -> real strolls
       const fromG = this.geo.height(Math.round(anchor.x), Math.round(anchor.z));
-      // pick a walkable spot up to ~18 blocks off the anchor — try a few headings so a big
-      // radius still finds open ground (streets/greens) rather than stalling against a wall.
+      // pick a walkable spot up to ~20 blocks off the anchor — avoid railway platforms so idle
+      // townsfolk stroll the village green, cottages, and lanes instead of crowding stations.
       let found = false;
-      for (let tryN = 0; tryN < 5 && !found; tryN++) {
-        const r = 4 + Math.random() * 14, ang = Math.random() * Math.PI * 2;
+      for (let tryN = 0; tryN < 8 && !found; tryN++) {
+        const r = 5 + Math.random() * 15, ang = Math.random() * Math.PI * 2;
         const cx = anchor.x + Math.cos(ang) * r, cz = anchor.z + Math.sin(ang) * r;
+        if (this._nearStationPlatform(cx, cz, 11)) continue;
         if (walkableStep(this.world, this.geo, cx, cz, fromG)) { m._ambleDX = Math.cos(ang) * r; m._ambleDZ = Math.sin(ang) * r; found = true; }
       }
       if (!found) { m._ambleDX = 0; m._ambleDZ = 0; }

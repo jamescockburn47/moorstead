@@ -4,6 +4,7 @@ import { FUTURE_BLOCKS, getFutureIconURL } from './future-blocks.js';
 import { WEAPONS } from './weapons.js';
 import { BUILD_SHAPES, BRUSH_SIZES } from './build-shapes.js';
 import { playGuide } from './help-ui.js';
+import { npcRoleById } from './npc-catalogue.js';
 
 export function element(tag, className, text, parent) {
   const el = document.createElement(tag); el.className = className || '';
@@ -55,6 +56,8 @@ export class FreeplayUI {
     button(tools, 'Bombs', () => this.open('bombs'));
     button(tools, 'Weapons', () => this.open('weapons'));
     this.garage=button(tools,'Vehicles',()=>this.open('vehicles'));
+    this.peopleBtn=button(tools,'People',()=>this.open('people'));
+    this.talk=button(tools,'Talk',()=>actions.talkNearest?.(),'fp-primary');this.talk.hidden=true;
     this.fly = button(tools, 'Fly', () => actions.fly());
     this.undo = button(tools, 'Undo', () => actions.undo());
     this.army=button(tools,'Army',()=>this.open('battle'));this.army.hidden=true;
@@ -98,6 +101,7 @@ export class FreeplayUI {
     this.selected = value;
     const blocks=[...FUTURE_BLOCKS,...BLOCK_CATALOGUE];
     const name = value.type === 'build' ? BUILD_SHAPES.find(row=>row.id===value.shape)?.name + (value.size?' '+value.size:'')+' · '+(value.rotation||0)*90+'°'
+      : value.type === 'npc' ? (value.name || npcRoleById(value.role)?.name || 'Townsperson') + ' (place)'
       : value.type === 'weapon' ? WEAPONS.find(row=>row.id===value.id)?.name
       : value.type === 'block' ? blocks.find(row => row.id === value.id)?.name : BOMBS.find(row => row.id === value.id)?.name;
     this.selection.textContent = (name || 'Choose a block') + ' · ∞';
@@ -108,8 +112,10 @@ export class FreeplayUI {
   rotateBuild(){if(this.selected.type==='build')this.select({...this.selected,rotation:((this.selected.rotation||0)+1)%4});}
   open(kind, topic) {
     this.actions.pause(true); document.exitPointerLock?.(); this.panelContent.replaceChildren();
-    this.panelTitle.textContent = {build:'Build anything',bombs:'The bomb cupboard',weapons:'The sci-fi armoury',menu:'Our shared moor',map:'Find each other',vehicles:'Build and drive',battle:'The battlefield',help:'How to play'}[kind];
+    this.panelTitle.textContent = {build:'Build anything',bombs:'The bomb cupboard',weapons:'The sci-fi armoury',people:'Town folk & animals',talk:'Have a natter',menu:'Our shared moor',map:'Find each other',vehicles:'Build and drive',battle:'The battlefield',help:'How to play'}[kind];
     if(kind==='help')playGuide(this.panelContent,topic);
+    if(kind==='people')this.actions.people?.(this.panelContent);
+    if(kind==='talk')this.actions.talk?.(this.panelContent,topic);
     if(kind==='battle')this.actions.battle(this.panelContent);
     if(kind==='vehicles')this.actions.vehicles(this.panelContent);
     if (kind === 'map') this.actions.map(this.panelContent);

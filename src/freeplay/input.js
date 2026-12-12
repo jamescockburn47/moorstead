@@ -19,6 +19,8 @@ export class FreeplayInput {
         if (e.code==='KeyB') game.ui.open('build');
         if (e.code==='KeyX') game.ui.open('bombs');
         if (e.code==='KeyG') game.ui.open('weapons');
+        if (e.code==='KeyP') game.ui.open('people');
+        if (e.code==='KeyT') game.talkNearest?.();
         if (e.code==='KeyR') game.ui.rotateBuild();
         if (e.code==='KeyE') game.vehicles?.interact(game.actions.target());
         if (e.code==='KeyV') game.vehicles?.toggleView();

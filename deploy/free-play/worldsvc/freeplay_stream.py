@@ -6,6 +6,7 @@ import logging
 from fastapi import WebSocketDisconnect
 
 from freeplay_builds import MAX_BUILD
+from freeplay_npcs import MAX_NPCS
 from freeplay_vehicles import MAX_VEHICLES, MAX_VEHICLE_CELLS
 from freeplay_rules import (BATCH_SIZE, CONTENT_VERSION, MAX_CELLS, MAX_CHUNKS, MAX_EDIT,
                             PROTOCOL, ROOM, SEED, packed)
@@ -44,7 +45,8 @@ async def send_snapshot(peer, store, players, pilots=None):
                      "room": ROOM, "seed": SEED, **state, "players": players,
                      "limits": {"maxCells": MAX_CELLS, "maxChunks": MAX_CHUNKS,
                                 "maxEdit": MAX_EDIT, "maxBuild": MAX_BUILD,
-                                "maxVehicles": MAX_VEHICLES, "maxVehicleCells": MAX_VEHICLE_CELLS}})
+                                "maxVehicles": MAX_VEHICLES, "maxVehicleCells": MAX_VEHICLE_CELLS,
+                                "maxNpcs": MAX_NPCS}})
     batches = store.snapshot(BATCH_SIZE)
     try:
         for edits in batches:
@@ -54,6 +56,8 @@ async def send_snapshot(peer, store, players, pilots=None):
         batches.close()
     for vehicle in store.vehicles():
         await peer.send({"type": "vehicle-snapshot", "vehicle": {**vehicle, "pilot": (pilots or {}).get(vehicle["id"])}})
+    for npc in store.npcs():
+        await peer.send({"type": "npc-snapshot", "npc": npc})
     await peer.send({"type": "ready", "epoch": state["epoch"], "revision": state["revision"]})
 
 
@@ -63,7 +67,7 @@ async def send_operation(peer, result, store, pilots=None):
         if key in result:
             begin[key] = result[key]
     begin.update(type="begin", count=result["count"] if result["replace"] else len(result["changes"]),
-                 vehicleCount=result["vehicleCount"])
+                 vehicleCount=result["vehicleCount"], npcCount=result["npcCount"])
     await peer.send(begin)
     if result["replace"]:
         batches = store.snapshot(BATCH_SIZE)
@@ -83,6 +87,11 @@ async def send_operation(peer, result, store, pilots=None):
         await peer.send({"type": "vehicle-delta", "epoch": result["epoch"], "revision": result["revision"],
                          "vehicleId": vehicle_id,
                          "vehicle": {**vehicle, "pilot": (pilots or {}).get(vehicle_id)} if vehicle else None})
+    npc_rows = ({npc["id"]: npc for npc in store.npcs()}
+                if result["replace"] else result.get("npcChanges", {}))
+    for npc_id, npc in npc_rows.items():
+        await peer.send({"type": "npc-delta", "epoch": result["epoch"], "revision": result["revision"],
+                         "npcId": npc_id, "npc": npc})
     await peer.send({"type": "commit", **{key: result[key] for key in
                     ("epoch", "revision", "requestId", "history", "checkpoint")}})
 

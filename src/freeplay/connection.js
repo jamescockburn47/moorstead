@@ -3,6 +3,7 @@ import { integer, validCells, validHistory, validPosition, versioned } from './p
 import { OverrideStore } from './terrain-overrides.js';
 import { validVehicle, validPose, MAX_VEHICLES } from './vehicle-data.js';
 import { validBattleState, validBattleEvent } from './battle-protocol.js';
+import { validNpc, MAX_NPCS } from './npc-catalogue.js';
 
 export class FreeplayConnection {
   constructor(auth, callbacks, Socket = WebSocket) {
@@ -57,7 +58,7 @@ export class FreeplayConnection {
   }
   startStage(meta, snapshot = false) {
     if (this.stage || !versioned(meta) || !integer(meta.count, 0, FREEPLAY.maxCells)) throw new Error('Invalid world transfer');
-    this.stage = { meta, snapshot, store: new OverrideStore(), received: 0, vehicles: new Map() };
+    this.stage = { meta, snapshot, store: new OverrideStore(), received: 0, vehicles: new Map(), npcs: new Map() };
     this.callbacks.state('syncing');
   }
   receive(m) {
@@ -82,6 +83,18 @@ export class FreeplayConnection {
           ||!(m.vehicle===null||validVehicle(m.vehicle)&&m.vehicle.id===m.vehicleId)
           ||this.stage.vehicles.size>=MAX_VEHICLES)throw Error('Invalid vehicle change');
         this.stage.vehicles.set(m.vehicleId,m.vehicle);break;
+      }
+      case 'npc-snapshot': {
+        if(!this.stage||!(this.stage.snapshot||this.stage.meta.replace)||!validNpc(m.npc)
+          ||this.stage.npcs.has(m.npc.id)||this.stage.npcs.size>=MAX_NPCS)throw Error('Invalid NPC snapshot');
+        this.stage.npcs.set(m.npc.id,m.npc);break;
+      }
+      case 'npc-delta': {
+        if(!this.stage||m.epoch!==this.stage.meta.epoch||m.revision!==this.stage.meta.revision
+          ||typeof m.npcId!=='string'||m.npcId.length>80
+          ||!(m.npc===null||validNpc(m.npc)&&m.npc.id===m.npcId)
+          ||this.stage.npcs.size>=MAX_NPCS)throw Error('Invalid NPC change');
+        this.stage.npcs.set(m.npcId,m.npc);break;
       }
       case 'vehicle-lease':
         if(m.epoch===this.epoch&&typeof m.vehicleId==='string'
@@ -160,10 +173,11 @@ export class FreeplayConnection {
     const stage = this.stage;
     if (stage.received !== stage.meta.count || stage.store.size !== stage.received) throw new Error('Incomplete or duplicate cells');
     if((stage.snapshot||stage.meta.replace)&&stage.vehicles.size!==stage.meta.vehicleCount)throw Error('Incomplete vehicles');
+    if((stage.snapshot||stage.meta.replace)&&stage.meta.npcCount!=null&&stage.npcs.size!==stage.meta.npcCount)throw Error('Incomplete NPCs');
     this.stage = null; this.epoch = commit.epoch; this.revision = commit.revision; this.connected = true;
     if (stage.meta.replace) {this.callbacks.peers?.([]);this.callbacks.resetVote?.({voters:[],remaining:0});}
     if (commit.requestId === this.pending || stage.snapshot) this.pending = null;
-    this.callbacks.transaction({ ...stage.meta, ...commit, snapshot: stage.snapshot, edits: stage.store, vehicles:stage.vehicles });
+    this.callbacks.transaction({ ...stage.meta, ...commit, snapshot: stage.snapshot, edits: stage.store, vehicles:stage.vehicles, npcs:stage.npcs });
     this.callbacks.state('ready');
   }
   command(type, fields = {}) {

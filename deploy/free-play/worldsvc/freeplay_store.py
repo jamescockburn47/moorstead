@@ -8,6 +8,7 @@ from pathlib import Path
 
 from freeplay_builds import build_cells
 import freeplay_chunks as chunks
+import freeplay_npcs as npcs
 import freeplay_vehicles as vehicles
 from freeplay_rules import (MAX_CELLS, MAX_CHUNKS, MAX_HISTORY, MAX_INVERSE_CELLS, MAX_RECEIPTS,
                             ROOM, SEED, Refused, blast_cells, packed, validate_command, weapon_cells)
@@ -18,7 +19,7 @@ class Store:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
-            if db.execute("PRAGMA user_version").fetchone()[0] not in {0, 1, 2, 3, 4}:
+            if db.execute("PRAGMA user_version").fetchone()[0] not in {0, 1, 2, 3, 4, 5}:
                 raise ValueError("Free Play database uses a newer unsupported schema")
             db.executescript("""
               PRAGMA journal_mode=WAL;
@@ -37,6 +38,8 @@ class Store:
                 x INTEGER, z INTEGER, count INTEGER NOT NULL, PRIMARY KEY(x,z)) WITHOUT ROWID;
               CREATE TABLE IF NOT EXISTS vehicles (id TEXT PRIMARY KEY, body TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS checkpoint_vehicles (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS npcs (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS checkpoint_npcs (id TEXT PRIMARY KEY, body TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS history (
                 revision INTEGER PRIMARY KEY, actor TEXT NOT NULL,
                 kind TEXT NOT NULL, bomb TEXT, count INTEGER NOT NULL,
@@ -52,8 +55,8 @@ class Store:
             if tuple(meta) != (ROOM, str(SEED)):
                 raise ValueError("Free Play database belongs to another room or seed")
             chunks.rebuild(db)
-            # Content 4 adds battle cover block IDs; older adapters must refuse it.
-            db.execute("PRAGMA user_version=4")
+            # Content 5 adds persistent player-spawned town NPCs; older adapters must refuse it.
+            db.execute("PRAGMA user_version=5")
 
     @contextmanager
     def connect(self):
@@ -77,11 +80,16 @@ class Store:
         return {"epoch": meta["epoch"], "revision": meta["revision"],
                 "checkpoint": bool(meta["has_checkpoint"]), "history": history,
                 "count": chunks.count(db),
-                "vehicleCount": db.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0]}
+                "vehicleCount": db.execute("SELECT COUNT(*) FROM vehicles").fetchone()[0],
+                "npcCount": db.execute("SELECT COUNT(*) FROM npcs").fetchone()[0]}
 
     def vehicles(self):
         with self.connect() as db:
             return vehicles.all_vehicles(db)
+
+    def npcs(self):
+        with self.connect() as db:
+            return npcs.all_npcs(db)
 
     def vehicle(self, vehicle_id):
         with self.connect() as db:
@@ -119,21 +127,29 @@ class Store:
             revision, epoch = state["revision"] + 1, state["epoch"]
             kind = command["type"]
             vehicle_changes = {}
+            npc_changes = {}
             replace = kind in {"reset", "restore"}
             if replace:
                 self.replace(db, kind, state)
                 epoch += 1
                 changes = None  # Stream the replacement from disk, never load all cells.
             elif kind == "undo":
-                changes, vehicle_changes = self.undo(db)
+                changes, vehicle_changes, npc_changes = self.undo(db)
             else:
                 vehicle_inverse = {}
+                npc_inverse = {}
                 if kind == "edit":
                     edits = command["edits"]
                 elif kind == "vehicle-convert":
                     edits, vehicle_inverse, vehicle_changes = vehicles.convert(db, command)
                 elif kind == "vehicle-edit":
                     edits, vehicle_inverse, vehicle_changes = vehicles.materialise(db, command["vehicleId"])
+                elif kind == "npc-spawn":
+                    edits = []
+                    npc_inverse, npc_changes = npcs.spawn(db, command)
+                elif kind == "npc-remove":
+                    edits = []
+                    npc_inverse, npc_changes = npcs.remove(db, command["npcId"])
                 elif kind == "build":
                     edits = build_cells(command)
                 elif kind == "weapon":
@@ -141,9 +157,14 @@ class Store:
                 else:
                     edits = blast_cells(command["bomb"], command["center"])
                 changes, inverse = self.edit(db, edits, state["count"])
-                if inverse or vehicle_inverse:
-                    payload = {"cells": inverse, "vehicles": vehicle_inverse} if vehicle_inverse else inverse
-                    cost = len(inverse) + sum(len(body["cells"]) for body in vehicle_inverse.values() if body)
+                if inverse or vehicle_inverse or npc_inverse:
+                    if vehicle_inverse or npc_inverse:
+                        payload = {"cells": inverse, "vehicles": vehicle_inverse, "npcs": npc_inverse}
+                    else:
+                        payload = inverse
+                    cost = (len(inverse)
+                            + sum(len(body["cells"]) for body in vehicle_inverse.values() if body)
+                            + len(npc_inverse))
                     db.execute("INSERT INTO history VALUES (?,?,?,?,?,?)", (
                         revision, display or actor, kind, command.get("bomb"), cost,
                         zlib.compress(packed(payload).encode(), 1)))
@@ -155,7 +176,8 @@ class Store:
                        "(SELECT serial FROM receipts ORDER BY serial DESC LIMIT ?)", (MAX_RECEIPTS,))
             result = {"type": "operation", "kind": kind, "actor": display or actor,
                       "requestId": command["requestId"], "replace": replace,
-                      "changes": changes, "vehicleChanges": vehicle_changes, **self.state(db)}
+                      "changes": changes, "vehicleChanges": vehicle_changes,
+                      "npcChanges": npc_changes, **self.state(db)}
             if kind == "blast":
                 result.update(bomb=command["bomb"], center=command["center"])
             elif kind == "weapon":
@@ -207,12 +229,14 @@ class Store:
         if not row:
             raise Refused("empty-history", "There is no earlier shared action to undo.")
         payload = json.loads(zlib.decompress(row["inverse"]))
-        changes = payload if isinstance(payload, list) else payload["cells"]
-        vehicle_changes = {} if isinstance(payload, list) else payload["vehicles"]
+        changes = payload if isinstance(payload, list) else payload.get("cells", [])
+        vehicle_changes = {} if isinstance(payload, list) else payload.get("vehicles", {})
+        npc_changes = {} if isinstance(payload, list) else payload.get("npcs", {})
         chunks.restore_cells(db, changes)
         vehicles.restore(db, vehicle_changes)
+        npcs.restore(db, npc_changes)
         db.execute("DELETE FROM history WHERE revision=?", (row["revision"],))
-        return changes, vehicle_changes
+        return changes, vehicle_changes, npc_changes
 
     @staticmethod
     def replace(db, kind, state):
@@ -229,15 +253,23 @@ class Store:
             db.execute("INSERT INTO vehicles SELECT * FROM checkpoint_vehicles")
             db.execute("DELETE FROM checkpoint_vehicles")
             db.execute("INSERT INTO checkpoint_vehicles SELECT * FROM swap_vehicles")
+            db.execute("CREATE TEMP TABLE swap_npcs AS SELECT * FROM npcs")
+            db.execute("DELETE FROM npcs")
+            db.execute("INSERT INTO npcs SELECT * FROM checkpoint_npcs")
+            db.execute("DELETE FROM checkpoint_npcs")
+            db.execute("INSERT INTO checkpoint_npcs SELECT * FROM swap_npcs")
         else:
             # A second reset of pristine terrain must not erase the useful checkpoint.
-            if state["count"] or state["vehicleCount"]:
+            if state["count"] or state["vehicleCount"] or state["npcCount"]:
                 db.execute("DELETE FROM checkpoint")
                 db.execute("INSERT INTO checkpoint SELECT * FROM cells")
                 db.execute("DELETE FROM checkpoint_vehicles")
                 db.execute("INSERT INTO checkpoint_vehicles SELECT * FROM vehicles")
+                db.execute("DELETE FROM checkpoint_npcs")
+                db.execute("INSERT INTO checkpoint_npcs SELECT * FROM npcs")
                 db.execute("UPDATE meta SET has_checkpoint=1")
             db.execute("DELETE FROM cells")
             db.execute("DELETE FROM vehicles")
+            db.execute("DELETE FROM npcs")
         db.execute("DELETE FROM history")
         chunks.rebuild(db)

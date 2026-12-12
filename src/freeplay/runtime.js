@@ -16,6 +16,8 @@ import { FreeplayMap } from './map.js';
 import { paintFutureAtlas } from './future-blocks.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
+import { FreeplayNpcChat } from './npc-chat.js';
+import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
 
 export class FreeplayGame {
   constructor(ui,connection,settings) {
@@ -33,6 +35,7 @@ export class FreeplayGame {
     this.season=seasonStateAtPhase(.37);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
     this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);
+    this.npcChat=new FreeplayNpcChat(this);
     this.peers=new FreeplayPeers(this.scene,'a'+connection.auth.acct);
     this.map=new FreeplayMap(this);
     this.input=new FreeplayInput(this,ui.canvas,ui.root);this.actions=new FreeplayActions(this);
@@ -94,10 +97,13 @@ export class FreeplayGame {
     if(!transfer.snapshot&&transfer.kind==='weapon')this.actions.weapons.impact(transfer);
     if(!transfer.snapshot&&transfer.kind==='blast'){
       const bomb=bombById(transfer.bomb),[x,y,z]=transfer.center;
-      if(bomb){const event={x,y,z,kind:bomb.id,radius:bomb.radius,depth:bomb.depth,id:String(transfer.revision)};this.effects.detonate(event);this.population.blast(event);}
+      if(bomb){const event={x,y,z,kind:bomb.id,radius:bomb.radius,depth:bomb.depth,id:String(transfer.revision)};this.effects.detonate(event);this.population.blast(event,this.npcChat);}
     }
-    if(transfer.replace){this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
-    else this.ui.message(transfer.snapshot?'The moor is yours. Build, fly or choose a bomb.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
+    if(transfer.replace){this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
+    else{
+      this.population.apply(transfer);
+      this.ui.message(transfer.snapshot?'The moor is yours. Build, populate a town, fly or choose a bomb.':transfer.kind==='npc-spawn'?'New townsperson moved in!':transfer.kind==='npc-remove'?'Townsperson sent on their way.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
+    }
     this.ui.undo.disabled=!this.connection.history.length;
     this.ui.error.hidden=true;
   }
@@ -108,6 +114,14 @@ export class FreeplayGame {
   send(type,fields={}){
     if(!this.canEdit())return false;
     try{this.connection.command(type,fields);return true;}catch(error){this.ui.report(error.message);return false;}
+  }
+  peoplePanel(parent){renderPeoplePanel(parent,this);}
+  talkPanel(parent,member){renderTalkPanel(parent,this,member);}
+  openNpcChat(member){if(member)this.ui.open('talk',member);}
+  talkNearest(){
+    const dir=new THREE.Vector3();this.camera.getWorldDirection(dir);
+    const m=this.population.nearestTalkable(this.player.pos,dir,10);
+    if(m)this.openNpcChat(m); else this.ui.message('Walk closer to a townsperson to talk (or place some from People).');
   }
   use(){this.actions.use();}break(){this.actions.break();}primary(){this.actions.primary();}
   fly(){if(this.vehicles?.driving||this.battle?.me)return;this.player.flying=!this.player.flying;this.player.vel.y=0;this.ui.fly.textContent=this.player.flying?'Fly: on':'Fly';this.ui.fly.setAttribute('aria-pressed',String(this.player.flying));}
@@ -138,7 +152,12 @@ export class FreeplayGame {
       this.sky.update(0,p.pos,this.season);this.sky.time=.38;this.sky.gfx=this.settings.plain?'plain':'fine';
       // Keep the generation edge hidden while letting the atom cloud rise beyond it.
       if(this.scene.fog){this.scene.fog.near=25;this.scene.fog.far=this.world.renderDist*16-5;}
-      if(!this.applying){this.scenery.update(dt);this.population.update(dt,p.pos);}
+      if(!this.applying){this.scenery.update(dt);this.population.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
+      if(this.ui.talk&&!this.paused){
+        const near=this.population.nearestTalkable(p.pos,null,8);
+        this.ui.talk.hidden=!near;
+        if(near)this.ui.talk.textContent='Talk: '+(near.name||'Folk');
+      }
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
       setWaterTime(this.elapsed);setCamPos(p.pos.x,p.pos.y+p.eye,p.pos.z);
       this.renderer.render(this.scene,this.camera);
@@ -155,6 +174,6 @@ export class FreeplayGame {
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;
-    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.population.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }
