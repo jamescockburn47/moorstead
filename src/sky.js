@@ -557,6 +557,7 @@ const OVERCAST_BASE = new THREE.Color(0x8a949c);   // overcast grey (pre-dayness
 const DREAD_BRUISE = new THREE.Color(0x1a1020);    // Dracula: t' sky bruises…
 const DREAD_BLOOD = new THREE.Color(0x301018);     // …wi' a red undertone
 const GREATFOG_WHITE = new THREE.Color(0xc6cbd1);  // t' Great Fog's whiteout
+const SUMMER_HAZE = new THREE.Color(0xdbe2e8);     // [D15] milky warm far-dale summer haze
 const NIGHT_LIFT = new THREE.Color(0x18233a);      // Fine's moonlit night floor
 const ZENITH_DEEP = new THREE.Color(0x21426a);     // daytime zenith deepenin'
 const CLOUD_LIT = new THREE.Color(0.91, 0.93, 0.95); // daylit cloud colour
@@ -1177,6 +1178,12 @@ export class Sky {
       * (1 - grey) * this._mistS * 0.35;
     _fogC.copy(_sky);
     if (dawnAmt > 0.001) _fogC.lerp(this.sun.color, dawnAmt);
+    // [D15] Summer haze: on warm, clear summer afternoons the far dale milks out gently
+    const summerHaze = (season && season.warmth > 0.4)
+      ? Math.max(0, (season.warmth - 0.4) / 0.6) * dayness * (1 - grey) * (1 - this.dread)
+      : 0;
+    if (summerHaze > 0.01) _fogC.lerp(SUMMER_HAZE, summerHaze * 0.24);
+    this.summerHeat = summerHaze;
     this.scene.fog.color.copy(_fogC);
     this.domeMat.uniforms.bottomColor.value.copy(_fogC);
 

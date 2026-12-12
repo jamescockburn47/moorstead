@@ -529,6 +529,7 @@ export class UI {
     this.btnNew = this.el('button', 'mc', this.titleScreen, '&#x2728; New Single-Player World');
     this.btnHow = this.el('button', 'mc', this.titleScreen, 'Ow Ter Play');
     this.el('div', 'moors-note', this.titleScreen, 'No levels to clear, no timer running: Moorstead is a <b>place to live in</b>, not a game to win &mdash; an&rsquo; watch thissen at neet, t&rsquo; barghest walks.');
+    this.titlePlateCaption = this.el('div', 'title-plate-caption', this.titleScreen, '');
     this.el('div', 'title-foot', this.titleScreen, 'Created purely with AI by a non-coder &middot; procedurally generated, not a single asset file &middot; villagers, jobs an&rsquo; adventures run on large local AI models &middot; <a href="/about.html?tab=security" style="color:#d8b95a">Security &amp; privacy</a>');
 
     // ---------- pause ----------

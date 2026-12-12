@@ -44,6 +44,7 @@ import { RippleLayer } from './ripples.js';
 import { SeasonalLayer } from './seasonalLayer.js';
 import { FireLayer } from './fireLayer.js';
 import { MurmurationLayer } from './birds.js';
+import { SummerAirLayer } from './summerAir.js';
 import { HarbourLight } from './lighthouse.js';
 import { tickFires, makeSmoke, registerFxMat, unregisterFxMat } from './fire.js';
 import { Footprints } from './footprints.js';
@@ -134,6 +135,8 @@ const GradeShader = {
     uDread: { value: 0 },                                      // [26] Dracula dread: desaturate toward luma + tighten t' vignette
     uGrain: { value: 0.015 },                                  // [26] period photographic-plate grain, luminance-scaled (stronger in shadow)
     uWarmth: { value: 0 },                                     // [26] golden-hour warmth: leans t' split-tone toward amber (0..1)
+    uHeat: { value: 0 },                                       // [D12] summer midday horizon heat shimmer (defaults 0)
+    uPlateTint: { value: new THREE.Vector3(1, 1, 1) },         // [37] cinematic title plate per-vignette tint (neutral 1,1,1 in play)
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -146,10 +149,19 @@ const GradeShader = {
     uniform float uDread;   // [26]
     uniform float uGrain;   // [26]
     uniform float uWarmth;  // [26]
+    uniform float uHeat;    // [D12]
+    uniform vec3 uPlateTint;// [37]
     varying vec2 vUv;
     float hash12(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
       vec3 c = texture2D(tDiffuse, vUv).rgb;
+      // [D12] Summer midday horizon heat shimmer: gentle rising ripple in the distant band
+      if (uHeat > 0.01) {
+        float band = smoothstep(0.30, 0.52, vUv.y) * (1.0 - smoothstep(0.58, 0.80, vUv.y));
+        float wave = sin(vUv.y * 85.0 - uTime * 7.5 + sin(vUv.x * 22.0)) * 0.0014;
+        vec2 huv = vec2(clamp(vUv.x + wave * uHeat * band, 0.001, 0.999), vUv.y);
+        c = texture2D(tDiffuse, huv).rgb;
+      }
       // AMD-CAS-shaped sharpen: puts crispness back when t' frame-time governor drops
       // t' render resolution. 4 cross-taps, local min/max, contrast-adaptive weight.
       vec3 nN = texture2D(tDiffuse, vUv + vec2(0.0, -uTexel.y)).rgb;
@@ -176,6 +188,8 @@ const GradeShader = {
       c = mix(c, c * hiTone, smoothstep(0.55, 1.0, lum) * 0.5);
       // [26] dread desaturate — t' Dracula window bleeds t' colour toward luma (uDread·0.35)
       c = mix(c, vec3(lum), uDread * 0.35);
+      // [37] cinematic title-plate colour temperature (neutral 1,1,1 in normal gameplay)
+      c *= uPlateTint;
       // gently lifted blacks
       c = c * 0.965 + 0.014;
       // vignette — soft, drawn in at t' corners only. [26] dread TIGHTENS it (0.42 -> +uDread·0.2)
@@ -648,6 +662,14 @@ class Game {
           const gu = this.gradePass.uniforms;
           gu.uDread.value = sky.dread || 0;
           gu.uWarmth.value = golden;
+          // [D12] summer midday heat shimmer (Fine-only, zero outside hot clear summer midday)
+          gu.uHeat.value = (this.state === 'playing' && sky.summerHeat) ? sky.summerHeat : 0;
+          // [37] per-plate title grade tint (lerps smoothly between plates; neutral 1,1,1 in play)
+          const pt = gu.uPlateTint.value;
+          const targetTint = (this.state === 'title' && this._titleScenes && this._titleScenes[this._titleSceneIdx]?.plateTint) || null;
+          const tr = targetTint ? targetTint[0] : 1, tg = targetTint ? targetTint[1] : 1, tb = targetTint ? targetTint[2] : 1;
+          const pk = Math.min(1, dt * 1.4);
+          pt.set(pt.x + (tr - pt.x) * pk, pt.y + (tg - pt.y) * pk, pt.z + (tb - pt.z) * pk);
         }
 
         // D) [2] Golden-hour sun shafts — 12-tap radial scatter enabled strictly during
@@ -985,6 +1007,8 @@ class Game {
     this.rippleLayer = new RippleLayer(this.scene);
     if (this.footprints) this.footprints.clear();
     this.footprints = new Footprints(this.scene, this.world);
+    if (this.summerAir) this.summerAir.dispose();
+    this.summerAir = new SummerAirLayer(this.scene, this.world.seed);
     if (this.murmuration) this.murmuration.dispose();
     this.murmuration = new MurmurationLayer({
       scene: this.scene, world: this.world, sky: this.sky,
@@ -1052,6 +1076,7 @@ class Game {
     if (this.rippleLayer) { this.rippleLayer.dispose(); this.rippleLayer = null; }
     if (this.footprints) { this.footprints.clear(); this.footprints = null; }
     if (this.murmuration) { this.murmuration.dispose(); this.murmuration = null; }
+    if (this.summerAir) { this.summerAir.dispose(); this.summerAir = null; }
     if (this.harbourLight) { this.harbourLight.dispose(); this.harbourLight = null; }
     if (this._breathFog) {
       unregisterFxMat(this._breathFog.userData.smokeMat);
@@ -1089,16 +1114,16 @@ class Game {
       this.titleT = 0;
       // the backdrop flips between line+season vignettes, alternating an aerial ORBIT with a
       // FRONT-of-the-train view, so every line is shown both ways across the loop (driven in frame()).
-      const winter = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.40 };
-      const summer = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.50 };
-      const autumn = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.46 };
+      const winter = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.42, plateTint: [0.95, 0.99, 1.06] };
+      const summer = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.44, plateTint: [1.04, 1.01, 0.96] };
+      const autumn = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.32, plateTint: [1.06, 0.98, 0.91] };
       this._titleScenes = [
-        { line: 'Esk Valley', ...winter, cam: 'orbit'  }, // Eskdale, deep winter, from above
-        { line: 'Coast Line', ...summer, cam: 'front'  }, // up the line on the summer coast
-        { line: null,         ...autumn, cam: 'window' }, // out the window over the autumn moor (main line)
-        { line: 'Esk Valley', ...winter, cam: 'front'  }, // up the line down wintry Eskdale
-        { line: 'Coast Line', ...summer, cam: 'window' }, // out the window along the summer coast
-        { line: null,         ...autumn, cam: 'orbit'  }, // the moors line in autumn, from above
+        { line: 'Esk Valley', ...winter, cam: 'orbit',  caption: 'Eskdale · Deep Winter' },
+        { line: 'Coast Line', ...summer, cam: 'front',  caption: 'Whitby Coast · High Summer' },
+        { line: null,         ...autumn, cam: 'window', caption: 'The Moors Line · Autumn Dawn' },
+        { line: 'Esk Valley', ...winter, cam: 'front',  caption: 'Grosmont · Snow on the Line' },
+        { line: 'Coast Line', ...summer, cam: 'window', caption: 'Robin Hood’s Bay · Summer' },
+        { line: null,         ...autumn, cam: 'orbit',  caption: 'Goathland · Heather & Steam' },
       ];
       this._titleSceneIdx = 0;
       this._titleSceneT = 0;
@@ -5597,6 +5622,8 @@ class Game {
         this.sky.time = scene.skyTime;
         const lightSeason = seasonStateAtPhase(scene.phase);
         setSnowLevel(scene.snow);
+        // [6] warm station & village lantern glow reads beautifully against winter/autumn title plates
+        setLampGlow(scene.snowing ? 0.68 : 0.32);
         this.sky.stormPrecip = scene.precip; this.sky.stormIsSnow = scene.snowing;
         if (this._seasonBucket !== 90 + this._titleSceneIdx) { this._seasonBucket = 90 + this._titleSceneIdx; retintAtlasForSeason(lightSeason); }
         this.sky.update(dt, this.player.pos, lightSeason, false);
@@ -5604,12 +5631,17 @@ class Game {
         if (this.roads) this.roads.update(dt, { x: ax, z: az }, this.groundWet);
         if (this.rosterClient) { this.rosterClient.update(dt); this._titlePopulateTrain(br); } // drive the roster + keep the watched train busy with boarders
         this.entities.update(dt, this.player, false, this.audio, () => {});
+        // [37] Keyframed cinematic camera plates: sweeps smoothly from a dramatic low three-quarter
+        // tracking pass alongside the steam locomotive up into a sweeping dale crane vista.
         const orbitCam = () => {
-          // a slow aerial orbit, following the steam train across the scene
-          const a = this.titleT * 0.13;
-          this.camera.position.set(ax + Math.cos(a) * 34, gy + 19, az + Math.sin(a) * 34);
-          this.camera.lookAt(ax, gy + 4, az);
-          this.camera.rotation.z += Math.sin(a) * 0.04;
+          const u = Math.max(0, Math.min(1, this._titleSceneT / SCENE_DUR));
+          const ease = u * u * (3 - 2 * u);
+          const a = 0.55 + ease * 1.65;
+          const rad = 24 + ease * 11;
+          const elev = 10 + ease * 11;
+          this.camera.position.set(ax + Math.cos(a) * rad, gy + elev, az + Math.sin(a) * rad);
+          // Offset lookAt slightly left of train so the locomotive sits in the clear right two-thirds
+          this.camera.lookAt(ax - Math.sin(a) * 4, gy + 3.2, az + Math.cos(a) * 4);
         };
         const tm = br ? br.train : this.train;
         const carr = tm && tm.carriage && tm.carriage.group;
@@ -5645,6 +5677,11 @@ class Game {
         else if (this._titleRevealT == null) op = 0;
         else op = Math.min(1, (this.titleT - this._titleRevealT) / FADE);
         this.renderer.domElement.style.opacity = String(op);
+        if (this.ui && this.ui.titlePlateCaption) {
+          const cap = scene.caption || '';
+          if (this.ui.titlePlateCaption.textContent !== cap) this.ui.titlePlateCaption.textContent = cap;
+          this.ui.titlePlateCaption.style.opacity = String(op > 0.15 ? op * 0.92 : 0);
+        }
         if (ready) document.getElementById('title-screen')?.classList.add('world-shown'); // reveal it behind the UI
       }
       // Fine: stamp shadow flags onto freshly-streamed title chunks an' all
@@ -5814,6 +5851,7 @@ class Game {
       if (this.seasonalLayer) this.seasonalLayer.update(dt, this.player.pos, season, this.snowAccum);
       if (this.fireLayer) this.fireLayer.update(dt, this.player.pos, this.camera);
       if (this.murmuration) this.murmuration.update(dt, season);
+      if (this.summerAir) this.summerAir.update(dt, this.player.pos, season, this.sky, this.gfxQuality === 'fine');
       if (this.harbourLight) this.harbourLight.update(dt, this.camera, this.sky);
       if (this.hearthLayer) this.hearthLayer.update(dt, this.player.pos, this.sky);
       if (this.innDecor) this.innDecor.update(dt, this.player.pos, this.sky, season);

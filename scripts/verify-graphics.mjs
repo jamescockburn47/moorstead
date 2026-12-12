@@ -7,6 +7,7 @@ import assert from 'node:assert';
 import { sunShaftStrength, SHAFT_TAPS } from '../src/sunshafts.js';
 import { stepSpate } from '../src/wetness.js';
 import { RIPPLE_POOL } from '../src/ripples.js';
+import { pollenGate, swallowGate, MOTE_COUNT, SWALLOW_COUNT } from '../src/summerAir.js';
 import { readFileSync } from 'node:fs';
 import { B, I, CHUNK, RECIPES, CREATIVE_ITEMS, itemName, maxStack } from '../src/defs.js';
 import * as THREE from 'three';
@@ -828,5 +829,17 @@ ok(RIPPLE_POOL === 24, '[D5] RippleLayer fixed pool size is 24');
 ok(src('../src/ripples.js').includes('renderOrder = 3'), '[D5] RippleLayer renderOrder 3 sits above liquid 2');
 ok(src('../src/moorsgeo.js').includes('shoreDist(x, z)') && src('../src/geography.js').includes('shoreDist(x, z)'),
   '[D2] shoreDist implemented for both MoorsGeography (bilinear BFS) and stylised Geography');
+
+// ---- Wave 5: [37] cinematic title plates, [D12]/[D15] summer heat/haze, [D16]/[D17] summer air ----
+ok(mainSrc.includes('uHeat: { value: 0 }') && mainSrc.includes('uPlateTint: { value: new THREE.Vector3(1, 1, 1) }'),
+  '[Wave5] GradeShader carries uHeat (default 0) + uPlateTint (default neutral 1,1,1)');
+ok(skySrc.includes('SUMMER_HAZE') && skySrc.includes('this.summerHeat = summerHaze'),
+  '[D15] summer haze softens far dale fog on warm clear afternoons');
+ok(mainSrc.includes("caption: 'Eskdale"), '[37] title plates carry engraved Victorian captions');
+ok(MOTE_COUNT === 160 && SWALLOW_COUNT === 26, '[D16]/[D17] fixed summer air GPU point pool counts');
+ok(pollenGate({ warmth: -0.5 }, 0.8, 0.8, 0) === 0, '[D16] no pollen in winter');
+ok(pollenGate({ warmth: 0.7 }, 0.8, 0.7, 0) > 0.3, '[D16] golden-hour summer pollen/midges active');
+ok(swallowGate({ warmth: 0.8 }, 0.8, 0.5) === 0, '[D17] swallows shelter in rain');
+ok(swallowGate({ warmth: 0.8 }, 0.8, 0) > 0.5, '[D17] swallows & skylark fly on warm dry summer days');
 
 console.log(`verify-graphics: ${n} assertions OK`);
