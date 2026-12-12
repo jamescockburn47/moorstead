@@ -136,15 +136,20 @@ export class World {
     c.colorsDirty = true;
     if (old === B.LANTERN || old === B.TORCH || old === B.SAFETY_LAMP) { this.lanterns.delete(`${x},${y},${z}`); this.lightsDirty = true; }
     if (id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP) { this.lanterns.add(`${x},${y},${z}`); this.lightsDirty = true; }
+    // [6] baked lamp light spreads up to 7 blocks: placing/breaking an emitter near a seam
+    // queues the neighbouring chunk so light pools never clip on chunk boundaries.
+    const lightChanged = old === B.LANTERN || old === B.TORCH || old === B.SAFETY_LAMP || old === B.RANGE
+      || id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP || id === B.RANGE;
     // plant on top falls off when its block is dug out
     const above = this.getBlock(x, y + 1, z);
     if (id === B.AIR && BLOCKS[above] && BLOCKS[above].kind === 'cutout') {
       this.setBlock(x, y + 1, z, B.AIR);
     }
-    if (lx === 0) this.queueRemesh(cx - 1, cz);
-    if (lx === CHUNK - 1) this.queueRemesh(cx + 1, cz);
-    if (lz === 0) this.queueRemesh(cx, cz - 1);
-    if (lz === CHUNK - 1) this.queueRemesh(cx, cz + 1);
+    const edge = lightChanged ? 7 : 1;
+    if (lx < edge) this.queueRemesh(cx - 1, cz);
+    if (lx >= CHUNK - edge) this.queueRemesh(cx + 1, cz);
+    if (lz < edge) this.queueRemesh(cx, cz - 1);
+    if (lz >= CHUNK - edge) this.queueRemesh(cx, cz + 1);
     // t' chunk under t' pick rebuilds NOW — instant feedback on t' block you've
     // just broken or placed. Neighbours wait their turn in remeshQueue above.
     // But only once a frame: a burst (felling a tree, a day-tick regrow sweep)

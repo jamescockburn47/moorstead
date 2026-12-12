@@ -78,6 +78,40 @@ export function setGustSpeed(v) { swayUniforms.uGustSpeed.value = v; }
 export function setWindDir(x, y) { swayUniforms.uWindDir.value.set(x, y); }
 export function setDew(v) { swayUniforms.uDew.value = v; }
 export function setSparkle(v) { swayUniforms.uSparkle.value = v; }
+
+// [6] Baked lamp light: mesh-time bounded BFS light field (radius 7, capped 24 emitters/remesh)
+// carried via per-vertex aLamp -> vLamp varying, gated by ONE uniform uLampGlow (defaults 0
+// so daytime and fresh compiles stay byte-identical, and dusk fades in smoothly with no remesh).
+export const LAMP_RADIUS = 7;
+export const LAMP_EMITTER_CAP = 24;
+const LAMP_PAD = LAMP_RADIUS;
+const LAMP_W = CHUNK + LAMP_PAD * 2;
+const _lampGrid = new Uint8Array(LAMP_W * LAMP_W * HEIGHT);
+const _lampQueue = new Int32Array(LAMP_W * LAMP_W * HEIGHT);
+const _lampIdx = (gx, y, gz) => gx + gz * LAMP_W + y * LAMP_W * LAMP_W;
+
+function lampEmission(id) {
+  if (id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP) return LAMP_RADIUS;
+  if (id === B.RANGE) return LAMP_RADIUS - 1;
+  return 0;
+}
+
+const lampUniforms = { uLampGlow: { value: 0 } };
+export function setLampGlow(v) { lampUniforms.uLampGlow.value = v; }
+
+// [1] Valley mist: height-gated luminous mist lying in the dales (water level + ~11) while
+// moor tops rise clear above. Defaults 0 so Plain stays byte-identical.
+const mistUniforms = {
+  uMistAmt: { value: 0 },
+  uMistY: { value: WATER_LEVEL + 11 },
+  uMistCol: { value: new THREE.Color(0.84, 0.87, 0.90) },
+};
+export function setValleyMist(amt, y = WATER_LEVEL + 11, r = 0.84, g = 0.87, b = 0.90) {
+  mistUniforms.uMistAmt.value = amt;
+  mistUniforms.uMistY.value = y;
+  mistUniforms.uMistCol.value.setRGB(r, g, b);
+}
+
 export function setSnowLevel(snowiness) {
   const s = snowiness < 0 ? 0 : snowiness > 1 ? 1 : snowiness;
   snowUniforms.uSnowAmt.value = s;
@@ -107,6 +141,10 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
     shader.uniforms.uGlintTime = glintUniform.uGlintTime;
     shader.uniforms.uDew = swayUniforms.uDew;
     shader.uniforms.uSparkle = swayUniforms.uSparkle;
+    shader.uniforms.uLampGlow = lampUniforms.uLampGlow;
+    shader.uniforms.uMistAmt = mistUniforms.uMistAmt;
+    shader.uniforms.uMistY = mistUniforms.uMistY;
+    shader.uniforms.uMistCol = mistUniforms.uMistCol;
     // IDEMPOTENCY GUARD (three r166): onBeforeCompile string-prepends MUST be no-ops on a
     // second pass over an ALREADY-injected shader object — else every `uniform`/helper in t'
     // prefix redefines (uGlintTime is just t' first t' compiler rejects: 0:NN redefinition).
@@ -121,7 +159,7 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
     // [10] aSway: 1 on t' TWO top corners o' plant flora, 0 on structural cutouts an' every
     // solid/liquid vert — same missing-attribute-defaults-0 idiom, so torches/signs/ground
     // stay rigid an' opaque geometry is byte-identical.
-    shader.vertexShader = 'attribute float aSnowExp;\nattribute float aWet;\nattribute float aSway;\nuniform float uSwayAmp;\nuniform float uWindAmt;\nuniform float uGustPhase;\nuniform float uGustSpeed;\nuniform float uGlintTime;\nuniform vec2 uWindDir;\nvarying float vSnowExp;\nvarying float vSnowY;\nvarying float vSnowUp;\nvarying float vSnowWX;\nvarying float vSnowWZ;\nvarying float vWet;\nvarying float vSway;\nvarying float vGust;\n'
+    shader.vertexShader = 'attribute float aSnowExp;\nattribute float aWet;\nattribute float aSway;\nattribute float aLamp;\nuniform float uSwayAmp;\nuniform float uWindAmt;\nuniform float uGustPhase;\nuniform float uGustSpeed;\nuniform float uGlintTime;\nuniform vec2 uWindDir;\nvarying float vSnowExp;\nvarying float vSnowY;\nvarying float vSnowUp;\nvarying float vSnowWX;\nvarying float vSnowWZ;\nvarying float vWet;\nvarying float vSway;\nvarying float vGust;\nvarying float vLamp;\n'
       + 'float vn1(float x){ float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);\n'
       + '  float a = fract(sin(i * 12.9898) * 43758.5453), b = fract(sin((i + 1.0) * 12.9898) * 43758.5453);\n'
       + '  return mix(a, b, f) * 2.0 - 1.0; }\n' + shader.vertexShader
@@ -134,7 +172,7 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
       // a gust front is. sway amplitude rides (0.45 + 0.9*gust*uWindAmt): still days go glassy,
       // squally days get fast trains o' waves. Displacement zeroes at uSwayAmp=0 (Plain/today).
       .replace('vSnowExp = aSnowExp;',
-        'vSnowExp = aSnowExp;\n  vWet = aWet;\n'
+        'vSnowExp = aSnowExp;\n  vWet = aWet;\n  vLamp = aLamp;\n'
         + '  float gp = dot(wSnowPos.xz, uWindDir);\n'
         + '  vGust = vn1(gp * 0.045 - uGustPhase * uGustSpeed);\n'
         + '  float swayA = aSway * uSwayAmp * (0.45 + 0.9 * vGust * uWindAmt);\n'
@@ -142,7 +180,7 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
     // [0] t' dome's hash/noise idiom (sky.js dome fragment), fbm capped at TWO
     // octaves on terrain — t' perf rulin's hard cap. cs- prefix keeps t' names
     // clear o' owt three.js chunks define.
-    shader.fragmentShader = SNOW_INJECT_MARK + '\nuniform float uSnowLine;\nuniform float uSnowAmt;\nuniform float uCloudTime;\nuniform float uCloudShadowAmt;\nuniform float uWetness;\nuniform float uGroundWet;\nuniform float uSheen;\nuniform vec3 uWetSky;\nuniform float uGlintTime;\nuniform float uDew;\nuniform float uSparkle;\nuniform float uWindAmt;\nvarying float vSnowExp;\nvarying float vSnowY;\nvarying float vSnowUp;\nvarying float vSnowWX;\nvarying float vSnowWZ;\nvarying float vWet;\nvarying float vSway;\nvarying float vGust;\n'
+    shader.fragmentShader = SNOW_INJECT_MARK + '\nuniform float uSnowLine;\nuniform float uSnowAmt;\nuniform float uCloudTime;\nuniform float uCloudShadowAmt;\nuniform float uWetness;\nuniform float uGroundWet;\nuniform float uSheen;\nuniform vec3 uWetSky;\nuniform float uGlintTime;\nuniform float uDew;\nuniform float uSparkle;\nuniform float uWindAmt;\nuniform float uLampGlow;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nvarying float vSnowExp;\nvarying float vSnowY;\nvarying float vSnowUp;\nvarying float vSnowWX;\nvarying float vSnowWZ;\nvarying float vWet;\nvarying float vSway;\nvarying float vGust;\nvarying float vLamp;\n'
       + 'float csHash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }\n'
       + 'float csNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);\n'
       + '  float a = csHash(i), b = csHash(i + vec2(1.0, 0.0)), c = csHash(i + vec2(0.0, 1.0)), d = csHash(i + vec2(1.0, 1.0));\n'
@@ -210,15 +248,25 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         + '    float csCloud = smoothstep(0.38, 0.62, csFbm(csP));\n'
         + '    reflectedLight.directDiffuse *= 1.0 - csCloud * uCloudShadowAmt;\n'
         + '  }')
-      // [9] Fine-only wet sheen: t' RED-TEAM-VERIFIED-CORRECT fresnel (normal·view, NOT
-      // [17]'s wrong view-space-y term). Grazing angles pick up t' sky colour off wet
-      // tops an' paths — t' village street glistens after rain. `wet` shares main()'s
-      // scope frae t' color_fragment injection (r166 Lambert), vViewPosition is real
-      // here. uSheen=0 on Plain kills t' whole term (multiplies to nowt) — byte-parity.
+      // [9] Fine-only wet sheen + [6] baked warm lamp light (multiplies by diffuseColor so
+      // stone/cobble/wood texture stays sharp inside every lantern/torch/range pool, both tiers).
       .replace('#include <opaque_fragment>',
         '  float fres = pow(1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0), 3.0);\n'
         + '  outgoingLight += uSheen * wet * fres * uWetSky;\n'
-        + '#include <opaque_fragment>');
+        + '  if (uLampGlow > 0.001 && vLamp > 0.001) {\n'
+        + '    float lp = vLamp * (0.52 + 0.48 * vLamp);\n'
+        + '    outgoingLight += diffuseColor.rgb * (lp * uLampGlow * vec3(1.32, 0.78, 0.30));\n'
+        + '  }\n'
+        + '#include <opaque_fragment>')
+      // [1] Valley mist: height-gated luminous haze settling in low dales while moor tops stay crisp
+      .replace('#include <fog_fragment>',
+        '#include <fog_fragment>\n'
+        + '  #ifdef USE_FOG\n'
+        + '  if (uMistAmt > 0.001) {\n'
+        + '    float vMist = uMistAmt * (1.0 - exp(-max(0.0, uMistY - vSnowY) * 0.18)) * smoothstep(8.0, 52.0, vFogDepth);\n'
+        + '    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(vMist, 0.0, 0.84));\n'
+        + '  }\n'
+        + '  #endif');
     if (glint) {
       // uGlintTime/uDew are declared in t' SHARED fragment prefix now (wired into BOTH
       // programs) — this branch only adds t' glint-specific varyings. vSnowWX/vSnowWZ (world
@@ -243,7 +291,7 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
   // [0]/[D6] '-cloud-wet' extends BOTH snow keys ('snow-opaque', 'snow-cutout-glint')
   // so t' new cloud + wet-ground uniforms/GLSL fork fresh programs — still t' same
   // program COUNT (3), just t' one identity per material carrying every addSnow term.
-  mat.customProgramCacheKey = () => key + '-cloud-wet';
+  mat.customProgramCacheKey = () => key + '-cloud-wet-lamp-mist';
   return mat;
 }
 
@@ -326,18 +374,21 @@ function addWater(mat) {
     shader.uniforms.uCamPos = waterUniforms.uCamPos;   // [sword] re-bound every pass (guard below
     shader.uniforms.uSunAzim = waterUniforms.uSunAzim; // only skips t' STRING prepends — a recompile
     shader.uniforms.uSunLow = waterUniforms.uSunLow;   // must allus get live uniform objects)
+    shader.uniforms.uMistAmt = mistUniforms.uMistAmt;
+    shader.uniforms.uMistY = mistUniforms.uMistY;
+    shader.uniforms.uMistCol = mistUniforms.uMistCol;
     // Same idempotency guard as addSnow (see there): re-wire uniforms every pass, apply t'
     // GLSL prepends ONCE. Without it, a second onBeforeCompile pass over an already-injected
     // liquid shader redefines every uniform in t' prefix (uFrozen first). WATER_INJECT_MARK
     // is dropped at t' head o' t' fragment prefix below.
     if (shader.fragmentShader.includes(WATER_INJECT_MARK)) return;
-    shader.vertexShader = 'attribute float aFreeze;\nattribute float aTop;\nattribute vec3 aFlow;\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uRippleAmp;\nuniform float uFlowAmp;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\n' + shader.vertexShader
+    shader.vertexShader = 'attribute float aFreeze;\nattribute float aTop;\nattribute vec3 aFlow;\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uRippleAmp;\nuniform float uFlowAmp;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\n' + shader.vertexShader
       .replace('#include <begin_vertex>',
         '#include <begin_vertex>\n'
         + '  vFreeze = aFreeze;\n'
         // world pos via modelMatrix (t' addSnow idiom) so ripple phase never repeats per chunk
         + '  vec4 wWaterPos = modelMatrix * vec4(transformed, 1.0);\n'
-        + '  vWX = wWaterPos.x; vWZ = wWaterPos.z;\n'
+        + '  vWX = wWaterPos.x; vWY = wWaterPos.y; vWZ = wWaterPos.z;\n'
         + '  vFlowS = aFlow.z; vFlowDir = aFlow.xy;\n'
         // [15] isotropic bob, [D0] directional downstream wavelet; blended by bank
         // strength (smoothstep, not a hard step, so t' beck meets t' sea wi'out a crack)
@@ -346,7 +397,7 @@ function addWater(mat) {
         + '  float wDir = 0.8 * sin(wPh) + 0.2 * sin(wPh * 2.7);\n'
         + '  float wFm = smoothstep(0.01, 0.06, length(aFlow.xy));\n'
         + '  transformed.y += aTop * (1.0 - aFreeze * uFrozen) * mix(uRippleAmp * wIso, uFlowAmp * wDir, wFm);');
-    shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\n'
+    shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\n'
       // [sword] t' water handler's own tiny hash (mirror o' addSnow's csHash — separate
       // injection, separate program, so it can't borrow t' snow copy)
       + 'float wHash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }\n'
@@ -402,11 +453,18 @@ function addWater(mat) {
       .replace('#include <opaque_fragment>',
         '  float wFres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(normal))), 3.0);\n'
         + '  diffuseColor.a = min(1.0, diffuseColor.a + wFres * uFresnel);\n'
-        + '#include <opaque_fragment>');
+        + '#include <opaque_fragment>')
+      .replace('#include <fog_fragment>',
+        '#include <fog_fragment>\n'
+        + '  #ifdef USE_FOG\n'
+        + '  if (uMistAmt > 0.001) {\n'
+        + '    float vMist = uMistAmt * (1.0 - exp(-max(0.0, uMistY - vWY) * 0.18)) * smoothstep(8.0, 52.0, vFogDepth);\n'
+        + '    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(vMist, 0.0, 0.84));\n'
+        + '  }\n'
+        + '  #endif');
   };
-  // [sword] '-sword' extends t' key so t' corridor uniforms/GLSL fork a fresh program
-  // (t' S3 '-cloud-wet' precedent) — still exactly ONE liquid program, one handler.
-  mat.customProgramCacheKey = () => 'liquid-ice-water-sword';
+  // [sword]+[1] extends t' key so t' corridor + valley mist fork one fresh liquid program.
+  mat.customProgramCacheKey = () => 'liquid-ice-water-sword-mist';
   return mat;
 }
 
@@ -490,7 +548,7 @@ export function topFaceVariation(wx, wz, amp = TOP_VARY_AMP) {
 }
 
 class GeoBuilder {
-  constructor() { this.pos = []; this.norm = []; this.uv = []; this.col = []; this.exp = []; this.frz = []; this.top = []; this.flow = []; this.gli = []; this.hasGlint = false; this.wet = []; this.hasWet = false; this.sway = []; this.hasSway = false; this.idx = []; this.n = 0; }
+  constructor() { this.pos = []; this.norm = []; this.uv = []; this.col = []; this.exp = []; this.frz = []; this.top = []; this.flow = []; this.gli = []; this.hasGlint = false; this.wet = []; this.hasWet = false; this.sway = []; this.hasSway = false; this.lamp = []; this.hasLamp = false; this.idx = []; this.n = 0; }
   // tops: per-corner aTop floats (liquid only); flow: per-quad [fx, fz, s] aFlow vec3
   // (liquid only). Solid/cutout passes never push 'em, so build() skips t' attributes
   // an' t' big opaque geometry carries nowt extra.
@@ -505,7 +563,7 @@ class GeoBuilder {
   // rooted bottom corners bake 0, so t' plant hinges at its base an' t' top waves. Same
   // bake-only-when-nonzero idiom: solid/structural/foam quads pass 0 → attribute omitted →
   // GLSL disabled-attribute default 0 → torches, signs an' ground stay perfectly rigid.
-  quad(corners, normal, uvRect, aos, light, exp = 1, frz = 0, tint = null, tops = null, flow = null, glint = 0, wet = 0, sway = 0) {
+  quad(corners, normal, uvRect, aos, light, exp = 1, frz = 0, tint = null, tops = null, flow = null, glint = 0, wet = 0, sway = 0, lamp = 0) {
     const [u0, v0, u1, v1] = uvRect;
     for (const c of corners) {
       this.pos.push(c[0], c[1], c[2]);
@@ -520,6 +578,8 @@ class GeoBuilder {
     if (glint) this.hasGlint = true;
     this.wet.push(wet, wet, wet, wet);
     if (wet) this.hasWet = true;
+    this.lamp.push(lamp, lamp, lamp, lamp);
+    if (lamp > 0) this.hasLamp = true;
     if (tops) this.top.push(tops[0], tops[1], tops[2], tops[3]);
     if (flow) for (let i = 0; i < 4; i++) this.flow.push(flow[0], flow[1], flow[2]);
     for (let i = 0; i < 4; i++) {
@@ -549,6 +609,7 @@ class GeoBuilder {
     if (this.hasGlint) g.setAttribute('aGlint', new THREE.Float32BufferAttribute(this.gli, 1));
     if (this.hasWet) g.setAttribute('aWet', new THREE.Float32BufferAttribute(this.wet, 1));
     if (this.hasSway) g.setAttribute('aSway', new THREE.Float32BufferAttribute(this.sway, 1));
+    if (this.hasLamp) g.setAttribute('aLamp', new THREE.Float32BufferAttribute(this.lamp, 1));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     return new THREE.Mesh(g, material);
@@ -580,6 +641,115 @@ export function buildChunkMeshes(world, chunk) {
     return world.getBlock(x0 + x, y, z0 + z);
   };
   const occludes = (x, y, z) => isOpaque(get(x, y, z));
+
+  // [6] Baked lamp light BFS: scan this chunk + 7-block border across 3x3 neighbour chunks
+  // for TORCH / LANTERN / SAFETY_LAMP / RANGE emitters, cap at LAMP_EMITTER_CAP (24),
+  // flood-fill through non-opaque cells in reusable module-level scratch buffers.
+  let hasLampField = false;
+  {
+    const emitters = [];
+    // Fast interior scan directly on chunk.data
+    for (let y = 0; y < HEIGHT; y++) {
+      const yOff = y * CHUNK * CHUNK;
+      for (let lz = 0; lz < CHUNK; lz++) {
+        const row = yOff + lz * CHUNK;
+        for (let lx = 0; lx < CHUNK; lx++) {
+          const em = lampEmission(data[row + lx]);
+          if (em > 0) emitters.push([lx, y, lz, em]);
+        }
+      }
+    }
+    // 3x3 neighbour border strips (up to LAMP_RADIUS blocks outside this chunk)
+    if (typeof world.chunkAt === 'function') {
+      for (let dcz = -1; dcz <= 1; dcz++) {
+        for (let dcx = -1; dcx <= 1; dcx++) {
+          if (dcx === 0 && dcz === 0) continue;
+          const nc = world.chunkAt(cx + dcx, cz + dcz);
+          if (!nc || !nc.data) continue;
+          const nd = nc.data;
+          const nx0 = dcx === -1 ? CHUNK - LAMP_PAD : 0;
+          const nx1 = dcx === 1 ? LAMP_PAD - 1 : CHUNK - 1;
+          const nz0 = dcz === -1 ? CHUNK - LAMP_PAD : 0;
+          const nz1 = dcz === 1 ? LAMP_PAD - 1 : CHUNK - 1;
+          const bxOff = dcx * CHUNK, bzOff = dcz * CHUNK;
+          for (let y = 0; y < HEIGHT; y++) {
+            const yOff = y * CHUNK * CHUNK;
+            for (let lz = nz0; lz <= nz1; lz++) {
+              const row = yOff + lz * CHUNK;
+              for (let lx = nx0; lx <= nx1; lx++) {
+                const em = lampEmission(nd[row + lx]);
+                if (em > 0) emitters.push([bxOff + lx, y, bzOff + lz, em]);
+              }
+            }
+          }
+        }
+      }
+    }
+    if (emitters.length > 0) {
+      hasLampField = true;
+      _lampGrid.fill(0);
+      if (emitters.length > LAMP_EMITTER_CAP) {
+        // Deterministic closest-to-chunk-center priority so dense festival chunks stay bounded
+        emitters.sort((a, b) =>
+          (Math.abs(a[0] - 8) + Math.abs(a[2] - 8)) - (Math.abs(b[0] - 8) + Math.abs(b[2] - 8))
+        );
+        emitters.length = LAMP_EMITTER_CAP;
+      }
+      let qh = 0, qt = 0;
+      for (let i = 0; i < emitters.length; i++) {
+        const [ex, ey, ez, lev] = emitters[i];
+        const gx = ex + LAMP_PAD, gz = ez + LAMP_PAD;
+        const idx = _lampIdx(gx, ey, gz);
+        if (lev > _lampGrid[idx]) {
+          _lampGrid[idx] = lev;
+          _lampQueue[qt++] = idx;
+        }
+      }
+      const strideZ = LAMP_W, strideY = LAMP_W * LAMP_W;
+      while (qh < qt) {
+        const idx = _lampQueue[qh++];
+        const cur = _lampGrid[idx];
+        if (cur <= 1) continue;
+        const nxt = cur - 1;
+        const y = (idx / strideY) | 0;
+        const rem = idx - y * strideY;
+        const gz = (rem / strideZ) | 0;
+        const gx = rem - gz * strideZ;
+        const lx = gx - LAMP_PAD, lz = gz - LAMP_PAD;
+        // 6-connected propagation through non-opaque cells
+        if (gx + 1 < LAMP_W) {
+          const ni = idx + 1;
+          if (_lampGrid[ni] < nxt && !occludes(lx + 1, y, lz)) { _lampGrid[ni] = nxt; _lampQueue[qt++] = ni; }
+        }
+        if (gx > 0) {
+          const ni = idx - 1;
+          if (_lampGrid[ni] < nxt && !occludes(lx - 1, y, lz)) { _lampGrid[ni] = nxt; _lampQueue[qt++] = ni; }
+        }
+        if (gz + 1 < LAMP_W) {
+          const ni = idx + strideZ;
+          if (_lampGrid[ni] < nxt && !occludes(lx, y, lz + 1)) { _lampGrid[ni] = nxt; _lampQueue[qt++] = ni; }
+        }
+        if (gz > 0) {
+          const ni = idx - strideZ;
+          if (_lampGrid[ni] < nxt && !occludes(lx, y, lz - 1)) { _lampGrid[ni] = nxt; _lampQueue[qt++] = ni; }
+        }
+        if (y + 1 < HEIGHT) {
+          const ni = idx + strideY;
+          if (_lampGrid[ni] < nxt && !occludes(lx, y + 1, lz)) { _lampGrid[ni] = nxt; _lampQueue[qt++] = ni; }
+        }
+        if (y > 0) {
+          const ni = idx - strideY;
+          if (_lampGrid[ni] < nxt && !occludes(lx, y - 1, lz)) { _lampGrid[ni] = nxt; _lampQueue[qt++] = ni; }
+        }
+      }
+    }
+  }
+  const lampAt = (lx, y, lz) => {
+    if (!hasLampField || y < 0 || y >= HEIGHT) return 0;
+    const gx = lx + LAMP_PAD, gz = lz + LAMP_PAD;
+    if (gx < 0 || gx >= LAMP_W || gz < 0 || gz >= LAMP_W) return 0;
+    return _lampGrid[_lampIdx(gx, y, gz)] / LAMP_RADIUS;
+  };
 
   // [D0] per-COLUMN river flow, memoised (t' y-loop is outermost, so each water column
   // is visited many times). Moors world only — t' stylised geo has no riverFlow (t'
@@ -628,11 +798,13 @@ export function buildChunkMeshes(world, chunk) {
           const [u0, v0, u1, v1] = uvr;
           if (id === B.TORCH || id === B.SIGNPOST || id === B.HOME_FLAG) {
             // structural cutouts stay centred + upright (a torch/signpost/flag shouldn't lean)
+            const cl = hasLampField ? lampAt(lx, y, lz) : 0;
             for (const [ax, az, bx, bz] of [[0.15, 0.15, 0.85, 0.85], [0.85, 0.15, 0.15, 0.85]]) {
               cutout.quad(
                 [[lx + ax, y, lz + az, 0, 0], [lx + bx, y, lz + bz, 1, 0],
                  [lx + ax, y + 1, lz + az, 0, 1], [lx + bx, y + 1, lz + bz, 1, 1]],
-                [0, 1, 0], [u0, v0, u1, v1], [3, 3, 3, 3], 0.95, exposedAt(lx, y, lz)
+                [0, 1, 0], [u0, v0, u1, v1], [3, 3, 3, 3], 0.95, exposedAt(lx, y, lz),
+                0, null, null, null, 0, 0, 0, cl
               );
             }
           } else {
@@ -645,6 +817,7 @@ export function buildChunkMeshes(world, chunk) {
             const rad = 0.34 + hash2i(wx, wz, 4) * 0.14;   // 0.34..0.48 half-width
             const ht = 0.85 + hash2i(wx, wz, 5) * 0.35;    // 0.85..1.20 height
             const cA = Math.cos(a) * rad, sA = Math.sin(a) * rad;
+            const cl = hasLampField ? lampAt(lx, y, lz) : 0;
             for (const [dx, dz] of [[cA, sA], [-sA, cA]]) {
               // [10] sway=1 (top corners hinge in t' wind) + [D8] glint=0.4 (t' dew channel:
               // step(0.75) fails so t' always-on forage beacon stays off, but t' dew term
@@ -653,7 +826,7 @@ export function buildChunkMeshes(world, chunk) {
                 [[lx + cxj - dx, y, lz + czj - dz, 0, 0], [lx + cxj + dx, y, lz + czj + dz, 1, 0],
                  [lx + cxj - dx, y + ht, lz + czj - dz, 0, 1], [lx + cxj + dx, y + ht, lz + czj + dz, 1, 1]],
                 [0, 1, 0], [u0, v0, u1, v1], [3, 3, 3, 3], 0.95, exposedAt(lx, y, lz),
-                0, null, null, null, 0.4, 0, 1
+                0, null, null, null, 0.4, 0, 1, cl
               );
             }
           }
@@ -747,10 +920,13 @@ export function buildChunkMeshes(world, chunk) {
             if (occludes(lx, y + 1, lz - 1)) hol++;
             aWet = hol + soakBias(faceTile(def, 3, swx, swz));
           }
+          const aLamp = hasLampField
+            ? Math.max(lampAt(lx + dir[0], y + dir[1], lz + dir[2]), lampEmission(id) > 0 ? lampAt(lx, y, lz) : 0)
+            : 0;
           solid.quad(corners.map(c => {
             const [ru, rv] = uvRot(c[3], c[4]);
             return [lx + c[0], y + c[1], lz + c[2], ru, rv];
-          }), dir, uvr, aos, FACE_LIGHT[f], f === 3 ? exposedAt(lx, y, lz) : 0, 0, tint, null, null, 0, aWet);
+          }), dir, uvr, aos, FACE_LIGHT[f], f === 3 ? exposedAt(lx, y, lz) : 0, 0, tint, null, null, 0, aWet, 0, aLamp);
         }
       }
     }

@@ -12,7 +12,8 @@ import { B, I, BLOCKS, TOOLS, FOODS, isSolid, isCutout, isPlaceable, itemName, H
 import { strSeed } from './noise.js';
 import { protectedAt } from './landmarks.js';
 import { runShowreel, stopShowreel } from './showreel.js';
-import { initMaterials, setSnowLevel, setFrozen, setGlintTime, setWaterTime, setRippleAmp, setFlowAmp, setGlitter, setFresnel, setCamPos, setSunAzim, setSunLow, setCloudTime, setCloudShadow, setWetness, setGroundWet, setSheen, setWetSky, setSwayAmp, setWindAmt, setGustPhase, setDew, setSparkle, getMaterials } from './mesher.js';
+import { initMaterials, setSnowLevel, setFrozen, setGlintTime, setWaterTime, setRippleAmp, setFlowAmp, setGlitter, setFresnel, setCamPos, setSunAzim, setSunLow, setCloudTime, setCloudShadow, setWetness, setGroundWet, setSheen, setWetSky, setSwayAmp, setWindAmt, setGustPhase, setDew, setSparkle, setLampGlow, setValleyMist, getMaterials } from './mesher.js';
+import { SunShaftsShader, sunShaftStrength } from './sunshafts.js';
 import { stepGroundWet } from './wetness.js';
 import { stepAccumulation, accumulationTarget, isFrozen, overcastGrey } from './snow.js';
 import { getIconURL, retintAtlasForSeason, getCutoutAtlas } from './textures.js';
@@ -107,6 +108,10 @@ const REACH = 5.5;
 const SEA_RING = true;
 const SEA_RING_COL = 0x3a5e7a;            // base water colour (TILE.WATER's speckle base)
 const _seaRingCol = new THREE.Color();    // module scratch — no per-frame allocation
+const _shaftProj = new THREE.Vector3();   // [2] scratch vector for sun NDC projection
+const _shaftCamDir = new THREE.Vector3(); // [2] scratch camera forward direction
+const _shaftSunDir = new THREE.Vector3(); // [2] scratch sun unit direction
+const _mistScratch = new THREE.Color();   // [1] scratch valley-mist tint (zero alloc)
 
 // [25] deterministic eye-adaptation base: t' exposure a bright clear midday settles to.
 // renderFrame eases toneMappingExposure toward EXPOSURE_BASE-relative targets frae sky
@@ -398,6 +403,10 @@ class Game {
     setSwayAmp(fine ? 0.06 : 0.04);
     setSparkle(fine ? 0.4 : 0);
     setDew(0);
+    // [1] valley mist is Fine-only (Plain parks uMistAmt=0 for byte-parity); [6] lamp glow
+    // is tier-flat (re-driven per frame both tiers so tablets get warm night lanterns too).
+    setValleyMist(0);
+    setLampGlow(0);
     const r = this.renderer;
     if (fine) {
       r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -476,6 +485,11 @@ class Game {
     // dusk, t' sun itsen, an' a whisper on t' bright horizon at golden hour
     this.bloomPass = new UnrealBloomPass(size, 0.32, 0.5, 0.85);
     this.composer.addPass(this.bloomPass);
+    // [2] Golden-hour sun shafts: linear HDR pre-tonemap between bloom and OutputPass.
+    // Disabled outside golden hour / when facing away / when governor drops resolution.
+    this.sunShaftsPass = new ShaderPass(SunShaftsShader);
+    this.sunShaftsPass.enabled = false;
+    this.composer.addPass(this.sunShaftsPass);
     this.composer.addPass(new OutputPass()); // tone mapping + sRGB out
     // FXAA sits AFTER OutputPass (it wants display-space sRGB luma) an' BEFORE t' grade
     // (so t' temporal dither stays crisp, laid on top o' t' antialiased image)
@@ -491,9 +505,10 @@ class Game {
     if (!this.composer) return;
     // passes hold their own GPU targets/materials — t' composer doesn't dispose 'em
     if (this.bloomPass) this.bloomPass.dispose();
+    if (this.sunShaftsPass) this.sunShaftsPass.dispose();
     if (this.gradePass) this.gradePass.dispose();
     if (this.fxaaPass) this.fxaaPass.dispose();
-    this.composer.dispose(); this.composer = null; this.gradePass = null; this.bloomPass = null; this.fxaaPass = null;
+    this.composer.dispose(); this.composer = null; this.gradePass = null; this.bloomPass = null; this.sunShaftsPass = null; this.fxaaPass = null;
   }
 
   // Governor rung 1 (desktop): swap t' 4x MSAA scene target for FXAA — t' sample count
@@ -623,6 +638,30 @@ class Game {
           const gu = this.gradePass.uniforms;
           gu.uDread.value = sky.dread || 0;
           gu.uWarmth.value = golden;
+        }
+
+        // D) [2] Golden-hour sun shafts — 12-tap radial scatter enabled strictly during
+        // golden hour when facing sunward and at full governor resolution (level === 0).
+        if (this.sunShaftsPass) {
+          const govOk = !this._govState || this._govState.level === 0;
+          const grey = overcastGrey(sky.weather, sky.snowAmount || 0, sky.rainAmount);
+          _shaftSunDir.set(sky.sol.dir[0], sky.sol.dir[1], sky.sol.dir[2]).normalize();
+          this.camera.getWorldDirection(_shaftCamDir);
+          const dotCS = _shaftCamDir.dot(_shaftSunDir);
+          let str = 0;
+          if (govOk && sky.sunSprite) {
+            _shaftProj.copy(sky.sunSprite.position).project(this.camera);
+            const off = Math.hypot(_shaftProj.x, _shaftProj.y);
+            str = sunShaftStrength(sunY, golden, grey, dotCS, off);
+            if (str > 0.01) {
+              const su = this.sunShaftsPass.uniforms;
+              su.uSunNDC.value.set(_shaftProj.x * 0.5 + 0.5, _shaftProj.y * 0.5 + 0.5);
+              su.uStrength.value = str;
+              su.uTint.value.copy(sky.sun.color).lerp(_mistScratch.setRGB(1.0, 0.78, 0.44), 0.45);
+              su.uTime.value = this.gradePass ? this.gradePass.uniforms.uTime.value : 0;
+            }
+          }
+          this.sunShaftsPass.enabled = str > 0.01;
         }
       }
       this.composer.render();
@@ -5806,6 +5845,19 @@ class Game {
       this.groundWet = stepGroundWet(this.groundWet, this.sky.rainAmount, season.warmth, dayness, dt);
       setWetness(this.groundWet);
       setGroundWet(this.groundWet);
+      // [6] Baked lamp light: tier-flat warm amber pools around every torch, lantern, safety
+      // lamp and range — subtle interior warmth by day (0.08), full golden glow at dusk/night.
+      setLampGlow(0.08 + (1 - dayness) * 0.92);
+      // [1] Valley mist: luminous height-gated mist lying in the dales (Fine-only; Plain = 0)
+      if (this.gfxQuality === 'fine' && this.sky) {
+        const vm = this.sky.valleyMist || 0;
+        const fc = this.sky.scene.fog.color;
+        const goldM = Math.max(0, Math.min(1, this.sky.sol.golden || 0)) * (this.sky.sol.sunAlt > -0.05 ? 1 : 0);
+        _mistScratch.copy(fc).lerp(this.sky.sun.color, goldM * 0.35);
+        setValleyMist(vm, WATER_LEVEL + 11, _mistScratch.r, _mistScratch.g, _mistScratch.b);
+      } else {
+        setValleyMist(0);
+      }
       // [D9] eaves drip for minutes after t' rain stops: only in t' just-stopped window,
       // fadin' as t' ground dries (reads groundWet + live rain + frozen).
       if (this.dripLayer) this.dripLayer.update(dt, this.player.pos, { groundWet: this.groundWet, rainAmount: this.sky.rainAmount, frozen: _frozen });

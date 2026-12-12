@@ -148,7 +148,7 @@ input.seed:focus { outline: none; border-color: var(--gold); }
 /* once the real voxel world is meshed in behind the UI, drop the gradient to reveal it */
 #title-screen.world-shown { background: none; }
 .title-foot {
-  position: absolute; left: 4.2vw; bottom: 10px; max-width: 72vw;
+  margin-top: auto; padding-top: 6px; max-width: 72vw;
   font-size: 11px; color: #b4ad9c; text-shadow: 0 1px 3px rgba(0,0,0,0.85);
 }
 /* "About" + "Feedback & bugs" pinned to the top-right corner of the title.

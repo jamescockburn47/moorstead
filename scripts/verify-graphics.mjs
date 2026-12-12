@@ -4,6 +4,7 @@
 // is source-level — headless Node has no GL, so we assert the flags are wired in
 // the Fine path and that the Plain path leaves the renderer exactly as it was.
 import assert from 'node:assert';
+import { sunShaftStrength, SHAFT_TAPS } from '../src/sunshafts.js';
 import { readFileSync } from 'node:fs';
 import { B, I, CHUNK, RECIPES, CREATIVE_ITEMS, itemName, maxStack } from '../src/defs.js';
 import * as THREE from 'three';
@@ -278,7 +279,7 @@ const moorsgeoSrc = src('../src/moorsgeo.js');
 for (const u of ['uWaterTime', 'uRippleAmp', 'uFlowAmp', 'uGlitter', 'uFresnel', 'uSunLow'])
   ok(mesherSrc.includes(`${u}: { value: 0 }`), `${u} module uniform exists, defaults 0 (Plain = today's flat water)`);
 // key extended '-sword' 2026-07-03 (deliberate): corridor uniforms/GLSL fork a fresh program
-ok(mesherSrc.includes("customProgramCacheKey = () => 'liquid-ice-water-sword'"), 'liquid stays ONE compiled program — ice + water + sword share the addWater handler/key');
+ok(mesherSrc.includes("customProgramCacheKey = () => 'liquid-ice-water-sword-mist'"), 'liquid stays ONE compiled program — ice + water + sword + valley mist share the addWater handler/key');
 ok((mesherSrc.match(/customProgramCacheKey/g) || []).length === 2, 'no sibling onBeforeCompile handlers snuck in (exactly addSnow + addWater set keys)');
 ok(mesherSrc.includes('transformed.y += aTop'), 'water displacement gated by aTop — bed walls never move');
 ok(mesherSrc.includes('(1.0 - aFreeze * uFrozen)'), 'ripples freeze solid wi’ the winter ice (uFrozen semantics untouched — binary until S2c)');
@@ -404,7 +405,7 @@ ok(mesherSrc.includes('vec2(vSnowWX, vSnowWZ) * 0.012'),
 ok(mesherSrc.includes('uCloudTime * vec2(0.012, 0.007)') && skySrc.includes('uTime * vec2(0.012, 0.007)'),
   'ground drift rides the dome\'s wind vector — sky clouds and moor shadows move together');
 // cache keys forked, program count unchanged
-ok(mesherSrc.includes("customProgramCacheKey = () => key + '-cloud-wet'"),
+ok(mesherSrc.includes("customProgramCacheKey = () => key + '-cloud-wet-lamp-mist'"),
   "BOTH snow cache keys extended ('-cloud-wet') so the cloud + wet-ground uniforms/GLSL fork fresh programs");
 ok(/'snow-opaque'\)/.test(mesherSrc) && /'snow-cutout-glint', true\)/.test(mesherSrc),
   'still exactly the two addSnow materials (opaque + cutout-glint) — same program COUNT');
@@ -755,7 +756,7 @@ ok(mesherSrc.includes("uWindDir: { value: new THREE.Vector2(0.83, 0.55) }"),
 // still exactly the addSnow + addWater handlers/keys — no sibling handler snuck in for the slice
 ok((mesherSrc.match(/customProgramCacheKey/g) || []).length === 2,
   'S3c added NO new handler: still exactly addSnow + addWater set cache keys (program COUNT unchanged)');
-ok(mesherSrc.includes("customProgramCacheKey = () => key + '-cloud-wet'"),
+ok(mesherSrc.includes("customProgramCacheKey = () => key + '-cloud-wet-lamp-mist'"),
   'the ONE addSnow key still carries every term — sway/dew/sparkle ride the existing program');
 // [10]/[D8] aSway + the dew channel bake into the ONE cutout program via GeoBuilder
 ok(mesherSrc.includes('attribute float aSway') && mesherSrc.includes('varying float vSway') && mesherSrc.includes('varying float vGust'),
@@ -795,5 +796,24 @@ ok(mesherSrc.includes('vec3(0.78, 0.85, 1.0)') && mesherSrc.includes('smoothstep
   '[14] shadow-blue snow (AO cools to blue) + drift edges (smoothstep band sharpens with cover)');
 ok(mesherSrc.includes('snow * uSparkle * sparkleCell'),
   '[14] frost sparkle rides uSparkle (Fine-only, Plain 0), fires only where the snow wash is active');
+
+// ---- Wave 2: [6] baked lamp light, [1] valley mist, [2] golden-hour sun shafts ----
+ok(mesherSrc.includes('uLampGlow: { value: 0 }'), '[6] uLampGlow defaults 0 (daytime/fresh compile byte-identical)');
+ok(mesherSrc.includes('attribute float aLamp') && mesherSrc.includes('varying float vLamp'), '[6] aLamp -> vLamp varying declared');
+ok(mesherSrc.includes('export const LAMP_RADIUS = 7') && mesherSrc.includes('export const LAMP_EMITTER_CAP = 24'), '[6] bounded BFS radius 7 + emitter cap 24');
+ok(mesherSrc.includes("g.setAttribute('aLamp'") && mesherSrc.includes('if (this.hasLamp)'), '[6] aLamp baked only when emitters are present');
+ok(mainSrc.includes('setLampGlow('), '[6] main.js drives uLampGlow per frame');
+ok(mesherSrc.includes('uMistAmt: { value: 0 }'), '[1] uMistAmt defaults 0 (Plain byte-identical)');
+ok(mainSrc.includes('setValleyMist(0)'), '[1] Plain / applyQuality parks valley mist at 0');
+ok(skySrc.includes('uMistBand') && skySrc.includes('uGoldenCloud'), '[1] sky dome carries valley-mist veil + golden-hour cloud rim');
+ok(SHAFT_TAPS === 12, '[2] sun shafts capped at 12 radial taps');
+ok(sunShaftStrength(0.6, 0, 0, 1, 0) === 0, '[2] sunShaftStrength is 0 at high noon (golden=0)');
+ok(sunShaftStrength(0.1, 0.8, 0, -0.5, 0) === 0, '[2] sunShaftStrength is 0 when looking away from the sun');
+ok(sunShaftStrength(0.1, 0.8, 1.0, 1, 0) === 0, '[2] sunShaftStrength is 0 under full overcast');
+ok(sunShaftStrength(0.1, 0.85, 0.1, 0.9, 0.2) > 0.1, '[2] sunShaftStrength peaks at clear golden hour facing the sun');
+ok(/this\.composer\.addPass\(this\.bloomPass\);[\s\S]{0,400}this\.sunShaftsPass = new ShaderPass\(SunShaftsShader\);[\s\S]{0,250}this\.composer\.addPass\(new OutputPass\(\)\);/.test(mainSrc),
+  '[2] composer pass order: bloom -> sunShafts (HDR) -> OutputPass -> fxaa -> grade');
+ok(mainSrc.includes('this.sunShaftsPass.enabled = str > 0.01'), '[2] sunShaftsPass disabled when strength <= 0.01');
+ok(mainSrc.includes('if (this.sunShaftsPass) this.sunShaftsPass.dispose()'), '[2] teardown disposes sunShaftsPass');
 
 console.log(`verify-graphics: ${n} assertions OK`);

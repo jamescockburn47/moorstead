@@ -540,9 +540,9 @@ export function lanternFlicker(t) {
 
 const SKY = {
   night: new THREE.Color(0x070a14),
-  dawn: new THREE.Color(0x9a6a52),
+  dawn: new THREE.Color(0xc97b54),  // warm Yorkshire amber-rose sunrise
   day: new THREE.Color(0x9fb6c8),   // pale, slightly grey Yorkshire sky
-  dusk: new THREE.Color(0x7a5560),
+  dusk: new THREE.Color(0x9c6058),  // warm heather-copper twilight
 };
 
 // t' boss storm's cloud deck: near-black, hoisted so t' churn allocates nowt per frame
@@ -732,6 +732,8 @@ export class Sky {
         uSunDir: { value: new THREE.Vector3(0, 1, 0) }, // [30] sun direction in dome 'dir' space (frae t' sun ANGLE, not t' sprite)
         uRainbow: { value: 0 },    // [30] rainbow strength (defaults 0 — no bow, today's sky)
         uAurora: { value: 0 },     // [31] aurora strength (defaults 0 — no curtains, today's night)
+        uGoldenCloud: { value: 0 },// warm amber cloud underside glow at golden hour (Fine)
+        uMistBand: { value: 0 },   // [1] low luminous valley-mist horizon veil (Fine)
       },
       vertexShader: `
         varying vec3 vDir;
@@ -743,7 +745,7 @@ export class Sky {
         uniform vec3 topColor, bottomColor, cloudCol;
         uniform float exponent, uTime, uClouds, uFogBand, uFlash, uStarAmt;
         uniform vec3 uSunDir;                 // [30] sun direction (dome dir space)
-        uniform float uRainbow, uAurora;      // [30] rainbow / [31] aurora strengths
+        uniform float uRainbow, uAurora, uGoldenCloud, uMistBand;
         varying vec3 vDir;
         // [4]+[CONST] Milky Way frame: uMWPole is t' REAL north galactic pole in
         // t' catalogue's celestial frame, an' update() rotates it (wi' t' uMWA/uMWB
@@ -774,7 +776,12 @@ export class Sky {
             float n = fbm(uv);
             float cover = 0.62 - uClouds * 0.42;
             float cloud = smoothstep(cover, cover + 0.2, n) * smoothstep(0.05, 0.4, up);
-            col = mix(col, cloudCol, cloud * 0.85);
+            vec3 cCol = cloudCol;
+            if (uGoldenCloud > 0.001) {
+              float sunRim = pow(max(0.0, dot(dir, uSunDir)), 2.0);
+              cCol = mix(cCol, vec3(1.0, 0.72, 0.46), uGoldenCloud * (0.28 + 0.55 * sunRim));
+            }
+            col = mix(col, cCol, cloud * 0.85);
             // lightning blink: t' deck itself flashes white where there's cloud to catch it
             col = mix(col, vec3(1.0), uFlash * 0.6 * cloud);
           }
@@ -838,6 +845,10 @@ export class Sky {
           // distant cloud hazes into t' band too. Height breathes wi' fog thickness.
           float hf = 1.0 - smoothstep(0.0, uFogBand, dir.y);
           col = mix(col, bottomColor, hf);
+          if (uMistBand > 0.001) {
+            float mb = (1.0 - smoothstep(0.0, 0.14, abs(dir.y))) * uMistBand;
+            col = mix(col, bottomColor * 1.08 + vec3(0.04, 0.035, 0.025), mb * 0.55);
+          }
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
@@ -1055,14 +1066,17 @@ export class Sky {
         // [SOLAR] real azimuth: t' day sun arcs on t' −Z (sky-south) side, low
         // an' southerly in winter, high wi' NE/NW risings in summer
         this.sun.position.set(playerPos.x + _dirQ(sol.dir[0] * 70), playerPos.y + _dirQ(Math.max(5, sunY * 85)), playerPos.z + _dirQ(sol.dir[2] * 70));
-        this.sun.intensity = (0.34 + dayness * 1.72) * (1 - this.dread * 0.35) + flashLift; // golden hoisted above ([22])
-        this.sun.color.setHSL(0.07 + 0.045 * (1 - golden), 0.45 + golden * 0.45, 0.74 + (1 - golden) * 0.12);
+        this.sun.intensity = (0.40 + dayness * 1.72) * (1 - this.dread * 0.35) + flashLift; // golden hoisted above ([22])
+        this.sun.color.setHSL(0.065 + 0.05 * (1 - golden), 0.42 + golden * 0.50, 0.72 + (1 - golden) * 0.14);
       }
       // raised ambient floor: tha can navigate by moonlight, but tha'll still want a
       // lamp for warmth, colour an' detail. On a CLEAR moonlit night t' floor lifts
       // wi' t' phase (× (1 − greyNow) so overcast stays dark) — high ambient-to-
       // directional ratio keeps t' full-moon shadows FAINT an' soft, never black-hard.
-      this.ambient.intensity = (0.34 + dayness * 0.62 + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
+      // Crisp winter snow bounce: lying snow reflects cool daylight back up so winter
+      // doesn't crush to muddy grey under overcast skies.
+      const snowBounce = (season && season.snowiness > 0.15) ? season.snowiness * dayness * 0.24 : 0;
+      this.ambient.intensity = (0.34 + dayness * 0.62 + snowBounce + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
     } else {
       // 'Plain': today's light CURVES untouched (pinned below) — only t' lamp's
       // bearing follows t' real sun now ([SOLAR]: seasonal day length is
@@ -1256,6 +1270,15 @@ export class Sky {
     // thick fog / dread / t' Great Fog swallow most o' t' sky. Derived frae t' EASED
     // fogFar so t' dome glides through weather transitions in step wi' t' fog itself.
     cu.uFogBand.value = Math.min(0.55, Math.max(0.08, 16 / Math.max(1, this.fogFar)));
+    // Golden-hour warm cloud underside rim (Fine-only; Plain holds 0)
+    const gcVis = (fine && sunY > -0.05) ? Math.min(1, golden) * (1 - grey * 0.55) * (1 - this.dread * 0.6) : 0;
+    cu.uGoldenCloud.value = gcVis;
+    // [1] Valley mist horizon veil (Fine-only; Plain holds 0)
+    const mistDrive = fine
+      ? Math.min(0.85, (this._mistS * 0.65 + Math.min(1, golden) * (sunY > -0.06 ? 0.52 : 0) * (1 - grey * 0.5)) * (1 - this.dread * 0.5))
+      : 0;
+    cu.uMistBand.value = mistDrive;
+    this.valleyMist = mistDrive;
 
     // [30] rainbow after t' rain — driven, gated, eased (all allocation-free scalars).
     // uSunDir is t' TRUE unit sun direction ([SOLAR] — t' full 3-vector now, so

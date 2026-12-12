@@ -89,13 +89,43 @@ function paneGeometry() {
 // tints color per-frame via a uTime-registered ShaderMaterial instead — see
 // litFineMaterial() below — so the plain MeshBasicMaterial cache only serves
 // the steady (Plain, or Fine-not-yet-built) look.
+// Procedural 4-pane Victorian sash window texture for Plain tier (warm radial candle
+// glow framed by dark-timber mullions). Headless-safe (falls back to flat colour).
+let _litTex = null;
+function litWindowTexture() {
+  if (_litTex) return _litTex;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(8, 10, 1, 8, 8, 10);
+  g.addColorStop(0, '#ffe49e');
+  g.addColorStop(0.55, '#d9933c');
+  g.addColorStop(1, '#8c4e18');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 16, 16);
+  // outer sash frame + cross mullions
+  ctx.fillStyle = '#24180e';
+  ctx.fillRect(0, 0, 16, 2); ctx.fillRect(0, 14, 16, 2);
+  ctx.fillRect(0, 0, 2, 16); ctx.fillRect(14, 0, 2, 16);
+  ctx.fillRect(7, 0, 2, 16); ctx.fillRect(0, 7, 16, 2);
+  _litTex = new THREE.CanvasTexture(c);
+  _litTex.magFilter = THREE.NearestFilter;
+  _litTex.minFilter = THREE.NearestFilter;
+  _litTex.colorSpace = THREE.SRGBColorSpace;
+  return _litTex;
+}
+
 let _litMat = null;
 function litMaterial() {
   if (!_litMat) {
+    const tex = litWindowTexture();
     _litMat = new THREE.MeshBasicMaterial({
-      color: UNLIT_COLOR,
+      color: tex ? 0xffffff : UNLIT_COLOR,
+      ...(tex ? { map: tex } : {}),
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.90,
       depthWrite: false,
       side: THREE.DoubleSide,
     });
@@ -130,7 +160,16 @@ const FLICKER_FRAG = `
     // mirrors seasonalLayer's lit-candle flicker (update(), :61) but per-pane.
     float k = 0.86 + 0.10 * sin(uTime * 5.3 + uSeed * 6.28) +
               0.06 * sin(uTime * 11.7 + uSeed * 3.1);
-    gl_FragColor = vec4(uColor * k, uOpacity);
+    // Warm hearth-centre radial falloff + crisp 4-pane Victorian timber sash mullions
+    float d = length((vUv - vec2(0.5, 0.42)) * vec2(1.4, 1.3));
+    float glow = clamp(1.18 - d * 0.65, 0.42, 1.25);
+    float edgeX = min(vUv.x, 1.0 - vUv.x);
+    float edgeY = min(vUv.y, 1.0 - vUv.y);
+    float barX = abs(vUv.x - 0.5);
+    float barY = abs(vUv.y - 0.5);
+    float sash = step(0.09, edgeX) * step(0.09, edgeY) * step(0.055, barX) * step(0.055, barY);
+    vec3 col = mix(vec3(0.06, 0.04, 0.025), uColor * (k * glow), sash);
+    gl_FragColor = vec4(col, mix(0.95, uOpacity, sash));
   }
 `;
 function makeFlickerMaterial(color, opacity, seed) {
