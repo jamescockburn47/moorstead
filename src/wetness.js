@@ -42,3 +42,19 @@ export function wetEff(groundWet, shel) {
   const s = shel < 0 ? 0 : shel > 1 ? 1 : shel;
   return Math.pow(g, 1.7 + (0.45 - 1.7) * s);
 }
+
+// [D11] Beck in spate: hydrologically lagged river-swelling scalar [0,1].
+// Rises only after the moor saturates (groundWet > 0.6), shedding peat-brown runoff
+// into the becks; drains slowly (~0.0008/s) so swollen rivers linger long after rain.
+export function stepSpate(spate, groundWet, dt) {
+  const s = spate < 0 ? 0 : spate > 1 ? 1 : spate;
+  const g = groundWet < 0 ? 0 : groundWet > 1 ? 1 : groundWet;
+  let next;
+  if (g > 0.6) {
+    const excess = (g - 0.6) / 0.4;
+    next = s + 0.002 * (0.4 + 0.6 * excess) * dt;
+  } else {
+    next = s - 0.0008 * dt;
+  }
+  return next < 0 ? 0 : next > 1 ? 1 : next;
+}

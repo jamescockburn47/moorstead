@@ -92,6 +92,56 @@ export class MoorsGeography {
     return f.dist[i * f.rows + j] * f.S;
   }
 
+  // [D2] sea-side distance-to-shore BFS field (inverted _coastField: dist=0 on land,
+  // BFS outward over sea cells, cap 12 cells = 96 blocks offshore), built once + cached.
+  _shoreField() {
+    if (this._sf) return this._sf;
+    const b = this.worldBounds(), S = 8;
+    const cols = Math.floor(b.maxX / S) + 2, rows = Math.floor(b.maxZ / S) + 2;
+    const dist = new Int16Array(cols * rows).fill(12);
+    const q = [];
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      if (this._baseMetresToBlock(i * S, j * S) >= WATER_LEVEL) { dist[i * rows + j] = 0; q.push(i * rows + j); }
+    }
+    for (let head = 0; head < q.length; head++) {
+      const idx = q[head], d = dist[idx]; if (d >= 12) continue;
+      const i = (idx / rows) | 0, j = idx % rows;
+      for (const [ni, nj] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue;
+        const n = ni * rows + nj; if (dist[n] > d + 1) { dist[n] = d + 1; q.push(n); }
+      }
+    }
+    this._sf = { dist, cols, rows, S };
+    return this._sf;
+  }
+
+  // Bilinearly interpolated distance to land (blocks) — smooth iso-distance contours so
+  // shoreward wave crests bend naturally around Whitby sands & bays with no 8-block steps.
+  shoreDist(x, z) {
+    if (this._baseMetresToBlock(x, z) >= WATER_LEVEL) return 0;
+    const f = this._shoreField();
+    const fx = x / f.S, fz = z / f.S;
+    const i0 = Math.max(0, Math.min(f.cols - 2, Math.floor(fx)));
+    const j0 = Math.max(0, Math.min(f.rows - 2, Math.floor(fz)));
+    const tx = Math.max(0, Math.min(1, fx - i0));
+    const tz = Math.max(0, Math.min(1, fz - j0));
+    const d00 = f.dist[i0 * f.rows + j0];
+    const d10 = f.dist[(i0 + 1) * f.rows + j0];
+    const d01 = f.dist[i0 * f.rows + (j0 + 1)];
+    const d11 = f.dist[(i0 + 1) * f.rows + (j0 + 1)];
+    const a = d00 + (d10 - d00) * tx;
+    const b = d01 + (d11 - d01) * tx;
+    return (a + (b - a) * tz) * f.S;
+  }
+
+  // Unit vector pointing landward (finite difference on shoreDist).
+  shoreDir(x, z) {
+    const gx = this.shoreDist(x - 4, z) - this.shoreDist(x + 4, z);
+    const gz = this.shoreDist(x, z - 4) - this.shoreDist(x, z + 4);
+    const l = Math.hypot(gx, gz);
+    return l > 1e-4 ? [gx / l, gz / l] : [0, 0];
+  }
+
   // distance (Manhattan rings) to the nearest sea column, capped at maxR (Infinity if none).
   // Drives the general sea-cliff: low land within reach of the shore stands up as cliff.
   _coastDist(x, z, maxR) {

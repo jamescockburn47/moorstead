@@ -63,6 +63,12 @@ export class Geography {
     const cx = this.coastX(z);
     return smoothstep((x - (cx - 6)) / 64);
   }
+  // [D2] analytic shore distance & landward direction matching MoorsGeography's BFS API
+  shoreDist(x, z) {
+    const d = x - (this.coastX(z) - 6);
+    return d <= 0 ? 0 : d >= 96 ? 96 : d;
+  }
+  shoreDir() { return [-1, 0]; }
 
   // ---------- height ----------
   // Terrain before village flattening (used to pick the village site).

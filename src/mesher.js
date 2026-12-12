@@ -295,14 +295,15 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
   return mat;
 }
 
+// [21] Gradual freeze-over: accepts smooth float [0,1] OR boolean (back-compat).
 const iceUniform = { uFrozen: { value: 0 } };
-export function setFrozen(frozen) { iceUniform.uFrozen.value = frozen ? 1 : 0; }
+export function setFrozen(frozen) {
+  if (typeof frozen === 'boolean') iceUniform.uFrozen.value = frozen ? 1 : 0;
+  else iceUniform.uFrozen.value = Math.max(0, Math.min(1, Number(frozen) || 0));
+}
 
-// [15]+[D0] living water: module uniforms shared by t' ONE liquid material (same
-// pattern as glintUniform). All default 0 = today's flat still water, so Plain is
-// byte-identical; applyQuality (main.js) stamps t' Fine amps an' setGlitter is
-// re-driven each frame frae dayness × clear-sky. setWaterTime rides t' existing
-// glint clock in main.js — no new tick.
+// [15]+[D0]+[D1]+[D2]+[D4]+[D11] living water: module uniforms shared by t' ONE liquid
+// material. All default 0 = today's flat still water, so Plain stays byte-identical.
 const waterUniforms = {
   uWaterTime: { value: 0 },  // shared water clock (seconds)
   uRippleAmp: { value: 0 },  // isotropic surface bob amplitude (sea/tarns), Fine ~0.05
@@ -314,6 +315,11 @@ const waterUniforms = {
   uCamPos: { value: new THREE.Vector3() },   // camera WORLD pos — t' corridor's origin
   uSunAzim: { value: new THREE.Vector2() },  // normalized world-XZ azimuth TOWARD t' visible sun
   uSunLow: { value: 0 },                     // 0 = noon (broad soft pool) … 1 = horizon (narrow blade)
+  uRainRing: { value: 0 },   // [D4] expanding raindrop rings on water surface (Fine)
+  uSpate: { value: 0 },      // [D11] river spate [0,1]: capped lift (<=0.11) + peat-brown tint
+  uSwellAmp: { value: 0 },   // [D2] shoreward sea-swell amplitude (<=0.11) + breaking surf foam
+  uSeaState: { value: 0 },   // [D2] sea roughness [0,1] from wind + rain + storm
+  uFallAmp: { value: 0 },    // [D1] white-water aerated weir step streaks (Fine)
 };
 export function setWaterTime(t) { waterUniforms.uWaterTime.value = t; }
 export function setRippleAmp(v) { waterUniforms.uRippleAmp.value = v; }
@@ -323,6 +329,13 @@ export function setFresnel(v) { waterUniforms.uFresnel.value = v; }
 export function setCamPos(x, y, z) { waterUniforms.uCamPos.value.set(x, y, z); }
 export function setSunAzim(x, z) { waterUniforms.uSunAzim.value.set(x, z); }
 export function setSunLow(v) { waterUniforms.uSunLow.value = v; }
+export function setRainRing(v) { waterUniforms.uRainRing.value = v; }
+export function setSpate(v) { waterUniforms.uSpate.value = v; }
+export function setSeaState(state, swellAmp) {
+  waterUniforms.uSeaState.value = state;
+  waterUniforms.uSwellAmp.value = swellAmp;
+}
+export function setFallAmp(v) { waterUniforms.uFallAmp.value = v; }
 
 // [D0] chainage wrap for aFlow.z: baked as s % FLOW_WRAP (K = 1 block⁻¹). 50π is
 // chosen so EVERY sinusoid the shader hangs off vFlowS completes whole cycles across
@@ -374,6 +387,11 @@ function addWater(mat) {
     shader.uniforms.uCamPos = waterUniforms.uCamPos;   // [sword] re-bound every pass (guard below
     shader.uniforms.uSunAzim = waterUniforms.uSunAzim; // only skips t' STRING prepends — a recompile
     shader.uniforms.uSunLow = waterUniforms.uSunLow;   // must allus get live uniform objects)
+    shader.uniforms.uRainRing = waterUniforms.uRainRing;
+    shader.uniforms.uSpate = waterUniforms.uSpate;
+    shader.uniforms.uSwellAmp = waterUniforms.uSwellAmp;
+    shader.uniforms.uSeaState = waterUniforms.uSeaState;
+    shader.uniforms.uFallAmp = waterUniforms.uFallAmp;
     shader.uniforms.uMistAmt = mistUniforms.uMistAmt;
     shader.uniforms.uMistY = mistUniforms.uMistY;
     shader.uniforms.uMistCol = mistUniforms.uMistCol;
@@ -382,22 +400,29 @@ function addWater(mat) {
     // liquid shader redefines every uniform in t' prefix (uFrozen first). WATER_INJECT_MARK
     // is dropped at t' head o' t' fragment prefix below.
     if (shader.fragmentShader.includes(WATER_INJECT_MARK)) return;
-    shader.vertexShader = 'attribute float aFreeze;\nattribute float aTop;\nattribute vec3 aFlow;\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uRippleAmp;\nuniform float uFlowAmp;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\n' + shader.vertexShader
+    shader.vertexShader = 'attribute float aFreeze;\nattribute float aTop;\nattribute vec3 aFlow;\nattribute vec3 aSurf;\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uRippleAmp;\nuniform float uFlowAmp;\nuniform float uSpate;\nuniform float uSwellAmp;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\nvarying vec3 vSurf;\n' + shader.vertexShader
       .replace('#include <begin_vertex>',
         '#include <begin_vertex>\n'
         + '  vFreeze = aFreeze;\n'
+        + '  vSurf = aSurf;\n'
         // world pos via modelMatrix (t' addSnow idiom) so ripple phase never repeats per chunk
         + '  vec4 wWaterPos = modelMatrix * vec4(transformed, 1.0);\n'
         + '  vWX = wWaterPos.x; vWY = wWaterPos.y; vWZ = wWaterPos.z;\n'
         + '  vFlowS = aFlow.z; vFlowDir = aFlow.xy;\n'
-        // [15] isotropic bob, [D0] directional downstream wavelet; blended by bank
-        // strength (smoothstep, not a hard step, so t' beck meets t' sea wi'out a crack)
+        // [15] isotropic bob, [D0] directional downstream wavelet, [D2] shoreward sea swell
+        // (shoaling heave capped inside 0.11 budget), [D11] river spate lift (capped <=0.11).
         + '  float wIso = sin(uWaterTime * 1.3 + wWaterPos.x * 0.9) * cos(uWaterTime * 1.1 + wWaterPos.z * 0.7);\n'
         + '  float wPh = aFlow.z * 1.6 - uWaterTime * 2.4;\n'
         + '  float wDir = 0.8 * sin(wPh) + 0.2 * sin(wPh * 2.7);\n'
         + '  float wFm = smoothstep(0.01, 0.06, length(aFlow.xy));\n'
-        + '  transformed.y += aTop * (1.0 - aFreeze * uFrozen) * mix(uRippleAmp * wIso, uFlowAmp * wDir, wFm);');
-    shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\n'
+        + '  float wSeaMask = step(0.1, aSurf.x);\n'
+        + '  float wShore01 = clamp(aSurf.x / 96.0, 0.0, 1.0);\n'
+        + '  float wSwellPh = aSurf.x * 0.55 - uWaterTime * 1.55;\n'
+        + '  float wSwell = uSwellAmp * (0.45 + 0.55 * (1.0 - wShore01)) * sin(wSwellPh) * wSeaMask;\n'
+        + '  float wSpateLift = aSurf.z * uSpate * 0.10;\n'
+        + '  float wDisp = clamp(mix(uRippleAmp * wIso + wSwell, uFlowAmp * wDir, wFm) + wSpateLift, -0.11, 0.11);\n'
+        + '  transformed.y += aTop * (1.0 - aFreeze * uFrozen) * wDisp;');
+    shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nuniform float uRainRing;\nuniform float uSpate;\nuniform float uSwellAmp;\nuniform float uSeaState;\nuniform float uFallAmp;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\nvarying vec3 vSurf;\n'
       // [sword] t' water handler's own tiny hash (mirror o' addSnow's csHash — separate
       // injection, separate program, so it can't borrow t' snow copy)
       + 'float wHash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }\n'
@@ -405,7 +430,12 @@ function addWater(mat) {
       .replace('#include <color_fragment>',
         '#include <color_fragment>\n'
         + '  float ice = uFrozen * vFreeze;\n'
+        // [D11] beck in spate: peat-brown moorland runoff (strictly on rivers, vSurf.z)
+        + '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.23, 0.13), vSurf.z * uSpate * 0.52 * (1.0 - ice));\n'
         + '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.88, 0.95), ice);\n'
+        // [21] gradual freeze-over subtle pale crystal crack veins
+        + '  float iceCrack = smoothstep(0.92, 0.99, abs(sin(vWX * 2.1 + sin(vWZ * 1.7)) * cos(vWZ * 2.3 - sin(vWX * 1.3))));\n'
+        + '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.95, 0.98, 1.0), iceCrack * 0.45 * ice);\n'
         // [sword] THE SWORD OF THE SUN (replaces t' owd doubly-periodic sin×sin lattice —
         // t' uniform blob grid James binned). Glitter lives ONLY in a corridor frae t'
         // camera toward t' sun's azimuth: face t' sun ower t' sea an' a blade o' light
@@ -418,33 +448,50 @@ function addWater(mat) {
         + '  float wAlign = max(0.0, dot(wView / wVL, uSunAzim));\n'
         + '  float wCorr = pow(wAlign, mix(6.0, 24.0, uSunLow)) * (1.0 + uSunLow);\n'
         // cellular, APERIODIC sparkle inside t' corridor (t' addSnow sparkleCell idiom):
-        // hashed cells at 3.5 cells/block (sub-block points, not slabs), per-cell phase
-        // into t' sin an' per-cell brightness — livin' glints, never a lattice. T' BLADE
-        // is a DENSITY gradient (t' real sun-glitter look): wCorr slides t' hash gate, so
-        // cells light thick on t' sun line (up to ~84% at a settin' sun), thin out along
-        // its flanks an' vanish perpendicular — brightness ridin' wCorr as well. wDist
-        // fades t' glint in frae ~5 blocks out: glitter lives toward t' horizon under t'
-        // sun, not under thi boots at t' water's edge.
-        // [sword-2] James 2026-07-03: t' blade PULSED as a whole. Cause, measured live:
-        // every cell shared ONE twinkle speed (2.4 rad/s) an' its phase came frae t' SAME
-        // hash t' density gate selects on — so t' visible population (t' high-wH slice)
-        // blinked near-in-phase, an' max(0,sin)'s 50% duty strobed 'em all dark together
-        // (whole-corridor lit area swung ~20% at 2π/2.4 ≈ 2.6 s). Fix: a SECOND independent
-        // hash (wH2, offset cell coords) gives every cell its OWN speed (1.5–4.0 rad/s) AND
-        // phase — no shared frequency survives t' population sum, nowt correlated wi' t'
-        // gate — an' t' twinkle is FLOORED (0.55 + 0.45·sin): a cell dims, never vanishes.
-        // T' speed spread also breaks t' owd exact lock wi' t' ripple beat (1.3 + 1.1 = 2.4).
         + '  float wH = wHash(floor(wGp * 3.5));\n'
         + '  float wH2 = wHash(floor(wGp * 3.5) + 19.19);\n'
         + '  float wTw = 0.55 + 0.45 * sin(uWaterTime * (1.5 + wH2 * 2.5) + wH2 * 6.2831);\n'
         + '  float wG = step(1.0 - 0.42 * wCorr, wH) * wTw * (0.5 + 0.5 * wH);\n'
         + '  float wDist = smoothstep(5.0, 16.0, wVL);\n'
         + '  diffuseColor.rgb += wG * wCorr * wDist * uGlitter * (1.0 - ice);\n'
+        + '  diffuseColor.rgb += wG * wCorr * wDist * uGlitter * (1.0 - ice) * (vSurf.z * uSpate * 0.65);\n'
         // [D0] travelling lace bands running downstream, strongest mid-channel;
         // 3×uFlowAmp keeps 'em subtle (max +0.15) an' Plain-safe (amp 0 → nowt)
         + '  float wBank = length(vFlowDir);\n'
         + '  float wLace = smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(vFlowS * 2.2 - uWaterTime * 3.0)) * wBank;\n'
-        + '  diffuseColor.rgb += wLace * uFlowAmp * 3.0 * (1.0 - ice);')
+        + '  diffuseColor.rgb += wLace * uFlowAmp * 3.0 * (1.0 - ice);\n'
+        // [D1] weirs alive: downward-scrolling aerated white-water streaks on vertical beck steps
+        + '  if (vSurf.y > 0.01 && uFallAmp > 0.001) {\n'
+        + '    float wSlide = fract(-vWY * 1.4 + uWaterTime * 2.4 + wHash(floor(vec2(vWX, vWZ))));\n'
+        + '    float wWeir = vSurf.y * uFallAmp * (0.45 + 0.45 * wSlide) * (1.0 - ice);\n'
+        + '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 0.98), clamp(wWeir, 0.0, 0.9));\n'
+        + '    diffuseColor.a = min(1.0, diffuseColor.a + wWeir * 0.18);\n'
+        + '  }\n'
+        // [D2] breaking shoreward surf crests near the beach (Whitby sands / bays)
+        + '  if (vSurf.x > 0.1 && uSwellAmp > 0.001) {\n'
+        + '    float s01 = clamp(vSurf.x / 96.0, 0.0, 1.0);\n'
+        + '    float crest = smoothstep(0.68, 0.96, sin(vSurf.x * 0.55 - uWaterTime * 1.55));\n'
+        + '    float shoal = smoothstep(0.28, 0.02, s01);\n'
+        + '    float fizz = 0.55 + 0.45 * wHash(floor(vec2(vWX, vWZ) * 2.5 + uWaterTime * 0.4));\n'
+        + '    float brk = crest * shoal * fizz * (0.45 + 0.55 * uSeaState) * (1.0 - ice);\n'
+        + '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 0.99), clamp(brk, 0.0, 0.85));\n'
+        + '    diffuseColor.a = min(1.0, diffuseColor.a + brk * 0.18);\n'
+        + '  }\n'
+        // [D4] rain-rings: two half-period-offset cellular ripple layers prickling under rain
+        + '  if (uRainRing > 0.01) {\n'
+        + '    vec2 rc1 = vec2(vWX, vWZ) * 0.85;\n'
+        + '    vec2 cid1 = floor(rc1); float rh1 = wHash(cid1);\n'
+        + '    float lt1 = fract(uWaterTime * 0.72 + rh1);\n'
+        + '    vec2 j1 = vec2(wHash(cid1 + 7.1), wHash(cid1 + 13.7)) * 0.36 - 0.18;\n'
+        + '    float r1 = smoothstep(0.055, 0.0, abs(length(fract(rc1) - 0.5 - j1) - lt1 * 0.48)) * (1.0 - lt1);\n'
+        + '    vec2 rc2 = vec2(vWX, vWZ) * 0.85 + vec2(0.5, 0.37);\n'
+        + '    vec2 cid2 = floor(rc2); float rh2 = wHash(cid2 + 31.3);\n'
+        + '    float lt2 = fract(uWaterTime * 0.72 + rh2 + 0.5);\n'
+        + '    vec2 j2 = vec2(wHash(cid2 + 19.3), wHash(cid2 + 23.9)) * 0.36 - 0.18;\n'
+        + '    float r2 = smoothstep(0.055, 0.0, abs(length(fract(rc2) - 0.5 - j2) - lt2 * 0.48)) * (1.0 - lt2);\n'
+        + '    float seaChop = step(0.1, vSurf.x) * uSeaState * 0.7;\n'
+        + '    diffuseColor.rgb += (r1 + r2) * 0.24 * uRainRing * (1.0 - ice) * (1.0 - seaChop);\n'
+        + '  }')
       // [15] Fine-only fresnel: grazing-angle water reads glassy (alpha lift). Injected at
       // <opaque_fragment> (AFTER normal_fragment_begin) so it reads `normal` — the computed
       // fragment normal three always provides, flat OR smooth — NOT the raw `vNormal` varying,
@@ -548,7 +595,7 @@ export function topFaceVariation(wx, wz, amp = TOP_VARY_AMP) {
 }
 
 class GeoBuilder {
-  constructor() { this.pos = []; this.norm = []; this.uv = []; this.col = []; this.exp = []; this.frz = []; this.top = []; this.flow = []; this.gli = []; this.hasGlint = false; this.wet = []; this.hasWet = false; this.sway = []; this.hasSway = false; this.lamp = []; this.hasLamp = false; this.idx = []; this.n = 0; }
+  constructor() { this.pos = []; this.norm = []; this.uv = []; this.col = []; this.exp = []; this.frz = []; this.top = []; this.flow = []; this.surf = []; this.gli = []; this.hasGlint = false; this.wet = []; this.hasWet = false; this.sway = []; this.hasSway = false; this.lamp = []; this.hasLamp = false; this.idx = []; this.n = 0; }
   // tops: per-corner aTop floats (liquid only); flow: per-quad [fx, fz, s] aFlow vec3
   // (liquid only). Solid/cutout passes never push 'em, so build() skips t' attributes
   // an' t' big opaque geometry carries nowt extra.
@@ -563,7 +610,7 @@ class GeoBuilder {
   // rooted bottom corners bake 0, so t' plant hinges at its base an' t' top waves. Same
   // bake-only-when-nonzero idiom: solid/structural/foam quads pass 0 → attribute omitted →
   // GLSL disabled-attribute default 0 → torches, signs an' ground stay perfectly rigid.
-  quad(corners, normal, uvRect, aos, light, exp = 1, frz = 0, tint = null, tops = null, flow = null, glint = 0, wet = 0, sway = 0, lamp = 0) {
+  quad(corners, normal, uvRect, aos, light, exp = 1, frz = 0, tint = null, tops = null, flow = null, glint = 0, wet = 0, sway = 0, lamp = 0, surf = null) {
     const [u0, v0, u1, v1] = uvRect;
     for (const c of corners) {
       this.pos.push(c[0], c[1], c[2]);
@@ -582,6 +629,7 @@ class GeoBuilder {
     if (lamp > 0) this.hasLamp = true;
     if (tops) this.top.push(tops[0], tops[1], tops[2], tops[3]);
     if (flow) for (let i = 0; i < 4; i++) this.flow.push(flow[0], flow[1], flow[2]);
+    if (surf) for (let i = 0; i < 4; i++) this.surf.push(surf[0], surf[1], surf[2]);
     for (let i = 0; i < 4; i++) {
       const b = AO_LEVELS[aos[i]] * light;
       if (tint) this.col.push(b * tint.r, b * tint.g, b * tint.b);
@@ -606,6 +654,7 @@ class GeoBuilder {
     g.setAttribute('aFreeze', new THREE.Float32BufferAttribute(this.frz, 1));
     if (this.top.length) g.setAttribute('aTop', new THREE.Float32BufferAttribute(this.top, 1));
     if (this.flow.length) g.setAttribute('aFlow', new THREE.Float32BufferAttribute(this.flow, 3));
+    if (this.surf.length) g.setAttribute('aSurf', new THREE.Float32BufferAttribute(this.surf, 3));
     if (this.hasGlint) g.setAttribute('aGlint', new THREE.Float32BufferAttribute(this.gli, 1));
     if (this.hasWet) g.setAttribute('aWet', new THREE.Float32BufferAttribute(this.wet, 1));
     if (this.hasSway) g.setAttribute('aSway', new THREE.Float32BufferAttribute(this.sway, 1));
@@ -837,6 +886,12 @@ export function buildChunkMeshes(world, chunk) {
           const uvr = tileUV(def.tex.t);
           const drop = 0.12;
           const flow = flowAt(lx, lz);
+          const lwx = x0 + lx, lwz = z0 + lz;
+          const ct = geo.coastT(lwx, lwz);
+          const isRiv = (id === B.WATER && (y > WATER_LEVEL || (flow[0] !== 0 || flow[1] !== 0))) ? 1 : 0;
+          const sDist = (id === B.WATER && y === WATER_LEVEL && ct > 0 && !isRiv && typeof geo.shoreDist === 'function')
+            ? geo.shoreDist(lwx, lwz) : 0;
+          const hasRivWL = typeof geo.riverWaterLevel === 'function';
           for (let f = 0; f < FACES.length; f++) {
             const { dir, corners } = FACES[f];
             const nb = get(lx + dir[0], y + dir[1], lz + dir[2]);
@@ -846,17 +901,41 @@ export function buildChunkMeshes(world, chunk) {
               const yy = (c[1] === 1) ? y + 1 - drop : y;
               return [lx + c[0], yy, lz + c[2], c[3], c[4]];
             });
-            const frz = freezableWater(id, geo.coastT(x0 + lx, z0 + lz), B) ? 1 : 0;
+            const frz = freezableWater(id, ct, B) ? 1 : 0;
+            // [D1] weir drop: side face on a river column where neighbour's river surface sits lower
+            let weirDrop = 0;
+            if (isRiv && dir[1] === 0 && hasRivWL) {
+              const wlHere = geo.riverWaterLevel(lwx, lwz);
+              const wlNb = geo.riverWaterLevel(lwx + dir[0], lwz + dir[2]);
+              if (wlHere != null && wlNb != null && wlHere > wlNb) {
+                weirDrop = Math.min(wlHere - wlNb, 3) / 3;
+              } else if (wlHere != null && wlNb == null && y > WATER_LEVEL && nb === B.AIR) {
+                weirDrop = 0.45;
+              }
+            }
             // [16] TOP faces only: depth tint (null at depth 1 = today's colour), an'
-            // t' foam fringe where sea-level WATER meets solid SAND/GRAVEL abeam
+            // t' foam fringe where sea-level WATER meets solid SAND/GRAVEL abeam, plus [D1]
+            // plunge-pool foam collar where an adjoining river column stands higher.
             let tint = null;
             if (f === 3) {
               tint = depthTintAt(lx, y, lz);
-              if (id === B.WATER && y === WATER_LEVEL && foamN < FOAM_CAP) {
-                const e = get(lx + 1, y, lz), w = get(lx - 1, y, lz),
-                      s = get(lx, y, lz + 1), n = get(lx, y, lz - 1);
-                if (e === B.SAND || e === B.GRAVEL || w === B.SAND || w === B.GRAVEL
-                  || s === B.SAND || s === B.GRAVEL || n === B.SAND || n === B.GRAVEL) {
+              if (id === B.WATER && foamN < FOAM_CAP) {
+                let needFoam = false;
+                if (y === WATER_LEVEL) {
+                  const e = get(lx + 1, y, lz), w = get(lx - 1, y, lz),
+                        s = get(lx, y, lz + 1), n = get(lx, y, lz - 1);
+                  if (e === B.SAND || e === B.GRAVEL || w === B.SAND || w === B.GRAVEL
+                    || s === B.SAND || s === B.GRAVEL || n === B.SAND || n === B.GRAVEL) needFoam = true;
+                } else if (isRiv && hasRivWL) {
+                  const wlHere = geo.riverWaterLevel(lwx, lwz);
+                  if (wlHere != null) {
+                    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                      const wlNb = geo.riverWaterLevel(lwx + dx, lwz + dz);
+                      if (wlNb != null && wlNb > wlHere) { needFoam = true; break; }
+                    }
+                  }
+                }
+                if (needFoam) {
                   foamN++;
                   // 0.01 ABOVE t' surface, into t' CUTOUT builder (depth-writing, drawn
                   // afore t' translucent water); aGlint = 1 rides t' compiled glint
@@ -872,7 +951,7 @@ export function buildChunkMeshes(world, chunk) {
             // aTop = 1 exactly where t' 0.12 top-drop applied (c[1] === 1) — INCLUDING
             // side-face top edges, so edges ripple wi' t' surface an' no cracks open
             liquid.quad(cs, dir, uvr, [3, 3, 3, 3], FACE_LIGHT[f], 1, frz,
-              tint, corners.map(c => c[1]), flow);
+              tint, corners.map(c => c[1]), flow, 0, 0, 0, 0, [sDist, weirDrop, isRiv]);
           }
           continue;
         }

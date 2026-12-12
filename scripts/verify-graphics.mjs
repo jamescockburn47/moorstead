@@ -5,6 +5,8 @@
 // the Fine path and that the Plain path leaves the renderer exactly as it was.
 import assert from 'node:assert';
 import { sunShaftStrength, SHAFT_TAPS } from '../src/sunshafts.js';
+import { stepSpate } from '../src/wetness.js';
+import { RIPPLE_POOL } from '../src/ripples.js';
 import { readFileSync } from 'node:fs';
 import { B, I, CHUNK, RECIPES, CREATIVE_ITEMS, itemName, maxStack } from '../src/defs.js';
 import * as THREE from 'three';
@@ -815,5 +817,16 @@ ok(/this\.composer\.addPass\(this\.bloomPass\);[\s\S]{0,400}this\.sunShaftsPass 
   '[2] composer pass order: bloom -> sunShafts (HDR) -> OutputPass -> fxaa -> grade');
 ok(mainSrc.includes('this.sunShaftsPass.enabled = str > 0.01'), '[2] sunShaftsPass disabled when strength <= 0.01');
 ok(mainSrc.includes('if (this.sunShaftsPass) this.sunShaftsPass.dispose()'), '[2] teardown disposes sunShaftsPass');
+
+// ---- Wave 3: [D1] weirs, [D2] sea swell, [D4] rain-rings, [D5] wakes, [D11] spate, [21] gradual freeze ----
+for (const u of ['uRainRing', 'uSpate', 'uSwellAmp', 'uSeaState', 'uFallAmp'])
+  ok(mesherSrc.includes(`${u}: { value: 0 }`), `[Wave3] ${u} defaults 0 (Plain byte-identical)`);
+ok(stepSpate(0, 0.5, 10) === 0, '[D11] spate stays 0 when groundWet <= 0.6');
+ok(stepSpate(0, 0.9, 10) > 0, '[D11] spate rises once moor saturates (groundWet > 0.6)');
+ok(stepSpate(0.5, 0.0, 10) < 0.5 && stepSpate(0.5, 0.0, 10) > 0.45, '[D11] spate drains slowly after rain clears');
+ok(RIPPLE_POOL === 24, '[D5] RippleLayer fixed pool size is 24');
+ok(src('../src/ripples.js').includes('renderOrder = 3'), '[D5] RippleLayer renderOrder 3 sits above liquid 2');
+ok(src('../src/moorsgeo.js').includes('shoreDist(x, z)') && src('../src/geography.js').includes('shoreDist(x, z)'),
+  '[D2] shoreDist implemented for both MoorsGeography (bilinear BFS) and stylised Geography');
 
 console.log(`verify-graphics: ${n} assertions OK`);

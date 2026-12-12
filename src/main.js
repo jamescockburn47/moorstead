@@ -12,9 +12,9 @@ import { B, I, BLOCKS, TOOLS, FOODS, isSolid, isCutout, isPlaceable, itemName, H
 import { strSeed } from './noise.js';
 import { protectedAt } from './landmarks.js';
 import { runShowreel, stopShowreel } from './showreel.js';
-import { initMaterials, setSnowLevel, setFrozen, setGlintTime, setWaterTime, setRippleAmp, setFlowAmp, setGlitter, setFresnel, setCamPos, setSunAzim, setSunLow, setCloudTime, setCloudShadow, setWetness, setGroundWet, setSheen, setWetSky, setSwayAmp, setWindAmt, setGustPhase, setDew, setSparkle, setLampGlow, setValleyMist, getMaterials } from './mesher.js';
+import { initMaterials, setSnowLevel, setFrozen, setGlintTime, setWaterTime, setRippleAmp, setFlowAmp, setGlitter, setFresnel, setCamPos, setSunAzim, setSunLow, setCloudTime, setCloudShadow, setWetness, setGroundWet, setSheen, setWetSky, setSwayAmp, setWindAmt, setGustPhase, setDew, setSparkle, setLampGlow, setValleyMist, setRainRing, setSpate, setSeaState, setFallAmp, getMaterials } from './mesher.js';
 import { SunShaftsShader, sunShaftStrength } from './sunshafts.js';
-import { stepGroundWet } from './wetness.js';
+import { stepGroundWet, stepSpate } from './wetness.js';
 import { stepAccumulation, accumulationTarget, isFrozen, overcastGrey } from './snow.js';
 import { getIconURL, retintAtlasForSeason, getCutoutAtlas } from './textures.js';
 import { World } from './world.js';
@@ -40,6 +40,7 @@ import { FloraLayer } from './floraLayer.js';
 import { HearthLayer } from './hearthLayer.js';
 import { InnDecorLayer } from './innDecor.js';
 import { DripLayer } from './dripLayer.js';
+import { RippleLayer } from './ripples.js';
 import { SeasonalLayer } from './seasonalLayer.js';
 import { FireLayer } from './fireLayer.js';
 import { MurmurationLayer } from './birds.js';
@@ -238,6 +239,11 @@ class Game {
     this.season = null;         // cached per-frame season, read by sky/audio/foraging
     this.snowAccum = 0;         // lagged snow accumulation [0,1]; eases in/out with season
     this.groundWet = 0;         // [D6]/[D10] lagged ground wetness [0,1]; soaks fast in rain, dries slow
+    this.spate = 0;             // [D11] lagged river spate [0,1]; rises when moor saturates
+    this._freezeSmooth = 0;     // [21] gradual freeze-over float [0,1]
+    this._rippleCd = 0;         // [D5] player wading wake cooldown
+    this._wasInWater = false;   // [D5] splash-on-entry detector
+    this._wakeSide = 1;         // [D5] coble port/starboard V-wake alternation
     this._seasonBucket = -1;    // throttles the atlas re-tint to ~40 steps a year
     this.trainFolk = [];        // local folk ridin' t' carriage right now
     this.lastDwellStation = -1; // which platform she's stood at (for boarding)
@@ -391,6 +397,10 @@ class Game {
     // [0] cloud shadows parked at 0: on Plain t' shader branch never executes an'
     // terrain stays byte-identical; Fine re-drives it every frame (frame loop).
     setCloudShadow(0);
+    setRainRing(0);
+    setSpate(0);
+    setSeaState(0, 0);
+    setFallAmp(fine ? 0.85 : 0);
     // [9/17]+[D6]+[D10] wet ground: t' diffuse darkening + puddle mask are TIER-FLAT
     // (uWetness/uGroundWet re-driven every frame both tiers — weather readin' on t'
     // ground helps tablets most). Only t' Fine-only sheen + t' sky-colour puddle tint
@@ -971,6 +981,8 @@ class Game {
     this.innDecor = new InnDecorLayer(this.scene, this.world, this.player);
     if (this.dripLayer) this.dripLayer.dispose();
     this.dripLayer = new DripLayer(this.scene, this.world, { plain: this.gfxQuality !== 'fine' });
+    if (this.rippleLayer) this.rippleLayer.dispose();
+    this.rippleLayer = new RippleLayer(this.scene);
     if (this.footprints) this.footprints.clear();
     this.footprints = new Footprints(this.scene, this.world);
     if (this.murmuration) this.murmuration.dispose();
@@ -1037,6 +1049,7 @@ class Game {
     if (this.hearthLayer) { this.hearthLayer.clear(); this.hearthLayer = null; }
     if (this.innDecor) { this.innDecor.clear(); this.innDecor = null; }
     if (this.dripLayer) { this.dripLayer.dispose(); this.dripLayer = null; }
+    if (this.rippleLayer) { this.rippleLayer.dispose(); this.rippleLayer = null; }
     if (this.footprints) { this.footprints.clear(); this.footprints = null; }
     if (this.murmuration) { this.murmuration.dispose(); this.murmuration = null; }
     if (this.harbourLight) { this.harbourLight.dispose(); this.harbourLight = null; }
@@ -5823,7 +5836,9 @@ class Game {
       this.player.snowAccum = this.snowAccum; // drift slowdown reads this (player.js driftDepth)
       setSnowLevel(this.snowAccum); // height-gated snow on the tops (cheap uniform)
       const _frozen = isFrozen(season);
-      setFrozen(_frozen);
+      // [21] gradual freeze-over: ease smooth float [0,1] toward target freeze state
+      this._freezeSmooth += ((_frozen ? 1 : 0) - this._freezeSmooth) * Math.min(1, dt * 0.25);
+      setFrozen(this._freezeSmooth);
       this._glintT = (this._glintT || 0) + dt; setGlintTime(this._glintT); // drive forage glint animation
       setWaterTime(this._glintT); // [15]/[D0] water ripples + becks ride t' same clock — no new tick
       // [D14] gust fronts ride the SHARED wall-clock (NOT the per-client _glintT accumulator)
@@ -5845,6 +5860,52 @@ class Game {
       this.groundWet = stepGroundWet(this.groundWet, this.sky.rainAmount, season.warmth, dayness, dt);
       setWetness(this.groundWet);
       setGroundWet(this.groundWet);
+      // [D11] Beck in spate: hydrologically lagged river lift + peat-brown colour (tier-flat)
+      this.spate = stepSpate(this.spate, this.groundWet, dt);
+      setSpate(this.spate);
+      // [D4] Rain-rings + [D2] shoreward sea swell & breaking surf (Fine-only; Plain = 0)
+      if (this.gfxQuality === 'fine') {
+        setRainRing(this.sky.rainAmount);
+        const wnd = this.sky.liveWind != null ? this.sky.liveWind : 0.32;
+        const seaState = Math.min(1, 0.75 * wnd + 0.4 * this.sky.rainAmount + (this.sky.stormPrecip ? 0.6 : 0));
+        setSeaState(seaState, 0.045 + 0.065 * seaState);
+      } else {
+        setRainRing(0);
+        setSeaState(0, 0);
+      }
+      // [D5] Wakes, fords & splashes: player wading, coble stern V-wakes, fording NPCs
+      if (this.rippleLayer && !_frozen) {
+        this._rippleCd = Math.max(0, this._rippleCd - dt);
+        const pp = this.player.pos;
+        const fx = Math.floor(pp.x), fy = Math.floor(pp.y + 0.15), fz = Math.floor(pp.z);
+        const inW = this.world.getBlock(fx, fy, fz) === B.WATER;
+        const hSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
+        const wGeo = this.world.gen && this.world.gen.geo;
+        const surfYAt = (wx, wz) => {
+          const rwl = (wGeo && typeof wGeo.riverWaterLevel === 'function') ? wGeo.riverWaterLevel(wx, wz) : null;
+          return (rwl != null ? rwl : WATER_LEVEL) + 0.89;
+        };
+        if (inW && !this._wasInWater && this.player.vel.y < -4) {
+          this.rippleLayer.spawn(pp.x, surfYAt(fx, fz), pp.z, 2.6);
+          this._rippleCd = 0.28;
+        } else if (inW && hSpd > 0.5 && this._rippleCd <= 0) {
+          this.rippleLayer.spawn(pp.x, surfYAt(fx, fz), pp.z, 1.55);
+          this._rippleCd = 0.36;
+        }
+        this._wasInWater = inW;
+        if (this.boat && this.boat.pos) {
+          const bp = this.boat.pos;
+          const bSpd = Math.hypot(this.boat.vel ? this.boat.vel.x : 0, this.boat.vel ? this.boat.vel.z : 0);
+          if (bSpd > 0.6 && this._rippleCd <= 0) {
+            const byaw = this.boat.yaw || 0;
+            const side = (this._wakeSide = -this._wakeSide) * 0.65;
+            const wx = bp.x - Math.sin(byaw) * 1.4 + Math.cos(byaw) * side;
+            const wz = bp.z - Math.cos(byaw) * 1.4 - Math.sin(byaw) * side;
+            this.rippleLayer.spawn(wx, WATER_LEVEL + 0.89, wz, 2.2);
+            this._rippleCd = 0.32;
+          }
+        }
+      }
       // [6] Baked lamp light: tier-flat warm amber pools around every torch, lantern, safety
       // lamp and range — subtle interior warmth by day (0.08), full golden glow at dusk/night.
       setLampGlow(0.08 + (1 - dayness) * 0.92);
