@@ -29,6 +29,47 @@ const REST_FOLD = 1.0;  // radians a bedded beast's legs fold back, fully eased 
 const GRAVITY = 26;
 
 const PRINT_GEOM = new THREE.PlaneGeometry(0.34, 0.5); // shared geom for the barghest's dawn-prints
+
+// Shared grounded contact shadow disc (ONE geometry + ONE material across every mob & villager —
+// INVARIANTS rule 7). Soft radial falloff anchors animals and villagers to the terrain visually.
+let _shadowGeo = null, _shadowMat = null;
+function contactShadow(rx = 0.48, rz = rx) {
+  if (!_shadowGeo) {
+    _shadowGeo = new THREE.PlaneGeometry(1, 1);
+    _shadowGeo.rotateX(-Math.PI / 2);
+  }
+  if (!_shadowMat) {
+    let map = null;
+    if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = 32; c.height = 32;
+      const ctx = c.getContext && c.getContext('2d');
+      if (ctx && typeof ctx.createRadialGradient === 'function') {
+        const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
+        g.addColorStop(0, 'rgba(8, 10, 6, 0.46)');
+        g.addColorStop(0.6, 'rgba(8, 10, 6, 0.22)');
+        g.addColorStop(1, 'rgba(8, 10, 6, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, 32, 32);
+        map = new THREE.CanvasTexture(c);
+      }
+    }
+    _shadowMat = new THREE.MeshBasicMaterial({
+      color: map ? 0xffffff : 0x0a0c08,
+      ...(map ? { map } : {}),
+      transparent: true,
+      opacity: map ? 1 : 0.24,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+  }
+  const m = new THREE.Mesh(_shadowGeo, _shadowMat);
+  m.scale.set(rx * 2, 1, rz * 2);
+  m.position.y = 0.025;
+  return m;
+}
+
 function box(w, h, d, color, emissive = 0) {
   const m = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
@@ -40,9 +81,16 @@ function box(w, h, d, color, emissive = 0) {
 // ---------- mob models ----------
 function makeSheep() {
   const g = new THREE.Group();
+  g.add(contactShadow(0.58, 0.72));
   const body = box(0.9, 0.65, 1.2, 0xe8e2d4); body.position.y = 0.75; g.add(body);
+  const fleece = box(0.96, 0.44, 0.96, 0xeee8db); fleece.position.set(0, 0.80, -0.02); g.add(fleece);
   const head = box(0.42, 0.42, 0.4, 0x1c1c1c); head.position.set(0, 1.0, 0.72); g.add(head);
-  const snout = box(0.22, 0.2, 0.16, 0x2e2e2e); snout.position.set(0, 0.92, 0.96); g.add(snout);
+  // iconic Swaledale pale grey-white mealy nose + curled side horns
+  const snout = box(0.24, 0.20, 0.16, 0xc8c2b6); snout.position.set(0, 0.92, 0.95); g.add(snout);
+  for (const sx of [-1, 1]) {
+    const h1 = box(0.14, 0.10, 0.14, 0xc4b08a); h1.position.set(sx * 0.25, 1.12, 0.72); g.add(h1);
+    const h2 = box(0.10, 0.14, 0.12, 0xb09c76); h2.position.set(sx * 0.30, 1.02, 0.68); g.add(h2);
+  }
   const legs = [];
   for (const [x, z] of [[-0.28, 0.42], [0.28, 0.42], [-0.28, -0.42], [0.28, -0.42]]) {
     const l = box(0.16, 0.5, 0.16, 0x2a2a2a); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
@@ -888,37 +936,43 @@ function makeNameplate(text, sub) {
   c.width = 256; c.height = sub ? 96 : 64;
   const x = c.getContext('2d');
   x.textAlign = 'center'; x.textBaseline = 'middle';
-  const MAXW = 240;   // keep text within the 256px plate (room for the outline) so nowt clips at the edges
-  // Largest font (down to a floor) that fits MAXW; only ellipsise if it STILL won't fit at the floor.
-  // The activity line runs long ("walking over to Robin Hood's Bay") — without this it clipped both ends.
+  const MAXW = 234;   // keep text within the 256px plate (room for pill padding)
   const fit = (str, size, floor, weight) => {
-    const f = s => `${weight}${s}px "Segoe UI", sans-serif`;
+    const f = s => `${weight}${s}px Georgia, "Times New Roman", serif`;
     let fs = size; x.font = f(fs);
     while (fs > floor && x.measureText(str).width > MAXW) { fs--; x.font = f(fs); }
     let out = str;
     if (x.measureText(out).width > MAXW) { while (out.length > 1 && x.measureText(out + '…').width > MAXW) out = out.slice(0, -1); out += '…'; }
-    return { out, font: f(fs) };
+    return { out, font: f(fs), w: x.measureText(out).width };
   };
-  const nameY = sub ? 26 : 32;
-  const nm = fit(text, 30, 18, 'bold ');
+  const nameY = sub ? 28 : 32;
+  const nm = fit(text, 27, 17, 'bold ');
+  const sb = sub ? fit(sub, 18, 12, 'italic ') : null;
+  // Subtle Victorian dark-peat backing plate with warm brass hairline rule (fillRect only -> headless stub safe)
+  const pw = Math.min(250, Math.max(nm.w, sb ? sb.w : 0) + 26);
+  const px = Math.round((256 - pw) / 2);
+  const py = sub ? 6 : 10, ph = sub ? 82 : 44;
+  x.fillStyle = 'rgba(14, 15, 12, 0.68)';
+  x.fillRect(px, py, pw, ph);
+  x.fillStyle = 'rgba(223, 192, 104, 0.45)';
+  x.fillRect(px, py + ph - 2, pw, 2);
   x.font = nm.font;
-  x.strokeStyle = 'rgba(0,0,0,0.85)'; x.lineWidth = 6;
+  x.strokeStyle = 'rgba(0,0,0,0.85)'; x.lineWidth = 4;
   x.strokeText(nm.out, 128, nameY);
-  x.fillStyle = '#ffe9b0';
+  x.fillStyle = '#f2dc98';
   x.fillText(nm.out, 128, nameY);
-  if (sub) {
-    const sb = fit(sub, 20, 13, '');
+  if (sb) {
     x.font = sb.font;
-    x.strokeStyle = 'rgba(0,0,0,0.85)'; x.lineWidth = 5;
+    x.strokeStyle = 'rgba(0,0,0,0.82)'; x.lineWidth = 3.5;
     x.strokeText(sb.out, 128, 66);
-    x.fillStyle = '#cfe8ff';                       // soft blue, so the activity reads as separate from the name
+    x.fillStyle = '#d4e2ec';
     x.fillText(sb.out, 128, 66);
   }
   const tex = new THREE.CanvasTexture(c);
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({
     map: tex, transparent: true, depthTest: false, opacity: 0,
   }));
-  spr.scale.set(1.9, sub ? 0.72 : 0.48, 1);
+  spr.scale.set(1.85, sub ? 0.70 : 0.46, 1);
   spr.renderOrder = 50;
   return spr;
 }
@@ -1453,6 +1507,7 @@ export class Entities {
     const plate = makeNameplate(displayName);
     plate.position.y = Math.max(0.9, 1.65 * look.scale) + 0.55;
     model.group.add(plate);
+    model.group.add(contactShadow(0.40 * look.scale, 0.40 * look.scale));
     // Quest marker: persona villagers (not pop-* crowd) get a ❓ above their head
     const isPersona = charId && !(typeof charId === 'string' && charId.startsWith('pop-'));
     let questMarker = null;

@@ -18,13 +18,35 @@ function box(w, h, d, color, group, x, y, z) {
   return m;
 }
 
-function cyl(r, len, color, group, x, y, z, axis = 'z', seg = 14) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), new THREE.MeshLambertMaterial({ color }));
+function cyl(r, len, color, group, x, y, z, axis = 'z', seg = 14, mat = null) {
+  const m = new THREE.Mesh(
+    new THREE.CylinderGeometry(r, r, len, seg),
+    mat || new THREE.MeshLambertMaterial({ color })
+  );
   if (axis === 'z') m.rotation.x = Math.PI / 2;
   else if (axis === 'x') m.rotation.z = Math.PI / 2;
   m.position.set(x, y, z);
   group.add(m);
   return m;
+}
+
+// Lustrous Victorian locomotive materials: gleaming brass fittings + oiled cast iron
+let _brassMat = null, _ironSheenMat = null, _lampGlowMat = null, _fireboxMat = null;
+function brassMat() {
+  if (!_brassMat) _brassMat = new THREE.MeshPhongMaterial({ color: BRASS, specular: 0xffe9a8, shininess: 72 });
+  return _brassMat;
+}
+function ironSheenMat() {
+  if (!_ironSheenMat) _ironSheenMat = new THREE.MeshPhongMaterial({ color: BLACK, specular: 0x444c58, shininess: 30 });
+  return _ironSheenMat;
+}
+function lampGlowMat() {
+  if (!_lampGlowMat) _lampGlowMat = new THREE.MeshLambertMaterial({ color: 0xfff3cc, emissive: 0xffc864, emissiveIntensity: 1.7 });
+  return _lampGlowMat;
+}
+function fireboxMat() {
+  if (!_fireboxMat) _fireboxMat = new THREE.MeshLambertMaterial({ color: 0xff8c28, emissive: 0xe85a12, emissiveIntensity: 1.4 });
+  return _fireboxMat;
 }
 
 // a spoked driving wheel: rim, hub, six spokes an' a crank pin
@@ -117,20 +139,24 @@ function buildLoco() {
   box(2.2, 0.45, 6.2, IRON, g, 0, 0.62, 0);                   // frames
   box(2.0, 0.7, 0.22, RED, g, 0, 0.85, 3.15);                 // buffer beam
   for (const s of [-1, 1]) cyl(0.09, 0.4, STEEL, g, s * 0.7, 0.85, 3.3, 'z', 8); // buffers
-  // boiler, smokebox, firebox
-  cyl(0.86, 3.4, BLACK, g, 0, 1.92, 0.9);                     // boiler barrel
-  cyl(0.9, 0.7, IRON, g, 0, 1.92, 2.7);                       // smokebox
-  cyl(0.92, 0.1, IRON, g, 0, 1.92, 3.06, 'z', 18);            // smokebox door rim
+  // boiler, smokebox, firebox — oiled cast-iron barrel catches subtle sunlight highlights
+  cyl(0.86, 3.4, BLACK, g, 0, 1.92, 0.9, 'z', 16, ironSheenMat()); // boiler barrel
+  cyl(0.9, 0.7, IRON, g, 0, 1.92, 2.7, 'z', 16, ironSheenMat());   // smokebox
+  cyl(0.92, 0.1, IRON, g, 0, 1.92, 3.06, 'z', 18, ironSheenMat()); // smokebox door rim
+  // brass boiler bands for authentic 1900 NER elegance
+  for (const bz of [0.0, 1.0, 2.0]) cyl(0.875, 0.07, BRASS, g, 0, 1.92, bz, 'z', 16, brassMat());
   box(1.9, 1.5, 1.4, BLACK, g, 0, 1.6, -0.9);                 // firebox shoulders
   box(1.7, 0.22, 3.8, BLACK, g, 0, 1.05, 0.9);                // running board
-  // funnel wi' a capped lip, dome an' safety valve
-  cyl(0.24, 0.85, BLACK, g, 0, 3.05, 2.55, 'y', 12);
-  cyl(0.32, 0.16, BLACK, g, 0, 3.5, 2.55, 'y', 12);
+  // funnel wi' a capped lip, gleaming brass dome an' safety valve
+  cyl(0.24, 0.85, BLACK, g, 0, 3.05, 2.55, 'y', 12, ironSheenMat());
+  cyl(0.32, 0.16, BLACK, g, 0, 3.5, 2.55, 'y', 12, brassMat());
   const fn = new THREE.Vector3(0, 3.62, 2.55);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    new THREE.MeshLambertMaterial({ color: BRASS }));
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), brassMat());
   dome.position.set(0, 2.62, 0.9); g.add(dome);
-  cyl(0.16, 0.3, BRASS, g, 0, 2.75, -0.1, 'y', 8);            // safety valve
+  cyl(0.16, 0.3, BRASS, g, 0, 2.75, -0.1, 'y', 10, brassMat()); // safety valve
+  // warm glowing firebox ember glare inside the cab footplate
+  const fb = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.16), fireboxMat());
+  fb.position.set(0, 1.45, -1.62); g.add(fb);
   // cab wi' a rounded roof an' glazed spectacles
   box(2.1, 1.3, 1.7, BLACK, g, 0, 1.95, -2.2);
   const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 1.9, 12, 1, false, Math.PI * 0.62, Math.PI * 0.76),
@@ -151,8 +177,10 @@ function buildLoco() {
     // cylinders an' slide bars at t' front
     cyl(0.22, 0.9, IRON, g, s * 0.85, 0.75, 2.6, 'z', 10);
   }
-  // lamp on t' beam
-  box(0.22, 0.3, 0.22, CREAM, g, 0, 1.25, 3.2);
+  // glowing paraffin headlamp on t' front buffer beam (catches Fine bloom at dusk/winter)
+  box(0.26, 0.34, 0.24, IRON, g, 0, 1.26, 3.16);
+  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.22, 0.08), lampGlowMat());
+  lens.position.set(0, 1.26, 3.28); g.add(lens);
   // NER crest on t' smokebox door — t' badge on her face
   const em = nerEmblem();
   if (em) {
@@ -261,9 +289,9 @@ function buildCarriage() {
   const ceil = new THREE.Mesh(new THREE.CylinderGeometry(1.40, 1.40, L + 0.1, 16, 1, false, Math.PI * 0.695, Math.PI * 0.61),
     new THREE.MeshLambertMaterial({ color: CEIL, side: THREE.DoubleSide }));
   ceil.rotation.x = Math.PI / 2; ceil.position.set(0, 2.05, 0); g.add(ceil);
-  for (const cz of [-2.2, -1.1, 0, 1.1, 2.2]) {              // round vents + wee lamps
+  for (const cz of [-2.2, -1.1, 0, 1.1, 2.2]) {              // round vents + glowing oil ceiling globes
     cyl(0.11, 0.04, 0x4a4a50, g, 0, 3.0, cz, 'y', 10);
-    cyl(0.07, 0.06, 0xfff2cf, g, 0, 2.96, cz + 0.55, 'y', 8);
+    cyl(0.075, 0.07, 0xfff2cf, g, 0, 2.95, cz + 0.55, 'y', 8, lampGlowMat());
   }
   // a warm glow within, so t' saloon reads bright an' airy under t' roof
   for (const lz of [-2.4, 0, 2.4]) {
