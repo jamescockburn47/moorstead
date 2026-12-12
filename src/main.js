@@ -5638,8 +5638,10 @@ class Game {
           const ease = u * u * (3 - 2 * u);
           const a = 0.55 + ease * 1.65;
           const rad = 24 + ease * 11;
-          const elev = 10 + ease * 11;
-          this.camera.position.set(ax + Math.cos(a) * rad, gy + elev, az + Math.sin(a) * rad);
+          const elev = 16 + ease * 8;
+          const camX = ax + Math.cos(a) * rad, camZ = az + Math.sin(a) * rad;
+          const groundUnderCam = this.world.gen.height(Math.floor(camX), Math.floor(camZ));
+          this.camera.position.set(camX, Math.max(gy + elev, groundUnderCam + 16), camZ);
           // Offset lookAt slightly left of train so the locomotive sits in the clear right two-thirds
           this.camera.lookAt(ax - Math.sin(a) * 4, gy + 3.2, az + Math.cos(a) * 4);
         };
