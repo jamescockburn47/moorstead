@@ -436,6 +436,8 @@ export class UI {
     this.mapInfo = this.el('div', '', mapBox); this.mapInfo.id = 'map-info';
 
     this.toastBox = this.el('div', '', this.hud); this.toastBox.id = 'toasts';
+    this.keyHints = this.el('div', '', this.hud); this.keyHints.id = 'key-hints';
+    this._keyHintsEra = null;
 
     // shared-moor chat line (T to talk)
     this.netChatRow = this.el('div', 'hidden', this.hud); this.netChatRow.id = 'net-chat';
@@ -631,14 +633,15 @@ export class UI {
     // ---------- dress thissen (player customisation) ----------
     this.buildWardrobe(body);
 
-    // ---------- ow ter play (tabbed handbook) ----------
+    // ---------- Field Guide / Ow Ter Play (era-aware tabbed guide) ----------
     this.howScreen = this.el('div', 'overlay hidden', body);
     const hp = this.el('div', 'panel how-panel', this.howScreen);
-    this.el('div', 'inv-title', hp, 'Ow Ter Play');
+    this.howTitle = this.el('div', 'inv-title', hp, 'Moorstead Field Guide');
     this.howTabs = this.el('div', 'how-tabs', hp);
     this.howContent = this.el('div', 'how-content', hp);
-    this.buildHowSections();
-    this.btnHowClose = this.el('button', 'mc', hp, 'Reet, Got It');
+    this._howEraBuilt = null;
+    this.buildHowSections('1900');
+    this.btnHowClose = this.el('button', 'mc', hp, 'Begin Exploring');
 
     // ---------- feedback & bugs ----------
     this.feedbackScreen = this.el('div', 'overlay hidden', body);
@@ -742,43 +745,83 @@ export class UI {
     this.el('div', 'panel', this.loadingScreen, '<div class="inv-title">Walkin&rsquo; up onto t&rsquo; moor...</div>');
   }
 
-  // ============ ow ter play sections ============
-  buildHowSections() {
+  // ============ Field Guide sections (era-aware) ============
+  buildHowSections(era = '1900') {
+    const vk = era === ERA_VIKING;
+    this._howEraBuilt = era;
+    const benchName = vk ? 'Timber Workbench' : 'Joiner’s Bench';
+    const quickStart = `
+<div class="guide-grid">
+  <div class="guide-card">
+    <h4>Move, Swim &amp; Dive</h4>
+    <div class="guide-row"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div><span>Walk &amp; swim</span></div>
+    <div class="guide-row"><div><kbd>Z</kbd></div><span>Sprint</span></div>
+    <div class="guide-row"><div><kbd>Space</kbd></div><span>Jump / Swim up</span></div>
+    <div class="guide-row"><div><kbd>Shift</kbd></div><span>Sneak / Dive underwater</span></div>
+    <div class="guide-row"><div><kbd>Tab</kbd></div><span>Hold for full map</span></div>
+    <div class="guide-row"><div><kbd>1</kbd>&ndash;<kbd>9</kbd></div><span>Select hotbar item</span></div>
+  </div>
+  <div class="guide-card">
+    <h4>How to Craft Tools</h4>
+    <ol class="guide-steps">
+      <li>Hold <b>Left-Click</b> on any tree trunk to fell timber.</li>
+      <li>Press <kbd>E</kbd> to open your <b>Pack</b> &rarr; craft <b>Planks</b>, <b>Sticks</b> &amp; a <b>${benchName}</b>.</li>
+      <li><b>Right-Click</b> to place the ${benchName}, stand beside it, and press <kbd>E</kbd> (<b>Tools</b> tab) to craft your <b>Pickaxe, Axe &amp; Sword</b>.</li>
+      <li>Mine <b>Gritstone</b> &amp; <b>Ironstone</b> to upgrade to stronger tools.</li>
+    </ol>
+  </div>
+  <div class="guide-card">
+    <h4>${vk ? 'Danelaw c. 900 AD' : 'Yorkshire Moors c. 1900'}</h4>
+    <ol class="guide-steps">
+      <li>Walk up to any ${vk ? 'Norse settler' : 'villager'} and press <kbd>T</kbd> (or <b>Right-Click</b>) to talk.</li>
+      ${vk
+        ? `<li>Head to coastal <b>Hvítrbýr</b> and press <kbd>F</kbd> near a <b>Viking Longship</b> to sail the North Sea.</li>
+      <li>Trade in <b>&#9878; øre</b> &amp; explore wild dales, coastal kelp beds, and rivers.</li>`
+        : `<li>Check a <b>Parish Notice Board</b> (or press <kbd>Q</kbd> empty-handed) for jobs &amp; deeds.</li>
+      <li>Catch the <b>NYMR Steam Train</b> at any station along the dale.</li>`}
+      <li>Press <kbd>H</kbd> or <kbd>?</kbd> anytime to reopen this Field Guide; <kbd>&#96;</kbd> / <kbd>Esc</kbd> for Pause &amp; Settings.</li>
+    </ol>
+  </div>
+</div>`;
+
     const S = {
+      'Quick Start': quickStart,
       'First Day': `
-<h3>You have just moved to Moorstead. Here is your first day, sorted:</h3>
+<h3>${vk ? 'Your first day in Danelaw Northumbria (c. 900 AD):' : 'You have just moved to Moorstead. Here is your first day, sorted:'}</h3>
 <ol>
-<li><b>Click the screen</b> to capture the mouse, then look around the village green. Walk up to a villager (their name floats over their head) and <b>right-click to talk to them</b>. Ask about work or tell them your name.</li>
-<li><b>Punch a tree</b> (hold left-click on the trunk) to gather logs. Press <b>E</b> to open your pockets, craft <b>Planks</b>, then <b>Sticks</b>, and then a <b>Joiner’s Bench</b>. Place the bench (right-click) and stand near it to unlock advanced recipes.</li>
-<li>Dig a bit of gritstone with a <b>wooden pickaxe</b>, then make a <b>gritstone sword and pickaxe</b>. A sword is essential: 2 cobbles + 1 stick.</li>
-<li>Gather some food for your pockets. <b>Right-click</b> a glinting <b>bilberry bush</b> in late summer to pick the berries (the bush stays and fruits again), or hunt a sheep for mutton (but not inside the village bounds, or people will gossip).</li>
-<li>Check the <b>parish notice board</b> by the village cross (or press <b>Q</b> with empty hands) and take a job or two.</li>
-<li>When the light turns amber—twilight—<b>return to the village</b>. No dark creatures can set foot on Moorstead's hallowed ground. Out on the open moor at night, you are fair game.</li>
+<li><b>Click the screen</b> to look around. Walk up to a ${vk ? 'Norse settler' : 'villager'} (their name floats overhead) and press <b>T</b> or <b>right-click</b> to speak.</li>
+<li><b>Fell a tree</b> (hold left-click on the trunk) to gather timber. Press <b>E</b> to open your pack, craft <b>Planks</b>, then <b>Sticks</b>, and then a <b>${benchName}</b>. Place it (right-click) and stand beside it to unlock tools and advanced gear.</li>
+<li>Hew stone with a <b>wooden pickaxe</b>, then forge a <b>gritstone sword and pickaxe</b> (use the <b>Tools</b> tab in your pack).</li>
+<li>Gather food for your pack: pick glinting <b>bilberry bushes</b> in summer, fish in rivers or the sea, or cook meat at a ${vk ? 'hearth firepit' : 'range'}.</li>
+${vk
+  ? '<li>Sail from <b>Hvítrbýr</b> aboard a coastal <b>longship</b> (press <b>F</b> nearby), or explore the sunken kelp forests and flowing River Esk underwater (hold <b>Shift</b> to dive).</li>'
+  : '<li>Check the <b>parish notice board</b> by the village cross (or press <b>Q</b> with empty hands) and take a job or two.</li>'}
+<li>When twilight falls, <b>return to a settlement</b> or kindle a torch — night creatures keep clear of village bounds and live flame.</li>
 </ol>
-<p class="how-note"><b>If tha falls:</b> thi tools an' thi animals are always safe. On t' open moor tha'll lose half thi materials an' half thi brass, an' wake somewhere fresh — so mind thissen. (On t' Free Moor tha keeps everything.)</p>`,
+<p class="how-note"><b>If you fall:</b> your tools and tamed animals are always safe. On the open moor you lose half your carried materials and coins (on Free Moor you keep everything).</p>`,
 
       'Controls': `
 <div class="controls-list">
 <b>Mouse</b> Look around<br>
-<b>Left click</b> Dig blocks (hold) / Attack creatures<br>
-<b>Right click</b> Place blocks / Eat food / Talk to villagers / Use bench, range, and board<br>
-<b>W A S D</b> Walk<br>
-<b>Z</b> Sprint (burns hunger, outruns a barghest)<br>
-<b>Space</b> Jump / Swim up<br>
-<b>Shift</b> Sneak (prevents falling off edges)<br>
-<b>1&ndash;9 / mouse wheel</b> Select hotbar slot<br>
-<b>E</b> Open pockets (inventory & crafting)<br>
-<b>Q</b> Drop held item (throw it on t’ ground) — or open notice board when nowt’s in hand<br>
-<b>T</b> Talk in village chat (covers ~60m)<br>
-<b>N</b> Sleep (available at night under a roof, near a light source)<br>
-<b>L</b> Find shelter &mdash; bearing and distance to the nearest moor shelter and back to Moorstead<br>
-<b>M</b> Mute sound<br>
-<b>P</b> Sketch t&rsquo; view &mdash; a framed keepsake, saved to thi downloads<br>
-<b>&#96;</b> (backtick, top-left) Pause menu &mdash; use this in fullscreen; <b>Esc</b> also pauses/closes screens but exits fullscreen<br>
-<b>Space &times;2</b> Toggle flying (creative mode only)
+<b>Left click</b> Dig / fell timber (hold) · Attack<br>
+<b>Right click</b> Place block · Eat food · Talk · Use workbench, hearth &amp; board<br>
+<b>W A S D</b> Walk &amp; swim<br>
+<b>Z</b> Sprint<br>
+<b>Space</b> Jump / Swim up (double-tap to fly in Creative)<br>
+<b>Shift</b> Sneak (edge-safe) / Dive underwater<br>
+<b>1&ndash;9 / wheel</b> Select hotbar slot<br>
+<b>E</b> Open Pack &amp; Crafting (filter by Tools, Building, Camp &amp; Gear)<br>
+<b>T</b> Talk to villager in view / Village chat<br>
+<b>Tab</b> Hold to view full map of the Moors &amp; coast<br>
+<b>F</b> ${vk ? 'Board / disembark Viking Longship · Mount / dismount pony' : 'Mount / dismount pony · Shovel coal on train'}<br>
+<b>Q</b> Drop held item — or open Journal / Notice Board when empty-handed<br>
+<b>N</b> Sleep at night (under a roof near light)<br>
+<b>L</b> Find nearest shelter bearing &amp; distance<br>
+<b>H / ?</b> Open or close this Field Guide (when no sheepdog is active)<br>
+<b>M</b> Mute / unmute sound · <b>P</b> Save framed sketch<br>
+<b>&#96; / Esc</b> Pause menu &amp; Graphics/Creative settings
 </div>
-<p class="how-note"><b>Riding & driving:</b> On a pony or the train footplate, use <b>W A S D</b> to move. Press <b>F</b> to dismount a pony or shovel coal on the train. Press <b>E</b> to stop the train and step down. Full details under <b>Ponies</b> and <b>T’ Railway</b>.</p>
-<p class="how-note">Creative mode can be toggled in the pause menu, offering flight, infinite blocks, instant digging, and invulnerability.</p>`,
+<p class="how-note">Creative mode can be toggled in the pause menu for flight, instant building, and categorized access to all blocks and tools.</p>`,
 
       'Staying Alive': `
 <h3>Health, hunger, and hazards</h3>
@@ -1040,6 +1083,13 @@ export class UI {
 <p class="how-note">Ask him empty-handed, and he will tell you which tokens trigger which structures. He consumes the token to cast the spell.</p>`
     };
 
+    // In Viking mode (c. 900 AD), omit the 1900 railway tab and use era-authentic tab names
+    if (vk) {
+      delete S['T\u2019 Railway'];
+      if (S['Brass & Trade']) { S['Hacksilver & Trade'] = S['Brass & Trade']; delete S['Brass & Trade']; }
+      if (S['T\u2019 Village']) { S['Settlements'] = S['T\u2019 Village']; delete S['T\u2019 Village']; }
+      if (S['T\u2019 Land']) { S['The Danelaw'] = S['T\u2019 Land']; delete S['T\u2019 Land']; }
+    }
     this.howTabs.innerHTML = '';
     const keys = Object.keys(S);
     this.howTabBtns = {};
@@ -1058,14 +1108,23 @@ export class UI {
     }
   }
 
-  // Open the Ow Ter Play handbook to a named tab — called by onboarding / hints.
+  // Open the era-aware Field Guide to a named tab — called by onboarding, H/?, or pause menu.
   openHow(tabName, returnTo) {
-    if (this.howTabBtns && this.howTabBtns[tabName]) {
-      this.howTabBtns[tabName].click();
+    const era = (this.game && this.game.era) || '1900';
+    const vk = era === ERA_VIKING;
+    if (this._howEraBuilt !== era) this.buildHowSections(era);
+    if (this.howTitle) {
+      this.howTitle.textContent = vk ? 'Danelaw Field Guide · c. 900 AD' : 'Moorstead Field Guide · c. 1900';
     }
-    // Release the pointer lock and route the close button back to `returnTo` (default the
-    // pause screen; the entry-reminder passes '__play__' so closing drops straight into the
-    // game), so an opened handbook is always clickable/dismissable and never traps gameplay.
+    if (this.btnHowClose) {
+      this.btnHowClose.textContent = returnTo === '__play__'
+        ? (vk ? 'Enter Danelaw' : 'Begin Exploring')
+        : 'Close Guide';
+    }
+    const targetTab = (tabName && this.howTabBtns && this.howTabBtns[tabName]) ? tabName : 'Quick Start';
+    if (this.howTabBtns && this.howTabBtns[targetTab]) {
+      this.howTabBtns[targetTab].click();
+    }
     if (this.game && (this.game.state === 'playing' || this.game.state === 'paused')) {
       this.game.state = 'paused';
       this.game.howReturn = returnTo || 'pauseScreen';
@@ -2017,6 +2076,34 @@ export class UI {
   // ============ HUD quest tracker ============
   // Called every frame but throttled to ~2x/sec, an' the DOM's only touched when
   // the text actually changes \u2014 bearings tick over, they don't churn layout.
+  _starterChecklistHTML() {
+    const g = this.game;
+    const p = g && g.player;
+    if (!p || p.creative || p.dead || g.state !== 'playing' || g.peekingMap || this._starterDismissed) return '';
+    const doneSet = new Set(p.milestonesDone || []);
+    const hasLog = doneSet.has('first_log') || p.countItem(B.LOG) > 0 || p.countItem(B.PLANKS) > 0;
+    const hasBench = doneSet.has('first_bench') || p.countItem(B.BENCH) > 0 || (g.nearBench && g.nearBench());
+    const hasTool = p.slots && p.slots.some(s => s && TOOLS[s.id]);
+    const hasTalked = !!this._playerSpokeOnce || doneSet.has('first_pick') || doneSet.has('stone_tools');
+    if (hasLog && hasBench && hasTool && hasTalked) return '';
+    const vk = g.era === ERA_VIKING;
+    const benchLbl = vk ? 'Timber Workbench' : 'Joiner’s Bench';
+    const steps = [
+      { ok: hasLog, title: 'Fell a tree for timber', sub: 'Hold Left-Click on a trunk' },
+      { ok: hasBench, title: `Craft a ${benchLbl}`, sub: 'Press <kbd>E</kbd> → Planks, Sticks &amp; Bench' },
+      { ok: hasTool, title: 'Craft your first tool', sub: `Place ${benchLbl} (Right-Click) → <kbd>E</kbd> Tools tab` },
+      { ok: hasTalked, title: vk ? 'Explore &amp; meet settlers' : 'Talk or check the board', sub: vk ? '<kbd>T</kbd> Speak · <kbd>F</kbd> Board Longship' : '<kbd>T</kbd> Talk · <kbd>Q</kbd> Notice Board' },
+    ];
+    const doneN = steps.filter(s => s.ok).length;
+    return `<div class="starter-card">`
+      + `<div class="starter-head"><span>${vk ? '⚔ First Steps' : '✦ First Steps'} (${doneN}/4)</span>`
+      + `<button class="starter-close" data-starter-close="1" title="Dismiss checklist">&times;</button></div>`
+      + steps.map((s, i) => `<div class="starter-step${s.ok ? ' done' : ''}">`
+        + `<span class="starter-dot">${s.ok ? '✓' : (i + 1)}</span>`
+        + `<div><b>${s.title}</b><span class="starter-sub">${s.sub}</span></div></div>`).join('')
+      + `</div>`;
+  }
+
   updateTracker() {
     const g = this.game;
     const now = performance.now();
@@ -2029,8 +2116,30 @@ export class UI {
     // only while actually playing — never over the title, the map, or a death screen)
     const station = (g.state === 'playing' && g.player && !g.player.dead && !g.peekingMap)
       ? (this.stationChipHTML || '') : '';
-    const html = station + (hide ? '' : trackerHTML(q.trackerLines()));
-    if (this.tracker.innerHTML !== html) this.tracker.innerHTML = html;
+    const starter = this._starterChecklistHTML();
+    const html = starter + station + (hide ? '' : trackerHTML(q.trackerLines()));
+    if (this.tracker.innerHTML !== html) {
+      this.tracker.innerHTML = html;
+      const btn = this.tracker.querySelector && this.tracker.querySelector('[data-starter-close]');
+      if (btn) btn.addEventListener('click', () => { this._starterDismissed = true; this._trackerNextAt = 0; this.updateTracker(); });
+    }
+    // Keep bottom-right glanceable keycap strip era-accurate
+    if (this.keyHints) {
+      const era = (g && g.era) || '1900';
+      if (this._keyHintsEra !== era) {
+        this._keyHintsEra = era;
+        const vk = era === ERA_VIKING;
+        this.keyHints.innerHTML =
+          `<span class="kh-item"><kbd>E</kbd> Pack &amp; Tools</span>` +
+          `<span class="kh-item"><kbd>T</kbd> Talk</span>` +
+          `<span class="kh-item"><kbd>Tab</kbd> Map</span>` +
+          (vk ? `<span class="kh-item"><kbd>F</kbd> Longship</span>` : `<span class="kh-item"><kbd>Q</kbd> Board</span>`) +
+          `<span class="kh-item kh-btn" data-open-guide="1"><kbd>H</kbd> Guide</span>`;
+        const gBtn = this.keyHints.querySelector('[data-open-guide]');
+        if (gBtn) gBtn.addEventListener('click', () => this.openHow('Quick Start', '__play__'));
+      }
+      this.keyHints.style.display = (g.state === 'playing' && !(g.player && g.player.dead) && !g.peekingMap) ? 'flex' : 'none';
+    }
   }
 
   // toggle title screen between login an' play states
@@ -2070,10 +2179,21 @@ export class UI {
   }
 
   // kind: 'warn' plays a soft wooden knock (bad news travels wi' a rap on t' door);
-  // 'info'/default stay silent — celebrations ring their own chime (see milestones).
+  // 'era' / 'tip' / 'milestone' / 'info' carry semantic accent bars and stay silent.
   toast(text, ms = 3500, kind = null) {
-    const t = this.el('div', 'toast', this.toastBox, text);
-    setTimeout(() => t.remove(), ms);
+    // Suppress duplicate back-to-back messages so rapid triggers never pile up identically
+    const last = this.toastBox.children[this.toastBox.children.length - 1];
+    if (last && last.innerHTML === text) return;
+    const cls = 'toast' + (kind && kind !== 'info' ? ' toast-' + kind : '');
+    const t = this.el('div', cls, this.toastBox, text);
+    setTimeout(() => {
+      if (t.classList && typeof t.classList.add === 'function' && ms >= 400) {
+        t.classList.add('toast-out');
+        setTimeout(() => t.remove(), 240);
+      } else {
+        t.remove();
+      }
+    }, ms);
     while (this.toastBox.children.length > 3) this.toastBox.firstChild.remove();
     if (kind === 'warn') {
       const a = this.game && this.game.audio;
@@ -2625,20 +2745,43 @@ export class UI {
     });
   }
 
-  // ============ inventory & crafting ============
+  // ============ inventory & crafting (era-aware, categorized, clear tool discovery) ============
   openInventory(player, nearBench) {
     this.invPanel.innerHTML = '';
-    // A visible close — the only keyboard-free way off this screen, so touch players aren't trapped
-    // (desktop still has E/Esc). Other screens (board, museum, chat) already carry their own close.
+    const g = this.game;
+    const vk = g && g.era === ERA_VIKING;
+    const benchLbl = vk ? 'Timber Workbench' : 'Joiner’s Bench';
+
     const close = this.el('button', 'mc inv-close', this.invPanel, 'Done');
     close.addEventListener('click', () => this.game.closeScreens());
     const flex = this.el('div', 'inv-flex', this.invPanel);
 
     const left = this.el('div', '', flex);
     if (player.creative) {
-      this.el('div', 'inv-title', left, 'T&rsquo; Creative Cupboard');
+      this.el('div', 'inv-title', left, vk ? 'Creative Vault' : 'Creative Cupboard');
+      const cTab = this._creativeTab || 'all';
+      const cCats = [
+        ['all', 'All'],
+        ['tools', 'Tools & Gear'],
+        ['natural', 'Natural'],
+        ['build', 'Building'],
+        ['props', 'Light & Props'],
+      ];
+      const cTabsEl = this.el('div', 'craft-tabs', left);
+      for (const [k, lbl] of cCats) {
+        const b = this.el('button', 'craft-tab' + (cTab === k ? ' active' : ''), cTabsEl, lbl);
+        b.addEventListener('click', () => { this._creativeTab = k; this.openInventory(player, nearBench); });
+      }
+      const inCreativeCat = (id) => {
+        if (cTab === 'all') return true;
+        if (cTab === 'tools') return !!(TOOLS[id] || id === I.FISHING_ROD || id === I.STORM_LANTERN || id === I.WOOL_COAT || id === I.STICK || id === I.COAL_LUMP || id === I.IRON_INGOT);
+        if (cTab === 'natural') return [B.GRASS, B.DIRT, B.PEAT, B.STONE, B.GRAVEL, B.SAND, B.LOG, B.LEAVES, B.MONKEY_LEAVES, B.ORCHARD_LEAVES, B.HEATHER, B.BRACKEN, B.FERN, B.GORSE, B.WATER].includes(id);
+        if (cTab === 'props') return [B.BENCH, B.RANGE, B.STRONGBOX, B.TORCH, B.LANTERN, B.SAFETY_LAMP, B.SIGNPOST, B.BOARD, B.HOME_FLAG, B.FENCE, B.GATE, B.WINDOW].includes(id);
+        return !TOOLS[id] && id < 64 && ![B.GRASS, B.DIRT, B.PEAT, B.GRAVEL, B.SAND, B.LEAVES, B.MONKEY_LEAVES, B.ORCHARD_LEAVES, B.HEATHER, B.BRACKEN, B.FERN, B.GORSE, B.WATER, B.BENCH, B.RANGE, B.STRONGBOX, B.TORCH, B.LANTERN, B.SAFETY_LAMP, B.SIGNPOST, B.BOARD, B.HOME_FLAG, B.FENCE, B.GATE, B.WINDOW].includes(id);
+      };
       const cg = this.el('div', 'inv-grid creative-grid', left);
       for (const id of CREATIVE_ITEMS) {
+        if (!inCreativeCat(id)) continue;
         const s = this.el('div', 'slot', cg);
         this.renderSlot(s, { id, n: 1, dur: TOOLS[id] ? TOOLS[id].dur : undefined });
         s.querySelector('.count')?.remove();
@@ -2653,7 +2796,7 @@ export class UI {
       }
     }
 
-    this.el('div', 'inv-title', left, 'Thi Pockets');
+    this.el('div', 'inv-title', left, vk ? 'Your Pack &amp; Hotbar' : 'Pack &amp; Hotbar');
     const grid = this.el('div', 'inv-grid', left);
     // rows 9..35 then hotbar 0..8
     const order = [];
@@ -2671,10 +2814,10 @@ export class UI {
       s.addEventListener('contextmenu', e => e.preventDefault());
     }
 
-    // Bin: drag any stack here to drop it in the world (or press Q while holding summat)
+    // Bin: drag any stack here to drop it in the world (or press Q while holding an item)
     const bin = this.el('div', 'inv-bin', left);
-    bin.title = 'Drag a stack here to throw it away (or press Q while holding summat)';
-    bin.innerHTML = '🗑 Bin';
+    bin.title = 'Drag a stack here to drop it (or press Q while holding it)';
+    bin.innerHTML = '🗑 Drop / Discard';
     bin.addEventListener('mousedown', e => {
       e.preventDefault();
       if (this.drag) {
@@ -2689,27 +2832,79 @@ export class UI {
 
     if (!player.creative) {
       const right = this.el('div', '', flex);
-      this.el('div', 'inv-title', right, nearBench ? 'Craftin&rsquo; (at t&rsquo; bench)' : 'Craftin&rsquo;');
-      const list = this.el('div', 'recipes', right);
-      for (const r of RECIPES) {
-        const g = this.game;
-        // The necessity gate: skill-gated iron-work stays LOCKED until the right
-        // tradesman has taught thee. Same canCraft() for display AND execution;
-        // only free/bairns worlds bypass (creative is a build tool, not a knowledge cheat).
+      this.el('div', 'inv-title', right, nearBench ? `Crafting · At ${benchLbl}` : (vk ? 'Hearth-Craft &amp; Tools' : 'Crafting &amp; Tools'));
+
+      // Clear one-glance tool progression hint when player doesn't have iron tools yet
+      const hasHighTool = player.slots.some(s => s && (s.id === I.I_PICK || s.id === I.I_AXE || s.id === I.I_SWORD));
+      if (!hasHighTool) {
+        this.el('div', 'tool-guide-bar', right,
+          `<b>How to craft tools:</b> Fell tree &rarr; craft <b>Planks</b>, <b>Sticks</b> &amp; <b>${benchLbl}</b> &rarr; place it (<kbd>Right-Click</kbd>) and stand beside it to unlock <b>Pickaxes, Axes &amp; Swords</b>.`);
+      }
+
+      const catOf = (out) => {
+        if (TOOLS[out] || out === I.FISHING_ROD || out === B.BENCH || out === I.STICK || out === B.PLANKS) return 'tools';
+        if ([B.TORCH, B.LANTERN, B.RANGE, B.STRONGBOX, B.HOME_FLAG, B.SIGNPOST, I.STORM_LANTERN, I.WOOL_COAT].includes(out)) return 'camp';
+        return 'build';
+      };
+
+      const evaluated = RECIPES.map(r => {
         const taughtOk = canCraft(r.out, g.player.taught, g.freeWorld());
-        const can = r.needs.every(([id, n]) => player.countItem(id) >= n);
+        const haveAll = r.needs.every(([id, n]) => player.countItem(id) >= n);
         const benchOk = !r.bench || nearBench;
-        const row = this.el('div', 'recipe' + (can && benchOk && taughtOk ? '' : ' unavail'), list);
+        const ready = haveAll && benchOk && taughtOk;
+        return { r, taughtOk, haveAll, benchOk, ready, cat: catOf(r.out) };
+      });
+      const readyCount = evaluated.filter(e => e.ready).length;
+
+      const activeTab = this._craftTab || 'all';
+      const tabs = [
+        ['all', `All (${RECIPES.length})`],
+        ['tools', 'Tools &amp; Weapons'],
+        ['camp', 'Camp &amp; Light'],
+        ['build', 'Building'],
+        ['ready', `Ready (${readyCount})`],
+      ];
+      const tabsEl = this.el('div', 'craft-tabs', right);
+      for (const [k, lbl] of tabs) {
+        const b = this.el('button', 'craft-tab' + (activeTab === k ? ' active' : ''), tabsEl, lbl);
+        b.addEventListener('click', () => { this._craftTab = k; this.openInventory(player, nearBench); });
+      }
+
+      const filtered = evaluated
+        .filter(e => activeTab === 'all' ? true : activeTab === 'ready' ? e.ready : e.cat === activeTab)
+        .sort((a, b) => (b.ready - a.ready) || (b.haveAll - a.haveAll));
+
+      const list = this.el('div', 'recipes', right);
+      if (!filtered.length) {
+        this.el('div', 'muted-note', list, 'No craftable items in this filter yet — gather timber or stone, or switch to All / Tools.');
+      }
+      for (const { r, taughtOk, benchOk, ready } of filtered) {
+        const row = this.el('div', 'recipe' + (ready ? '' : ' unavail'), list);
         const img = document.createElement('img');
         img.src = getIconURL(r.out); img.draggable = false;
         row.appendChild(img);
-        const needsTxt = r.needs.map(([id, n]) => `${n}&times; ${itemName(id)}`).join(', ');
-        this.el('div', 'r-name', row, `${itemName(r.out)}${r.n > 1 ? ' &times;' + r.n : ''}`);
-        const needsLine = !taughtOk
-          ? `Ask a ${teacherFor(skillFor(r.out))} to teach thee ${SKILLS[skillFor(r.out)].label}.`
-          : (benchOk ? needsTxt : 'Needs a joiner&rsquo;s bench');
-        this.el('div', 'r-needs', row, needsLine);
-        if (can && benchOk && taughtOk) {
+        const body = this.el('div', 'recipe-body', row);
+        const top = this.el('div', 'recipe-top', body);
+        const outName = (vk && r.out === B.BENCH) ? 'Timber Workbench'
+          : (vk && r.out === B.RANGE) ? 'Hearth Firepit'
+          : (vk && r.out === B.STRONGBOX) ? 'Oak Chest'
+          : itemName(r.out);
+        this.el('div', 'r-name', top, `${outName}${r.n > 1 ? ' &times;' + r.n : ''}`);
+        if (ready) {
+          this.el('span', 'r-badge ready', top, 'Craft');
+        } else if (!taughtOk) {
+          this.el('span', 'r-badge skill', top, `Ask ${teacherFor(skillFor(r.out))}`);
+        } else if (!benchOk) {
+          this.el('span', 'r-badge bench', top, `Near ${benchLbl}`);
+        }
+        // ALWAYS display exact ingredients with live have/need colour coding!
+        const ingHtml = r.needs.map(([id, n]) => {
+          const have = player.countItem(id);
+          const ok = have >= n;
+          return `<span class="r-ing ${ok ? 'have' : 'miss'}">${ok ? '✓' : ''} ${have}/${n} ${itemName(id)}</span>`;
+        }).join('');
+        this.el('div', 'r-needs', body, ingHtml);
+        if (ready) {
           row.addEventListener('mousedown', () => {
             if (!canCraft(r.out, g.player.taught, g.freeWorld())) return; // defence in depth: same gate as display
             for (const [id, n] of r.needs) player.removeItem(id, n);
@@ -2717,20 +2912,19 @@ export class UI {
             if (left2 > 0) this.game.dropAtPlayer(r.out, left2);
             this.game.audio.craft();
             this.game.milestones.onCraft(r.out);
-            // first strongbox ever crafted on this save: one nudge about what it's FOR
-            // (a player flag, one-shot like the milestones — rides player.serialize)
             if (r.out === B.STRONGBOX && !player.strongboxHinted) {
               player.strongboxHinted = true;
-              this.toast('Stash thi goods an&rsquo; brass at home &mdash; what&rsquo;s boxed doesn&rsquo;t fall wi&rsquo; thee.', 8000);
+              this.toast(vk
+                ? 'Stash goods and hacksilver in your oak chest — what is boxed stays safe if you fall.'
+                : 'Stash thi goods an&rsquo; brass at home &mdash; what&rsquo;s boxed doesn&rsquo;t fall wi&rsquo; thee.', 8000, 'tip');
             }
-            // first storm lantern ever crafted on this save: what it's FOR (same one-shot
-            // player-flag idiom as t' strongbox above — rides player.serialize)
             if (r.out === I.STORM_LANTERN && !player.stormLanternHinted) {
               player.stormLanternHinted = true;
-              this.toast('A storm lantern! <b>Hold it o&rsquo; nights</b> &mdash; boggarts an&rsquo; t&rsquo; barghest keep well clear o&rsquo; live flame, an&rsquo; no wind nor rain can douse it.', 9000);
+              this.toast('A storm lantern! <b>Hold it at night</b> — dark creatures keep clear of live flame, and wind or rain cannot douse it.', 9000, 'tip');
             }
             this.invDirty = true;
-            this.openInventory(player, nearBench); // re-render
+            this._trackerNextAt = 0;
+            this.openInventory(player, nearBench);
           });
         }
       }

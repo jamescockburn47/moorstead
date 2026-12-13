@@ -80,6 +80,19 @@ function sculptGeometry(w, h, d, shape = 'box') {
     : [2, 3, 2];
   const g = new THREE.BoxGeometry(w, h, d, segs[0], segs[1], segs[2]);
   const pos = g.attributes.position;
+  // Front-only UV atlas mapping for heads & torsos: +Z front face samples [0..0.5],
+  // while back (-Z), sides (+X/-X), top & bottom sample [0.5..1.0] — guarantees
+  // faces NEVER appear on the back/sides of NPC heads and buttons never appear on backs!
+  if ((shape === 'head' || shape === 'torso') && g.attributes.normal && g.attributes.uv) {
+    const norm = g.attributes.normal;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const isFront = norm.getZ(i) > 0.5;
+      const u = uv.getX(i);
+      uv.setX(i, isFront ? (0.02 + u * 0.46) : (0.52 + u * 0.46));
+    }
+    uv.needsUpdate = true;
+  }
   const hw = Math.max(1e-4, w * 0.5), hh = Math.max(1e-4, h * 0.5), hd = Math.max(1e-4, d * 0.5);
   for (let i = 0; i < pos.count; i++) {
     let nx = pos.getX(i) / hw, ny = pos.getY(i) / hh, nz = pos.getZ(i) / hd;
@@ -166,7 +179,8 @@ function getProcTex(kind) {
   if (typeof document === 'undefined') { _procTex.set(kind, null); return null; }
   const c = document.createElement('canvas');
   const SZ = 64;
-  c.width = SZ; c.height = SZ;
+  const isTwoPanel = kind === 'skin' || kind === 'torso';
+  c.width = isTwoPanel ? SZ * 2 : SZ; c.height = SZ;
   const ctx = c.getContext('2d');
   if (!ctx || typeof ctx.fillRect !== 'function') { _procTex.set(kind, null); return null; }
   // deterministic tiny LCG (never touches Math.random)
@@ -185,26 +199,27 @@ function getProcTex(kind) {
       px(x, y, 232 + weave + (rnd() - 0.5) * 16);
     }
   } else if (kind === 'torso') {
-    // 64x64 Tailored wool/tweed tunic with V-collar/neckerchief, coat lapels, 4 brass buttons, stitched leather belt & buckle
-    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+    // 128x64 Two-panel tunic atlas: LEFT [0..64) = front (V-collar, lapels, buttons, buckle);
+    // RIGHT [64..128) = back & sides (woven wool + belt strap only — zero buttons on backs!).
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ * 2; x += 2) {
       const tw = (((x + y) >> 1) & 1) ? 6 : -6;
       let v = 234 + tw + (rnd() - 0.5) * 14;
       if (y < 6) v -= 22;                                         // shoulder shade
       if (y >= 56) v -= 22;                                       // lower hem shade
-      if (x >= 29 && x <= 34) v -= 14;                            // coat centre placket
+      if (x < SZ && x >= 29 && x <= 34) v -= 14;                  // front coat centre placket
       px(x, y, v);
     }
-    // Crisp cream linen undershirt V-collar + dark tailored lapels
+    // Front-only V-collar & tailored lapels
     ctx.fillStyle = 'rgb(245,238,220)';
     ctx.fillRect(26, 0, 12, 6); ctx.fillRect(28, 6, 8, 5); ctx.fillRect(30, 11, 4, 4);
     ctx.fillStyle = 'rgb(162,150,136)';
     ctx.fillRect(22, 2, 4, 10); ctx.fillRect(38, 2, 4, 10);
-    // Stitched dark leather belt + gleaming brass buckle
-    ctx.fillStyle = 'rgb(88,68,52)'; ctx.fillRect(0, 40, SZ, 8);
-    ctx.fillStyle = 'rgb(64,48,36)'; ctx.fillRect(0, 40, SZ, 2); ctx.fillRect(0, 46, SZ, 2);
+    // Stitched dark leather belt wraps cleanly all the way around (both panels)
+    ctx.fillStyle = 'rgb(88,68,52)'; ctx.fillRect(0, 40, SZ * 2, 8);
+    ctx.fillStyle = 'rgb(64,48,36)'; ctx.fillRect(0, 40, SZ * 2, 2); ctx.fillRect(0, 46, SZ * 2, 2);
+    // Front-only gleaming brass buckle & coat buttons
     ctx.fillStyle = 'rgb(242,208,112)'; ctx.fillRect(26, 39, 12, 10);
     ctx.fillStyle = 'rgb(104,80,58)'; ctx.fillRect(29, 42, 6, 4);
-    // Brass tunic / waistcoat buttons
     ctx.fillStyle = 'rgb(232,202,126)';
     for (const by of [18, 25, 32, 52]) ctx.fillRect(30, by, 3, 3);
   } else if (kind === 'leg') {
@@ -229,15 +244,17 @@ function getProcTex(kind) {
       else px(x, y, 232 + tw + (rnd() - 0.5) * 14);
     }
   } else if (kind === 'skin') {
-    // 64x64 Expressive painted portrait skin: brow arches, subtle nose bridge, rosy cheeks & warm smile
-    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+    // 128x64 Two-panel head atlas: LEFT [0..64) = front portrait face ONLY;
+    // RIGHT [64..128) = clean natural skin + subtle nape/ear shade for sides & back of head!
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ * 2; x += 2) {
       let v = 244 + (rnd() - 0.5) * 8, rA = 0, bA = 0;
       if (y < 10) v -= 14;                                         // hairline shadow
       if (y >= 52) v -= 18;                                        // chin/neck shadow
-      if (y >= 32 && y <= 42 && (x <= 18 || x >= 44)) { rA = 16; bA = -8; } // warm rosy moorland cheeks
+      if (x < SZ && y >= 32 && y <= 42 && (x <= 18 || x >= 44)) { rA = 16; bA = -8; } // rosy cheeks front only
+      if (x >= SZ && y < 22) v -= 12;                              // subtle soft crown/back-hairline shade
       px(x, y, v, rA, bA);
     }
-    // Gentle brow arches, sculpted nose bridge shadow & warm friendly mouth
+    // Front-only portrait details (strictly inside [0..64))
     ctx.fillStyle = 'rgb(156,126,104)';
     ctx.fillRect(14, 20, 12, 3); ctx.fillRect(38, 20, 12, 3);      // expressive brows
     ctx.fillStyle = 'rgb(214,186,164)';
@@ -3445,16 +3462,8 @@ export class Entities {
     if (mob.model.body) {
       mob.model.body.scale.y = 1 + Math.sin(mob._animT * 1.9) * 0.014;
     }
-    if (mob.model.head) {
-      let headTarget = 0;
-      if (distP < 7.5 && player && player.pos) {
-        let rel = Math.atan2(player.pos.x - mob.pos.x, player.pos.z - mob.pos.z) - mob._renderYaw;
-        while (rel > Math.PI) rel -= Math.PI * 2;
-        while (rel < -Math.PI) rel += Math.PI * 2;
-        headTarget = Math.max(-0.55, Math.min(0.55, rel));
-      }
-      mob.model.head.rotation.y += (headTarget - mob.model.head.rotation.y) * (1 - Math.exp(-6 * dt));
-    }
+    // Keep head rotation locked to 0 so 3D eyes, hair & headgear stay flush with the front-only painted face
+    if (mob.model.head) mob.model.head.rotation.y = 0;
   }
 
   // closest mob hit by a ray, within maxDist

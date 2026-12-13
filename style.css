@@ -613,27 +613,132 @@ body.hud-viking #minimap { border-color: rgba(222, 138, 72, 0.58); }
 body.hud-viking #map-info > span:first-child { color: #f2b47c; }
 
 #toasts {
-  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
-  width: min(460px, calc(100vw - 560px)); min-width: 240px;
-  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+  width: min(490px, calc(100vw - 540px)); min-width: 260px;
+  display: flex; flex-direction: column; align-items: center; gap: 6px;
+  pointer-events: none;
 }
 .toast {
-  background: linear-gradient(180deg, rgba(22, 24, 19, 0.84), rgba(12, 14, 11, 0.86));
-  border: 1px solid rgba(223, 192, 104, 0.36);
-  border-top: 1.5px solid rgba(238, 206, 118, 0.58);
-  padding: 7px 15px; border-radius: 6px; font-size: 13px; line-height: 1.4;
-  text-align: center; max-width: 100%;
-  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 248, 224, 0.12);
-  backdrop-filter: blur(6px);
-  animation: toast-in 0.25s ease-out;
+  background: linear-gradient(180deg, rgba(20, 22, 18, 0.90), rgba(11, 13, 10, 0.92));
+  border: 1px solid rgba(223, 192, 104, 0.30);
+  border-left: 3.5px solid rgba(223, 192, 104, 0.85);
+  padding: 8px 15px; border-radius: 7px; font-size: 13px; line-height: 1.45;
+  color: #eee6d4; text-align: left; max-width: 100%;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 248, 224, 0.10);
+  backdrop-filter: blur(8px);
+  animation: toast-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: opacity 0.24s ease-out, transform 0.24s ease-out;
 }
+.toast.toast-out { opacity: 0; transform: translateY(-6px); }
+.toast.toast-era { border-left-color: #e6b85c; background: linear-gradient(180deg, rgba(28, 24, 16, 0.92), rgba(14, 12, 9, 0.94)); }
+.toast.toast-tip { border-left-color: #54c4d4; }
+.toast.toast-warn { border-left-color: #e06a44; background: linear-gradient(180deg, rgba(36, 18, 14, 0.92), rgba(20, 10, 8, 0.94)); }
+.toast.toast-milestone { border-left-color: #88d870; }
 body.hud-viking .toast {
-  background: linear-gradient(180deg, rgba(28, 21, 17, 0.86), rgba(15, 11, 9, 0.88));
-  border-color: rgba(214, 128, 66, 0.42);
-  border-top-color: rgba(238, 148, 82, 0.68);
+  background: linear-gradient(180deg, rgba(26, 20, 16, 0.91), rgba(14, 11, 9, 0.93));
+  border-color: rgba(214, 128, 66, 0.36);
+  border-left-color: #df8a4c;
 }
-.toast b { color: var(--gold); }
+body.hud-viking .toast.toast-tip { border-left-color: #5cc4cf; }
+body.hud-viking .toast.toast-warn { border-left-color: #e25c3c; }
+.toast b { color: var(--gold); font-weight: 600; }
+body.hud-viking .toast b { color: #f4b87c; }
+.toast kbd, .guide-card kbd, #key-hints kbd, .starter-card kbd, .tool-guide-bar kbd {
+  display: inline-block; padding: 1px 6px; margin: 0 1px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; font-weight: 700; line-height: 1.45;
+  color: #f8efd8; background: rgba(255, 248, 224, 0.12);
+  border: 1px solid rgba(232, 202, 122, 0.48); border-bottom-width: 2px;
+  border-radius: 4px; vertical-align: baseline;
+}
+body.hud-viking kbd { border-color: rgba(226, 144, 78, 0.56); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(-8px); } }
+
+/* Live collapsible starter card inside #tracker (top-left) */
+.starter-card {
+  width: 252px; margin-bottom: 6px; padding: 9px 11px; border-radius: 8px;
+  background: linear-gradient(180deg, rgba(18, 20, 17, 0.86), rgba(11, 13, 10, 0.89));
+  border: 1px solid rgba(223, 192, 104, 0.42);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.50);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+body.hud-viking .starter-card {
+  background: linear-gradient(180deg, rgba(25, 19, 15, 0.88), rgba(14, 11, 9, 0.91));
+  border-color: rgba(214, 128, 66, 0.48);
+}
+.starter-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-family: Georgia, serif; font-size: 12.5px; font-weight: 700; letter-spacing: 0.3px;
+  color: #f2dc9a; margin-bottom: 6px; padding-bottom: 4px;
+  border-bottom: 1px solid rgba(255, 245, 215, 0.12);
+}
+body.hud-viking .starter-head { color: #f2b47c; }
+.starter-close {
+  background: none; border: none; color: #9c9584; font-size: 15px; line-height: 1;
+  cursor: pointer; padding: 0 3px; border-radius: 3px;
+}
+.starter-close:hover { color: #fff; background: rgba(255,255,255,0.1); }
+.starter-step {
+  display: flex; align-items: flex-start; gap: 7px; font-size: 11.8px;
+  line-height: 1.38; color: #dcd5c4; margin: 4px 0;
+}
+.starter-step.done { opacity: 0.48; text-decoration: line-through; }
+.starter-dot {
+  flex: none; width: 15px; height: 15px; border-radius: 50%; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
+  border: 1px solid rgba(223, 192, 104, 0.55); color: #f2dc9a; background: rgba(223, 192, 104, 0.1);
+}
+.starter-step.done .starter-dot {
+  border-color: #6cc968; background: rgba(108, 201, 104, 0.25); color: #9cf298;
+}
+.starter-sub { display: block; font-size: 10.6px; color: #a7a08e; margin-top: 1px; }
+
+/* Subtle bottom-right glanceable keycap legend strip */
+#key-hints {
+  position: absolute; bottom: 12px; right: 12px;
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  padding: 5px 9px; border-radius: 7px;
+  background: rgba(14, 16, 13, 0.68);
+  border: 1px solid rgba(223, 192, 104, 0.24);
+  backdrop-filter: blur(5px);
+  font-size: 11px; color: #ccc4b2; pointer-events: auto;
+}
+body.hud-viking #key-hints {
+  background: rgba(20, 15, 12, 0.72);
+  border-color: rgba(214, 128, 66, 0.30);
+}
+.kh-item { display: inline-flex; align-items: center; gap: 4px; cursor: default; }
+.kh-item.kh-btn { cursor: pointer; padding: 1px 4px; border-radius: 4px; }
+.kh-item.kh-btn:hover { background: rgba(255, 245, 215, 0.12); color: #fff; }
+
+/* Redesigned Quick-Start Field Guide cards */
+.guide-grid {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+  margin-top: 4px;
+}
+@media (max-width: 780px) { .guide-grid { grid-template-columns: 1fr; } }
+.guide-card {
+  background: rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(223, 192, 104, 0.26);
+  border-top: 2px solid rgba(223, 192, 104, 0.62);
+  border-radius: 8px; padding: 11px 12px; font-size: 12.6px; line-height: 1.5; color: #ddd6c6;
+}
+body.hud-viking .guide-card {
+  border-color: rgba(214, 128, 66, 0.30);
+  border-top-color: rgba(228, 144, 78, 0.72);
+}
+.guide-card h4 {
+  margin: 0 0 8px; font-family: Georgia, serif; font-size: 14px; color: var(--gold);
+  letter-spacing: 0.3px;
+}
+body.hud-viking .guide-card h4 { color: #f2b47c; }
+.guide-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.guide-row:last-child { border-bottom: none; }
+.guide-row span { color: #bfb8a6; font-size: 12px; text-align: right; }
+.guide-steps { margin: 0; padding-left: 17px; }
+.guide-steps li { margin: 5px 0; }
+.guide-steps b { color: #f6e7c1; }
 
 /* Update toast: a tappable variant of .toast (same panel/anim) with a gold edge
    and a close affordance. Tap anywhere reloads; the × dismisses for the session. */
@@ -684,17 +789,48 @@ body.hud-viking .toast {
 }
 .inv-bin:hover { background: rgba(200,50,35,0.38); border-color: rgba(220,100,80,0.8); color: #f09080; }
 
-.recipes { width: 320px; max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
-.recipe {
-  display: flex; align-items: center; gap: 8px;
-  background: var(--slot); border: 1px solid var(--slot-border);
-  padding: 5px 8px; border-radius: 4px; cursor: pointer; pointer-events: auto;
+.recipes { width: 375px; max-height: 400px; overflow-y: auto; display: flex; flex-direction: column; gap: 5px; padding-right: 3px; }
+.craft-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; }
+.craft-tab {
+  padding: 4px 10px; font-size: 11.5px; font-weight: 600; border-radius: 5px; cursor: pointer;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.16); color: #cfc7b4;
 }
-.recipe:hover { background: rgba(255,255,255,0.14); }
-.recipe.unavail { opacity: 0.38; cursor: default; }
-.recipe img { width: 30px; height: 30px; image-rendering: pixelated; }
-.recipe .r-name { flex: 1; font-size: 13px; }
-.recipe .r-needs { font-size: 11px; color: #b0a890; }
+.craft-tab:hover { background: rgba(255,255,255,0.13); color: #fff; }
+.craft-tab.active {
+  background: rgba(223, 192, 104, 0.22); border-color: rgba(223, 192, 104, 0.72); color: #f8e5ac;
+}
+body.hud-viking .craft-tab.active {
+  background: rgba(214, 128, 66, 0.24); border-color: rgba(226, 142, 78, 0.78); color: #f6c89a;
+}
+.tool-guide-bar {
+  font-size: 11.5px; line-height: 1.45; color: #ddd5c2; margin: 0 0 8px; padding: 7px 10px;
+  background: rgba(84, 196, 212, 0.10); border: 1px solid rgba(84, 196, 212, 0.30);
+  border-left: 3px solid #58c6d6; border-radius: 5px; max-width: 375px;
+}
+.tool-guide-bar b { color: #9ce6f0; }
+.recipe {
+  display: flex; align-items: center; gap: 9px;
+  background: rgba(28, 30, 25, 0.85); border: 1px solid rgba(223, 192, 104, 0.42);
+  padding: 6px 9px; border-radius: 6px; cursor: pointer; pointer-events: auto;
+  transition: background 0.12s, border-color 0.12s;
+}
+.recipe:hover { background: rgba(223, 192, 104, 0.16); border-color: var(--gold); }
+.recipe.unavail { opacity: 0.62; border-color: rgba(255,255,255,0.12); background: rgba(18, 20, 17, 0.72); cursor: default; }
+.recipe.unavail:hover { background: rgba(18, 20, 17, 0.72); border-color: rgba(255,255,255,0.12); }
+.recipe img { width: 32px; height: 32px; image-rendering: pixelated; flex: none; }
+.recipe-body { flex: 1; min-width: 0; }
+.recipe-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.recipe .r-name { font-size: 13px; font-weight: 600; color: #f4edd9; }
+.recipe.unavail .r-name { color: #c7c0ae; }
+.r-badge {
+  font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; white-space: nowrap;
+}
+.r-badge.ready { background: rgba(98, 200, 96, 0.22); color: #9af098; border: 1px solid rgba(98, 200, 96, 0.45); }
+.r-badge.bench { background: rgba(226, 176, 82, 0.18); color: #f0ca7a; border: 1px solid rgba(226, 176, 82, 0.42); }
+.r-badge.skill { background: rgba(206, 118, 86, 0.20); color: #f0a88e; border: 1px solid rgba(206, 118, 86, 0.45); }
+.recipe .r-needs { font-size: 11px; color: #b5ae9a; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 5px; }
+.r-ing.have { color: #8ee08a; }
+.r-ing.miss { color: #d89480; }
 
 .drag-icon {
   position: fixed; pointer-events: none; z-index: 70;

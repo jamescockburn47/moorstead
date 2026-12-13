@@ -7,7 +7,7 @@ import { B, WATER_LEVEL, HEIGHT } from './defs.js';
 import { hash2i } from './noise.js';
 
 const REBUILD_DIST = 16;
-const SCAN_RADIUS = 38;
+const SCAN_RADIUS = 26;
 const FISH_COUNT = 34;
 const BUBBLE_COUNT = 160;
 
@@ -249,7 +249,7 @@ export class UnderwaterLayer {
     this._bubbleGeo.setAttribute('position', new THREE.BufferAttribute(this._bubblePos, 3));
     this._bubbleMat = new THREE.PointsMaterial({
       size: 0.145,
-      map: this._bubbleTex || undefined,
+      ...(this._bubbleTex ? { map: this._bubbleTex } : {}),
       color: 0xe6fbff,
       transparent: true,
       opacity: 0.82,
@@ -263,13 +263,13 @@ export class UnderwaterLayer {
     this._breathEmitT = 0;
   }
 
-  _waterColumnAt(wx, wz) {
+  _waterColumnAt(wx, wz, checkRiver = true) {
     // Check if column has water and find bedY + surfaceY
     let surfY = -1;
     // Fast probe near expected river or sea water level
     const geo = this.geo;
     let hintY = WATER_LEVEL;
-    if (geo && typeof geo.riverWaterLevel === 'function') {
+    if (checkRiver && geo && typeof geo.riverWaterLevel === 'function') {
       const rwl = geo.riverWaterLevel(wx, wz);
       if (rwl != null) hintY = Math.round(rwl);
     }
@@ -344,16 +344,24 @@ export class UnderwaterLayer {
       }
     };
 
-    const step = 1;
-    for (let dz = -SCAN_RADIUS; dz <= SCAN_RADIUS; dz += step) {
-      for (let dx = -SCAN_RADIUS; dx <= SCAN_RADIUS; dx += step) {
-        if (dx * dx + dz * dz > SCAN_RADIUS * SCAN_RADIUS) continue;
+    const nearCoast = !geo || !geo.coastT || geo.coastT(cx, cz) > 0 ||
+      geo.coastT(cx + 24, cz) > 0 || geo.coastT(cx - 24, cz) > 0 ||
+      geo.coastT(cx, cz + 24) > 0 || geo.coastT(cx, cz - 24) > 0;
+    const nearAnyRiver = !geo || !geo.nearRiver || geo.nearRiver(cx, cz, SCAN_RADIUS + 4);
+    if (!nearCoast && !nearAnyRiver) return; // 0ms skip on dry inland moors & villages!
+
+    for (let dz = -SCAN_RADIUS; dz <= SCAN_RADIUS; dz++) {
+      for (let dx = -SCAN_RADIUS; dx <= SCAN_RADIUS; dx++) {
+        const d2 = dx * dx + dz * dz;
+        if (d2 > SCAN_RADIUS * SCAN_RADIUS) continue;
+        // Beyond 12 blocks, sample every 2nd column (smooth density transition, 4x faster!)
+        if (d2 > 144 && ((dx & 1) || (dz & 1))) continue;
         const wx = cx + dx, wz = cz + dz;
         if (!this.world.isLoaded(wx, wz)) continue;
-        const col = this._waterColumnAt(wx, wz);
+        const col = this._waterColumnAt(wx, wz, nearAnyRiver && !(geo && geo.coastT && geo.coastT(wx, wz) > 0.25));
         if (!col) continue;
 
-        const fl = hasFlow ? geo.riverFlow(wx, wz) : null;
+        const fl = (hasFlow && nearAnyRiver && col.surfY > WATER_LEVEL) ? geo.riverFlow(wx, wz) : null;
         const isRiver = !!(fl && fl.bank > 0.04);
         const h1 = hash2i(wx, wz, 0x4e1b);
         const h2 = hash2i(wx, wz, 0x8a3d);

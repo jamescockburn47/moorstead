@@ -974,7 +974,7 @@ class Game {
     this.startWorld(seedForEra(targetEra), null, new Map());
     this.ensureDaemon();   // thi daemon walks every world wi' thee, solo or shared
     if (targetEra === ERA_VIKING) {
-      this.ui.toast('<b>c. 900 AD · Danelaw</b> — Welcome to Viking-Age Northumbria! Longships sail off <b>Hvítrbýr</b>; trade in <b>⚖ øre</b>.', 9000);
+      // Arrival banner is emitted cleanly once loading completes in stepLoading()
     }
   }
 
@@ -1575,7 +1575,7 @@ class Game {
         if (e.code === 'KeyT') {
           e.preventDefault();
           const vv = this.villagerInView();
-          if (vv) { this.openChat(vv); return; }
+          if (vv) { if (this.ui) this.ui._playerSpokeOnce = true; this.openChat(vv); return; }
           if (this.netActive) { this.openNetChat(); return; }
           return;
         }
@@ -1606,14 +1606,26 @@ class Game {
         // T' Rambler's Sketchbook — frame whatever tha's looking at an' save it.
         // (In creative, P is the rail-survey peg above — the sketchbook yields to t' dev tool.)
         if (e.code === 'KeyP') { this.takeSketch(); return; }
-        // sheepdog whistles (arrow keys) — work a flock wi' thi dog; H brings her to heel
+        // Quick Field Guide (? / F1 always, or H when no working sheepdog is owned)
+        if (e.code === 'Slash' || e.code === 'F1') {
+          e.preventDefault();
+          this.ui.openHow('Quick Start', '__play__');
+          return;
+        }
+        // sheepdog whistles (arrow keys) — work a flock wi' thi dog; H brings her to heel, or opens Field Guide when no dog
         const whistle = commandFromKey(e.code);
         if (whistle || e.code === 'KeyH') {
+          const hasDog = this.entities && this.entities.mobs.some(m => m && m.owner && m.type === 'dog');
+          if (e.code === 'KeyH' && !hasDog) {
+            e.preventDefault();
+            this.ui.openHow('Quick Start', '__play__');
+            return;
+          }
           e.preventDefault();
           this.herdCmd = whistle || 'heel';
-          if (this.entities && this.entities.mobs.some(m => m && m.owner && m.type === 'dog')) {
+          if (hasDog) {
             const lbl = { 'come-bye': 'Come bye!', 'away': 'Away!', 'walk-on': 'Walk on.', 'lie-down': 'Lie down.', 'heel': 'Heel!' }[this.herdCmd];
-            this.ui.toast(`\u{1F415} <b>${lbl}</b>`, 1200);
+            this.ui.toast(`\u{1F415} <b>${lbl}</b>`, 1200, 'info');
           }
           return;
         }
@@ -1621,6 +1633,10 @@ class Game {
         if (num >= 1 && num <= 9) { this.player.hotbar = num - 1; this.ui.invDirty = true; }
       } else if (this.state === 'paused') {
         if (e.code === 'Backquote') this.resume();                 // ` toggles the menu shut again
+        else if ((e.code === 'KeyH' || e.code === 'Slash' || e.code === 'F1') && !this.ui.howScreen.classList.contains('hidden')) {
+          e.preventDefault();
+          this.resume();
+        }
       } else if (this.state === 'inv' || this.state === 'range' || this.state === 'box') {
         if (e.code === 'KeyE' || e.code === 'Escape' || e.code === 'Backquote') this.closeScreens();
       } else if (this.state === 'board' || this.state === 'museum' || this.state === 'challenge' || this.state === 'notes') {
@@ -2195,11 +2211,10 @@ class Game {
     this.lockPointer();
   }
 
-  // Pop the full Controls handbook on each entry into a world, as a reminder. Closing it
-  // ("Reet, Got It" or `) drops straight into the game via the '__play__' return sentinel.
+  // Open the crisp era-aware Quick Start Field Guide (closing drops straight into gameplay).
   showEntryControls() {
     if (this.state !== 'playing') return;
-    this.ui.openHow('Controls', '__play__');
+    this.ui.openHow('Quick Start', '__play__');
   }
 
   openInventory() {
@@ -5897,37 +5912,18 @@ class Game {
       this.state = 'playing';
       this.ui.show(null);
       const vk = this.era === ERA_VIKING;
-      if (vk) {
-        this.ui.toast('Thou wakest in Danelaw Northumbria (c. 900 AD). Click to look about.', 6000);
-        this.ui.toast('Fell oak for timber, or gather stone with thy hands.', 6000);
-      } else {
-        this.ui.toast('Tha wakes on Moorstead green. Click to grab t&rsquo; mouse.', 6000);
-        this.ui.toast('Punch a tree for wood, or dig owt wi&rsquo; thi hands.', 6000);
-      }
       this.spawnVillagers();
       if (this.netActive) this.connectNet();
-      this.showEntryControls();
+      // Auto-show the Quick Start Field Guide on first visit (without firing a hidden toast behind it!);
+      // returning players get a single calm arrival banner and can press H anytime.
       if (!this.player.onboarded) {
         this.player.onboarded = true;
         if (this.saveNow) this.saveNow(false);
-        if (vk) {
-          setTimeout(() => {
-            this.ui.toast('⚔️ <b>Welcome to Viking-Age Northumbria (c. 900 AD)!</b> Gather timber and press <b>E</b> to open your pack.', 8000);
-          }, 2500);
-          setTimeout(() => {
-            this.ui.toast('⛵ Sail to <b>Hvítrbýr</b> to see the coastal longships, or press <b>T</b> near any Norse settler to speak.', 8500);
-          }, 7000);
-        } else {
-          setTimeout(() => {
-            this.ui.toast('👋 <b>Welcome to Moorstead!</b> Punch a tree for wood — then press <b>E</b> to open thi pack.', 8000);
-          }, 2500);
-          setTimeout(() => {
-            this.ui.toast('📋 Find a <b>notice board</b> for jobs, or walk up to a villager an’ press <b>T</b> to talk.', 8500);
-          }, 7000);
-          setTimeout(() => {
-            this.ui.toast('👉 New here? <b>Ow Ter Play</b> on the pause menu (<b>&#96;</b>) has the full guide.', 8000);
-          }, 11500);
-        }
+        this.showEntryControls();
+      } else if (vk) {
+        this.ui.toast('⚔ <b>Danelaw Northumbria · c. 900 AD</b> — Press <kbd>E</kbd> for Pack &amp; Tools, <kbd>T</kbd> to talk, or <kbd>H</kbd> for the Field Guide.', 6500, 'era');
+      } else {
+        this.ui.toast('✦ <b>North York Moors · c. 1900</b> — Press <kbd>E</kbd> for Pack &amp; Tools, <kbd>T</kbd> to talk, or <kbd>H</kbd> for the Field Guide.', 6500, 'era');
       }
     }
   }
@@ -6245,8 +6241,8 @@ class Game {
       }
       if (this.mount) this.updateMount(); // carry the pony along under the rider
 
-      // streaming
-      this.world.update(this.player.pos.x, this.player.pos.z);
+      // streaming (time-budgeted during live play so walking across the moors stays silky smooth)
+      this.world.update(this.player.pos.x, this.player.pos.z, { budgetMs: 6.5, genBudget: 1, meshBudget: 2 });
       this._updateSeaRing(dt); // keep the open sea reaching the horizon, fogged honestly (Moors only)
 
       // entities

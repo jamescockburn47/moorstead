@@ -507,6 +507,8 @@ export class Gen {
     for (let lz = -3; lz < CHUNK + 3; lz++) {
       for (let lx = -3; lx < CHUNK + 3; lx++) {
         const x = x0 + lx, z = z0 + lz;
+        const gh = this.geo.height(x, z);
+        if (gh <= WATER_LEVEL) continue; // fast skip sea, bays & submerged riverbeds
         const fruit = this.fruitTreeAt(x, z);
         const th = fruit ? 0 : this.treeAt(x, z);
         const size = (fruit || th) ? 0 : this.boulderAt(x, z);
@@ -517,7 +519,6 @@ export class Gen {
         if (tri && tri.d < (mh ? 6.5 : 5.2)) continue; // a cleared verge — canopies never overhang t' four-foot
         if (geo.realWorld && geo.nearTownBuilding && geo.nearTownBuilding(x, z, 5)) continue; // streets kept clear o' trees
         if (geo.realWorld && geo.nearAbbey && geo.nearAbbey(x, z, 4)) continue; // a clear headland round the abbey
-        const gh = this.geo.height(x, z);
         if (fruit) this.stampTree(data, lx, gh + 1, lz, 4, true, x, z);
         else if (th) this.stampTree(data, lx, gh + 1, lz, th, false, x, z);
         else if (size) this.stampBoulder(data, lx, gh, lz, size, x, z);

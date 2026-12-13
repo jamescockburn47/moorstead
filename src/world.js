@@ -303,14 +303,16 @@ export class World {
     putLeaf(x, topY + 2, z);
   }
 
-  // Stream chunks around t' player. Budgeted per frame.
-  update(px, pz) {
+  // Stream chunks around t' player. Budgeted per frame (optional budgetMs caps frame spikes in live play).
+  update(px, pz, opts = null) {
     this.frame++; // new frame — edited chunks may earn a fresh instant remesh
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
     const R = this.renderDist;
+    const budgetMs = (opts && opts.budgetMs) || 0;
+    const t0 = budgetMs > 0 ? performance.now() : 0;
 
     // generate missing, nearest first
-    let genBudget = 3;
+    let genBudget = (opts && opts.genBudget != null) ? opts.genBudget : 3;
     outer:
     for (let r = 0; r <= R + 1 && genBudget > 0; r++) {
       for (let dx = -r; dx <= r; dx++) {
@@ -318,14 +320,15 @@ export class World {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
           if (!this.chunks.has(key(pcx + dx, pcz + dz))) {
             this.ensureChunk(pcx + dx, pcz + dz);
-            if (--genBudget <= 0) break outer;
+            genBudget--;
+            if (genBudget <= 0 || (budgetMs > 0 && performance.now() - t0 >= budgetMs)) break outer;
           }
         }
       }
     }
 
     // mesh dirty chunks that have all 4 neighbours, nearest first
-    let meshBudget = 3;
+    let meshBudget = (opts && opts.meshBudget != null) ? opts.meshBudget : 3;
     const dirty = [];
     for (const c of this.chunks.values()) {
       if (!c.dirty) continue;
@@ -339,13 +342,14 @@ export class World {
     for (const [, c] of dirty) {
       if (meshBudget-- <= 0) break;
       this.remesh(c);
+      if (budgetMs > 0 && performance.now() - t0 >= budgetMs) break;
     }
 
     // drain t' neighbour-remesh queue, nearest first — border edits from
     // setBlock land here so mining a seam can't rebuild half t' parish in
     // one frame. Owt unloaded (or already rebuilt) just falls off t' queue.
     let queueBudget = 2;
-    if (this.remeshQueue.size > 0) {
+    if (this.remeshQueue.size > 0 && !(budgetMs > 0 && performance.now() - t0 >= budgetMs)) {
       const queued = [];
       for (const k of this.remeshQueue) {
         const c = this.chunks.get(k);
@@ -361,6 +365,7 @@ export class World {
         if (queueBudget-- <= 0) break;
         this.remeshQueue.delete(k);
         this.remesh(c);
+        if (budgetMs > 0 && performance.now() - t0 >= budgetMs) break;
       }
     }
 

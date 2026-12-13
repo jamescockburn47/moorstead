@@ -26,8 +26,26 @@ const MILESTONES = {
   farm_registered: 'Tha’s a registered farmer now! T’ parish has thi fold on t’ books.',
   first_drove:     'Tha droved a flock to market! That’s t’ best brass on t’ moor — an’ tha can do it again.',
 };
+const MILESTONES_VIKING = {
+  first_log:    'Timber felled! Press <b>E</b> to open your pack and craft <b>Planks</b>.',
+  first_planks: 'Hewn planks ready! Craft <b>Sticks</b> and a <b>Timber Workbench</b> next.',
+  first_bench:  'Timber Workbench crafted — place it with <b>Right-Click</b>, stand beside it, and press <b>E</b> to forge tools.',
+  first_pick:   'First pick crafted! Hew stone from the crags to forge tougher blades and picks.',
+  into_stone:   'Stone hewn! Craft sturdy gritstone tools at your workbench.',
+  stone_tools:  'Stone tools forged — strong enough for iron-rich seams.',
+  first_light:  'Fire kindled! Night-terrors keep clear of live flame.',
+  hot_scran:    'Hearth-cooked meat ready — restores your strength for the long trail.',
+  iron_won:     'Iron ore won! Smelt it at a hearth firepit to forge true iron tools.',
+  iron_tools:   'Iron tools forged — worthy of a Northumbrian jarl.',
+  stood_ground: 'Foe vanquished! The moor is safer for your blade.',
+  first_neet:   'You have seen a Northumbrian night through until dawn.',
+  flock_penned:    'First livestock penned inside your fold!',
+  farm_registered: 'Your steading is recognized across the Danelaw.',
+  first_drove:     'Livestock traded at market — good hacksilver earned!',
+};
 const STEERS = new Set(['iron_tools', 'first_neet']);
 const STEER_TEXT = 'T’ village folk have jobs for them as’ll do ’em — find a <b>notice board</b>, or have a word wi’ a villager who looks like they’ve summat on their mind.';
+const STEER_TEXT_VIKING = 'Speak to Norse settlers with <b>T</b> for errands and rumours, or head to <b>Hvítrbýr</b> to sail the coastal longships (<b>F</b>).';
 // t' grown-up worlds' short ladder: enough to reach a bench, then t' steer hands off
 const ADULT_LITE = new Set(['first_log', 'first_planks', 'first_bench']);
 
@@ -46,7 +64,8 @@ export class Milestones {
     if (!this.active(id) || !p) return;
     if (!p.milestonesDone) p.milestonesDone = [];
     if (p.milestonesDone.includes(id)) return;
-    const text = MILESTONES[id];
+    const vk = this.game && this.game.era === 'viking';
+    const text = (vk && MILESTONES_VIKING[id]) || MILESTONES[id];
     if (!text) return;
     p.milestonesDone.push(id);
     // space celebrations out: chopping a log an' crafting planks in t' same breath
@@ -55,7 +74,7 @@ export class Milestones {
     const at = Math.max(now, this._nextToastAt || 0);
     this._nextToastAt = at + 5000;
     const show = () => {
-      this.game.ui.toast('⭐ <b>' + text + '</b>', 7000);
+      this.game.ui.toast('⭐ <b>' + text + '</b>', 7000, 'milestone');
       const a = this.game.audio;
       if (a) { if (a.craft) a.craft(); else if (a.pickup) a.pickup(); }
     };
@@ -63,7 +82,7 @@ export class Milestones {
     if (this.steersAfter(id) && !p.milestonesSteered) {
       p.milestonesSteered = true;
       this._nextToastAt += 4500;
-      setTimeout(() => this.game.ui.toast(STEER_TEXT, 9000), (at - now) + 4500);
+      setTimeout(() => this.game.ui.toast(vk ? STEER_TEXT_VIKING : STEER_TEXT, 9000, 'tip'), (at - now) + 4500);
     }
     if (this.game.saveNow) this.game.saveNow(false);
   }

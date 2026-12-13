@@ -113,12 +113,27 @@ export class VillagePropsLayer {
     if (!villages.length) return;
 
     const active = [];
+    const keyParts = [];
+    const bldgReady = (b) => !isMeshed || (
+      isMeshed(b.x0, b.z0) && isMeshed(b.x1, b.z0) &&
+      isMeshed(b.x0, b.z1) && isMeshed(b.x1, b.z1)
+    );
     for (const v of villages) {
       if (Math.hypot(v.x - playerPos.x, v.z - playerPos.z) > ACTIVE_R) continue;
-      if (isMeshed && !isMeshed(v.x, v.z)) continue;
-      active.push(v);
+      const buildings = (typeof this.geo._townBuildings === 'function')
+        ? this.geo._townBuildings(v)
+        : (v.buildings || []);
+      let mask = 0, readyCount = 0;
+      for (let bi = 0; bi < buildings.length; bi++) {
+        const b = buildings[bi];
+        if (b && bldgReady(b)) { readyCount++; mask = (mask * 31 + (bi + 1)) | 0; }
+      }
+      const centerReady = !isMeshed || isMeshed(v.x, v.z);
+      if (!readyCount && !centerReady) continue;
+      active.push({ v, buildings, centerReady });
+      keyParts.push(`${v.name || v.x}:${v.z}:${readyCount}:${mask}:${centerReady ? 1 : 0}`);
     }
-    const key = active.map(v => `${v.name || v.x}:${v.z}`).join('|');
+    const key = keyParts.join('|');
     if (key === this._builtKey) return;
     this._builtKey = key;
     this._clearMeshes();
@@ -135,14 +150,11 @@ export class VillagePropsLayer {
     const vk = this.era === 'viking';
     const H = (x, z) => this.geo.height(Math.round(x), Math.round(z));
 
-    for (const v of active) {
-      const buildings = (typeof this.geo._townBuildings === 'function')
-        ? this.geo._townBuildings(v)
-        : (v.buildings || []);
-
+    for (const { v, buildings, centerReady } of active) {
       for (let bi = 0; bi < buildings.length; bi++) {
         const b = buildings[bi];
         if (!b || b.type === 'ruin' || b.type === 'minster' || b.type === 'fold') continue;
+        if (!bldgReady(b)) continue; // never float roof eaves/horns over unmeshed chunks!
         const x0 = b.x0, x1 = b.x1, z0 = b.z0, z1 = b.z1;
         const w = x1 - x0 + 1, d = z1 - z0 + 1;
         if (w < 4 || d < 4) continue;
@@ -253,10 +265,12 @@ export class VillagePropsLayer {
         }
       }
 
-      // 5. Village green market awning stall — placed ONLY on open dry grass clear of rails, buildings & rivers!
+      // 5. Village green market awning stall — placed ONLY on meshed open dry grass clear of rails, buildings & rivers!
+      if (!centerReady) continue;
       const cands = [[8, 6], [-8, 6], [8, -6], [-8, -6], [12, 0], [-12, 0], [0, 10], [0, -10]];
       for (const [ox, oz] of cands) {
         const mx = Math.round(v.x) + ox + 0.5, mz = Math.round(v.z) + oz + 0.5;
+        if (isMeshed && !isMeshed(mx, mz)) continue;
         const my = H(mx, mz) + 1.0;
         if (my <= 27) continue;
         if (typeof this.geo.railInfo === 'function') {
