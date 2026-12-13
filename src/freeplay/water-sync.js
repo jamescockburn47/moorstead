@@ -12,6 +12,7 @@ export class FreeplayWaterSync {
   constructor(game) {
     this.game = game;
     this.seeds = [];
+    this.pendingEdits = [];
     this.wavesLeft = 0;
     this.timer = 0;
     this.epoch = 0;
@@ -20,9 +21,18 @@ export class FreeplayWaterSync {
 
   cancel() {
     this.seeds.length = 0;
+    this.pendingEdits.length = 0;
     this.wavesLeft = 0;
     this.timer = 0;
     this.distMap.clear();
+  }
+
+  // Queue leftover cells (e.g. remaining unsupported canopy leaves on a tall felled tree).
+  queueEdits(rows) {
+    if (!rows?.length) return;
+    this.epoch = this.game.connection?.epoch || 0;
+    this.pendingEdits.push(...rows.slice(0, 192));
+    this.timer = Math.min(this.timer || WAVE_INTERVAL, 0.24);
   }
 
   // Queue follow-up water-fill waves after a large underwater break or a crater touching water.
@@ -63,8 +73,20 @@ export class FreeplayWaterSync {
   }
 
   update(dt) {
-    if (this.wavesLeft <= 0 || !this.seeds.length) return;
     const g = this.game;
+    if (this.pendingEdits.length) {
+      if (g.paused || !g.ready || g.applying || g.transactions?.length || g.connection?.epoch !== this.epoch) {
+        if (g.connection?.epoch !== this.epoch) this.cancel();
+        return;
+      }
+      this.timer -= dt;
+      if (this.timer > 0 || !g.connection?.connected || g.connection.stage || g.connection.pending) return;
+      const batch = this.pendingEdits.splice(0, MAX_CELLS_PER_WAVE);
+      if (!g.send('edit', { edits: batch })) { this.pendingEdits.unshift(...batch); this.timer = 0.35; return; }
+      this.timer = WAVE_INTERVAL;
+      return;
+    }
+    if (this.wavesLeft <= 0 || !this.seeds.length) return;
     if (g.paused || !g.ready || g.applying || g.transactions?.length || g.connection?.epoch !== this.epoch) {
       if (g.connection?.epoch !== this.epoch) this.cancel();
       return;

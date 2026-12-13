@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { B, isSolid, isCutout } from '../defs.js';
 import { raycast } from '../physics.js';
 import { planWaterFillAfterEdits } from '../waterFlow.js';
+import { collectFelledLogs, collectUnsupportedLeaves } from '../treePhysics.js';
+import { canPlaceBlockAt, appendUnsupportedCutouts } from '../blockRules.js';
+import { resolveInteraction } from '../interactions.js';
 import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
 import { WeaponController } from './weapon-effects.js';
@@ -81,8 +84,11 @@ export class FreeplayActions {
     if(this.selected.type==='bomb'&&g.battle&&!g.battle.bombAllowed(this.selected.id))return g.ui.message('Mega and atom bombs are unavailable in war mode.');
     if(['weapon','bomb'].includes(this.selected.type)&&g.battle&&!g.battle.combatReady())return;
     if(this.selected.type==='weapon'&&g.battle?.fire(weaponById(this.selected.id)))return;
-    if((g.vehicles?.driving||g.vehicles?.selection||this.selected.type==='block')&&g.vehicles?.interact(hit))return;
-    if(!g.vehicles?.driving&&this.selected.type==='block'){const npc=this.aimedNpc(18);if(npc){g.openNpcChat(npc);return;}}
+    const handled=resolveInteraction({
+      tryVehicle:()=>((g.vehicles?.driving||g.vehicles?.selection||this.selected.type==='block')&&g.vehicles?.interact(hit)),
+      tryNpc:()=>{if(g.vehicles?.driving||this.selected.type!=='block')return false;const npc=this.aimedNpc(18);if(!npc)return false;g.openNpcChat(npc);return true;},
+    });
+    if(handled)return;
     if(!g.canEdit()||!hit)return;
     if(this.selected.type==='build'){this.builder.use(this.selected,hit);return;}
     if(this.selected.type==='npc'){
@@ -98,25 +104,44 @@ export class FreeplayActions {
       this.fuse={bomb,elapsed:0,epoch:g.connection.epoch,socket:g.connection.socket,origin:g.camera.position.clone(),target:new THREE.Vector3(hit.x,Math.min(63,hit.y+1),hit.z)};
       this.projectile.visible=true;g.unlockAudio();return;
     }
-    const [dx,dy,dz]=hit.face,x=hit.x+dx,y=hit.y+dy,z=hit.z+dz,p=g.player.pos;
-    if(y<1||y>63)return g.ui.message('Build between the bedrock and the sky.');
-    if(!g.world.isLoaded(x,z))return g.ui.message('Wait for that part of the moor to load.');
-    if(Math.abs(x+.5-p.x)<.8&&Math.abs(z+.5-p.z)<.8&&y+1>p.y&&y<p.y+1.8)return g.ui.message('Take a step back to place that block.');
-    if(g.send('edit',{edits:[[x,y,z,this.selected.id]]})&&this.selected.id===B.HOME_FLAG)g.homeBase?.set(x,y,z,true);
+    const [dx,dy,dz]=hit.face,x=hit.x+dx,y=hit.y+dy,z=hit.z+dz,p=g.player;
+    const check=canPlaceBlockAt(g.world,x,y,z,this.selected.id,p.pos,{hw:p.hw,h:p.h});
+    if(!check.ok){
+      const msgs={bounds:'Build between the bedrock and the sky.',unloaded:'Wait for that part of the moor to load.',overlap:'Take a step back to place that block.',support:'Plants need solid ground underneath.'};
+      if(msgs[check.reason])g.ui.message(msgs[check.reason]);
+      return;
+    }
+    if(g.send('edit',{edits:[[x,y,z,this.selected.id]]})){
+      g.audio?.place?.();
+      if(this.selected.id===B.HOME_FLAG)g.homeBase?.set(x,y,z,true);
+    }
   }
   break(){
     if(this.game.vehicles?.driving)return;
-    const hit=this.target();
-    if(!this.game.canEdit()||!hit||hit.y<1)return;
-    const id=this.game.world.getBlock(hit.x,hit.y,hit.z);
-    if(id===213&&this.game.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
-    if(id===217)for(let i=0;i<3;i++)this.game.activeBlocks?.launchFirework(hit.x,hit.y,hit.z);
-    const edits=planWaterFillAfterEdits(this.game.world,[[hit.x,hit.y,hit.z,B.AIR]],{maxEdits:64});
-    if(this.game.send('edit',{edits})){
-      if(edits.length>=64)this.game.waterSync?.queue(edits.map(([x,y,z])=>[x,y,z]),3);
+    const g=this.game,hit=this.target();
+    if(!g.canEdit()||!hit||hit.y<1)return;
+    const id=g.world.getBlock(hit.x,hit.y,hit.z);
+    if(id===213&&g.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
+    if(id===217)for(let i=0;i<3;i++)g.activeBlocks?.launchFirework(hit.x,hit.y,hit.z);
+    let edits;
+    if(id===B.LOG){
+      // Centralized tree felling + unsupported canopy drop (src/treePhysics.js)
+      const {logs,stump,maxY}=collectFelledLogs(g.world,hit.x,hit.y,hit.z,48);
+      const logKeys=new Set(logs.map(([lx,ly,lz])=>`${lx},${ly},${lz}`));
+      const leaves=collectUnsupportedLeaves(g.world,stump.x,stump.y,stump.z,{topPad:maxY-stump.y+6,removedKeys:logKeys});
+      const all=[...logs.map(([lx,ly,lz])=>[lx,ly,lz,B.AIR]),...leaves.map(l=>[l.x,l.y,l.z,B.AIR])];
+      edits=planWaterFillAfterEdits(g.world,all.slice(0,64),{maxEdits:64});
+      if(all.length>64)g.waterSync?.queueEdits?.(all.slice(64));
+    }else{
+      edits=appendUnsupportedCutouts(g.world,planWaterFillAfterEdits(g.world,[[hit.x,hit.y,hit.z,B.AIR]],{maxEdits:64}),64);
+    }
+    if(g.send('edit',{edits})){
+      g.audio?.breakBlock?.();
+      if(edits.some(c=>c[3]===B.WATER))g.audio?.splash?.();
+      if(id!==B.LOG&&edits.length>=64)g.waterSync?.queue(edits.map(([x,y,z])=>[x,y,z]),3);
       if(id===B.HOME_FLAG){
-        const hb=this.game.homeBase?.pos;
-        if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)this.game.homeBase.clear(true);
+        const hb=g.homeBase?.pos;
+        if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)g.homeBase.clear(true);
       }
     }
   }

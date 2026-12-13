@@ -1,4 +1,6 @@
-// Procedural WebAudio: moorland ambience and gameplay SFX. No audio files.
+// Procedural WebAudio: moorland ambience, realistic 3D-spatialized animal vocalizations, and gameplay SFX. No audio files.
+import { playSpatialAnimalSound, ANIMAL_HEAR_RANGE } from './animalAudio.js';
+
 export class AudioEngine {
   constructor() {
     this.ctx = null;
@@ -6,6 +8,17 @@ export class AudioEngine {
     this.ambientTimer = 4;
     this.dread = 0;
     this.heartTimer = 0;
+    this.listenerPos = null;
+    this.listenerYaw = 0;
+    this._underwater = false;
+    this._lastSpeciesAt = new Map();
+    this._lastAnimalAt = 0;
+  }
+
+  setListener(pos, yaw = 0, underwater = false) {
+    this.listenerPos = pos ? { x: pos.x, y: pos.y, z: pos.z } : null;
+    this.listenerYaw = yaw || 0;
+    this._underwater = !!underwater;
   }
 
   init() {
@@ -117,7 +130,8 @@ export class AudioEngine {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.dread = dread;
-    this._wintry = season ? season.warmth < -0.35 : false; // curlews/lambs/frogs fall silent in deep winter
+    this._wintry = season ? season.warmth < -0.35 : false; // curlews/frogs fall silent in deep winter
+    this._underwater = !!underwater;
     // Spatial indoor & underwater muffling: submerged drops surface wind/rain/birds into a warm lowpass hydrophone hum
     const indoorWindMul = underwater ? 0.06 : (covered ? 0.42 : 1.0);
     const gust = (0.045 + windiness * 0.06 + Math.sin(t * 0.37) * 0.02 + Math.sin(t * 0.13 + 2) * 0.018) * (1 - dread * 0.35) * indoorWindMul;
@@ -150,16 +164,15 @@ export class AudioEngine {
     // scheduled on top only while it's actually audible (no work near silence).
     this.setCrackle(fireCrackle, dt);
 
-    // tap-room one-shots of an evening: pots, a laugh, t' hearth, a dog
+    // tap-room one-shots of an evening: pots, a laugh, t' hearth (no disembodied ghost dogs!)
     if (nearInn > 0.2) {
       this.pubTimer -= dt;
       if (this.pubTimer <= 0) {
-        this.pubTimer = 2 + Math.random() * 4;
+        this.pubTimer = 2.4 + Math.random() * 4.5;
         const pr = Math.random();
-        if (pr < 0.38) this.potClink(nearInn * 0.5);
-        else if (pr < 0.58) this.pubLaugh(nearInn * 0.45);
-        else if (pr < 0.74) this.hearthCrackle(nearInn * 0.5);
-        else if (pr < 0.84) this.dogWoof(nearInn * 0.4);
+        if (pr < 0.44) this.potClink(nearInn * 0.5);
+        else if (pr < 0.72) this.pubLaugh(nearInn * 0.45);
+        else this.hearthCrackle(nearInn * 0.5);
       }
       // an' once in a long while, a brass band on t' evening air (1900 only — no Victorian brass band in 900 AD)
       if (!viking) {
@@ -177,25 +190,8 @@ export class AudioEngine {
       }
     }
 
-    // ambient wildlife calls — silenced while submerged underwater
-    this.ambientTimer -= dt;
-    if (this.ambientTimer <= 0 && !underwater) {
-      this.ambientTimer = 5 + Math.random() * 8;             // ~3x as often as afore
-      const spring = season ? Math.max(0, Math.min(1, season.greenness)) : 0.5;
-      const winterHush = season ? (season.warmth < 0 ? -season.warmth : 0) : 0;
-      const r = Math.random();
-      if (Math.random() < winterHush * 0.3) {
-        // deep winter: t' moor's quieter, but for t' wind
-      } else if (!isNight) {
-        if (nearSheep && r < 0.42 && !this._wintry) this.baa(0.34);  // lambs/flock — hushed in winter
-        else if (r < 0.64 && !this._wintry) this.curlew(0.18);       // curlews migrate off for winter
-        else if (r < 0.84) this.grouseCall(0.24);                    // red grouse are resident year-round
-        else this.crow(0.16);                                        // crows tough out the winter moor
-      } else {
-        if (r < 0.5) this.owl(0.14);
-        else if (r < 0.74) this.crow(0.12);
-      }
-    }
+    // Animal noises are now strictly anchored to actual animals via mobAmbient() -> src/animalAudio.js
+    // (no disembodied global wildlife loops playing where no animals exist).
     // low dread heartbeat — felt afore tha sees him
     if (dread > 0.12) {
       this.heartTimer -= dt;
@@ -357,196 +353,29 @@ export class AudioEngine {
     s.start(t0); s.stop(t0 + dur + 0.1);
   }
 
-  // ---------- ambience ----------
-  // curlew: rising two-note bubbling whistle
-  curlew(vol = 0.12) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime + Math.random() * 0.3;
-    const o = this.ctx.createOscillator();
-    o.type = 'sine';
-    const g = this.ctx.createGain();
-    o.connect(g).connect(this.master);
-    o.frequency.setValueAtTime(1100, t0);
-    o.frequency.exponentialRampToValueAtTime(1900, t0 + 0.35);
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.08);
-    g.gain.linearRampToValueAtTime(vol * 0.4, t0 + 0.35);
-    // bubbling trill
-    let tt = t0 + 0.4;
-    for (let i = 0; i < 6; i++) {
-      o.frequency.setValueAtTime(1500, tt);
-      o.frequency.exponentialRampToValueAtTime(1950, tt + 0.07);
-      tt += 0.09;
-    }
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.55);
-    g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.2);
-    o.start(t0); o.stop(tt + 0.3);
+  // ---------- animal voices (delegated to realistic 3D bioacoustic synth in src/animalAudio.js) ----------
+  _playAnimal(type, vol, opts = {}) {
+    return playSpatialAnimalSound(this.ctx, this.master, this.pinkBuf, this.noiseBuf, type, {
+      baseVol: vol, underwater: this._underwater, ...opts,
+    });
   }
-
-  baa(vol = 0.3) {
+  curlew(vol = 0.16) { this._playAnimal('curlew', vol); }
+  baa(vol = 0.3) { this._playAnimal('sheep', vol); }
+  grouseCall(vol = 0.22) { this._playAnimal('grouse', vol); }
+  owl(vol = 0.14) { this._playAnimal('owl', vol); }
+  moo(vol = 0.3) { this._playAnimal('cow', vol); }
+  bullSnort(vol = 0.32) { this._playAnimal('bull', vol); }
+  crow(vol = 0.2) { this._playAnimal('crow', vol); }
+  gull(vol = 0.18) { this._playAnimal('seagull', vol); }
+  pheasant(vol = 0.22) { this._playAnimal('pheasant', vol); }
+  frogCroak(vol = 0.16) { this._playAnimal('frog', vol); }
+  dogWoof(vol = 0.28) { this._playAnimal('dog', vol); }
+  ponyCall(vol = 0.26) { this._playAnimal('pony', vol); }
+  splash(vol = 0.16) {
     if (!this.ctx) return;
     const t0 = this.ctx.currentTime;
-    const dur = 0.45 + Math.random() * 0.55;
-    const base = 200 + Math.random() * 130;          // ewes an' lambs all sound different
-    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
-    o.frequency.setValueAtTime(base * 1.06, t0);
-    o.frequency.linearRampToValueAtTime(base, t0 + dur * 0.5);
-    o.frequency.linearRampToValueAtTime(base * 0.9, t0 + dur);
-    // t' bleat: a fast, irregular wobble in pitch
-    const lfo = this.ctx.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 11 + Math.random() * 7;
-    const lfoG = this.ctx.createGain(); lfoG.gain.value = base * (0.05 + Math.random() * 0.04);
-    lfo.connect(lfoG).connect(o.frequency);
-    // two nasal formants give it t' sheep timbre, not a buzz
-    const f1 = this.ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 780 + Math.random() * 120; f1.Q.value = 4;
-    const f2 = this.ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 1850; f2.Q.value = 7;
-    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
-    const g = this.ctx.createGain();
-    // tremolo on t' volume = t' wavering bleat
-    const trem = this.ctx.createOscillator(); trem.type = 'sine'; trem.frequency.value = 12 + Math.random() * 7;
-    const tremG = this.ctx.createGain(); tremG.gain.value = vol * 0.22;
-    trem.connect(tremG).connect(g.gain);
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.05);
-    g.gain.setValueAtTime(vol, t0 + dur - 0.12);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(f1); o.connect(f2); f1.connect(lp); f2.connect(lp); lp.connect(g).connect(this.master);
-    this.noiseBurst(t0, 0.05, vol * 0.10, 2400, 'highpass'); // a breath at t' off
-    o.start(t0); o.stop(t0 + dur + 0.05);
-    lfo.start(t0); lfo.stop(t0 + dur + 0.05);
-    trem.start(t0); trem.stop(t0 + dur + 0.05);
-  }
-
-  // red grouse: "go-back go-back go-back"
-  grouseCall(vol = 0.18) {
-    if (!this.ctx) return;
-    let t0 = this.ctx.currentTime;
-    for (let i = 0; i < 5; i++) {
-      const o = this.ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.setValueAtTime(520 - i * 30, t0);
-      o.frequency.exponentialRampToValueAtTime(330, t0 + 0.05);
-      const g = this.ctx.createGain();
-      this.env(g, t0, 0.005, vol * 0.5, 0.06);
-      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700;
-      o.connect(f).connect(g).connect(this.master);
-      o.start(t0); o.stop(t0 + 0.12);
-      t0 += 0.11 + i * 0.012;
-    }
-  }
-
-  owl(vol = 0.1) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime;
-    for (const [dt, dur] of [[0, 0.25], [0.5, 0.5]]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sine'; o.frequency.setValueAtTime(420, t0 + dt);
-      o.frequency.linearRampToValueAtTime(370, t0 + dt + dur);
-      const g = this.ctx.createGain();
-      this.env(g, t0 + dt, 0.06, vol, dur);
-      o.connect(g).connect(this.master);
-      o.start(t0 + dt); o.stop(t0 + dt + dur + 0.1);
-    }
-  }
-
-  moo(vol = 0.3) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime;
-    const dur = 1.0 + Math.random() * 0.8;
-    const base = 125 + Math.random() * 55;
-    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
-    // a moo swells up then falls away
-    o.frequency.setValueAtTime(base * 0.9, t0);
-    o.frequency.linearRampToValueAtTime(base * 1.12, t0 + dur * 0.35);
-    o.frequency.linearRampToValueAtTime(base * 0.78, t0 + dur);
-    const lfo = this.ctx.createOscillator(); lfo.frequency.value = 5; // slow vibrato
-    const lfoG = this.ctx.createGain(); lfoG.gain.value = base * 0.03; lfo.connect(lfoG).connect(o.frequency);
-    // big chesty formants
-    const f1 = this.ctx.createBiquadFilter(); f1.type = 'bandpass'; f1.frequency.value = 300 + Math.random() * 140; f1.Q.value = 5;
-    const f2 = this.ctx.createBiquadFilter(); f2.type = 'bandpass'; f2.frequency.value = 680; f2.Q.value = 3;
-    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.2);
-    g.gain.setValueAtTime(vol, t0 + dur - 0.3);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(f1); o.connect(f2); f1.connect(lp); f2.connect(lp); lp.connect(g).connect(this.master);
-    this.noiseBurst(t0 + dur * 0.62, 0.2, vol * 0.10, 480, 'lowpass'); // a breathy snort to finish
-    o.start(t0); o.stop(t0 + dur + 0.1); lfo.start(t0); lfo.stop(t0 + dur + 0.1);
-  }
-
-  bullSnort(vol = 0.32) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime;
-    this.noiseBurst(t0, 0.18, vol, 500, 'lowpass');
-    this.noiseBurst(t0 + 0.16, 0.14, vol * 0.8, 400, 'lowpass');
-    const o = this.osc('sawtooth', 90, t0, 0.3, vol * 0.5);
-    if (o) o.frequency.exponentialRampToValueAtTime(60, t0 + 0.3);
-  }
-
-  crow(vol = 0.2) {
-    if (!this.ctx) return;
-    let t0 = this.ctx.currentTime;
-    const n = 2 + ((Math.random() * 2) | 0);
-    for (let i = 0; i < n; i++) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sawtooth'; o.frequency.setValueAtTime(420, t0);
-      o.frequency.exponentialRampToValueAtTime(250, t0 + 0.14);
-      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900; f.Q.value = 3;
-      const g = this.ctx.createGain();
-      this.env(g, t0, 0.01, vol, 0.16);
-      o.connect(f).connect(g).connect(this.master);
-      o.start(t0); o.stop(t0 + 0.3);
-      t0 += 0.22 + Math.random() * 0.1;
-    }
-  }
-
-  gull(vol = 0.18) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime;
-    for (const [dt, hi] of [[0, 1500], [0.34, 1700], [0.62, 1400]]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(900, t0 + dt);
-      o.frequency.linearRampToValueAtTime(hi, t0 + dt + 0.1);
-      o.frequency.linearRampToValueAtTime(800, t0 + dt + 0.22);
-      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1600; f.Q.value = 4;
-      const g = this.ctx.createGain();
-      this.env(g, t0 + dt, 0.02, vol, 0.2);
-      o.connect(f).connect(g).connect(this.master);
-      o.start(t0 + dt); o.stop(t0 + dt + 0.3);
-    }
-  }
-
-  pheasant(vol = 0.22) {
-    if (!this.ctx) return;
-    let t0 = this.ctx.currentTime; // a harsh double "kok-kok"
-    for (let i = 0; i < 2; i++) {
-      const o = this.ctx.createOscillator();
-      o.type = 'square'; o.frequency.setValueAtTime(380, t0);
-      o.frequency.exponentialRampToValueAtTime(220, t0 + 0.07);
-      const f = this.ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 800;
-      const g = this.ctx.createGain();
-      this.env(g, t0, 0.005, vol, 0.08);
-      o.connect(f).connect(g).connect(this.master);
-      o.start(t0); o.stop(t0 + 0.16);
-      t0 += 0.16;
-    }
-  }
-
-  frogCroak(vol = 0.16) {
-    if (!this.ctx) return;
-    let t0 = this.ctx.currentTime;
-    const n = 2 + ((Math.random() * 3) | 0);
-    for (let i = 0; i < n; i++) {
-      const o = this.ctx.createOscillator();
-      o.type = 'square'; o.frequency.setValueAtTime(150 + Math.random() * 30, t0);
-      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500;
-      const g = this.ctx.createGain();
-      this.env(g, t0, 0.01, vol, 0.08);
-      o.connect(f).connect(g).connect(this.master);
-      o.start(t0); o.stop(t0 + 0.12);
-      t0 += 0.1;
-    }
+    this.noiseBurst(t0, 0.16, vol, 950 + Math.random() * 250, 'bandpass');
+    this.noiseBurst(t0 + 0.04, 0.14, vol * 0.55, 2200, 'highpass');
   }
 
   howl(vol = 0.22) {
@@ -670,46 +499,40 @@ export class AudioEngine {
       this.noiseBurst(t0 + delay, 0.025, vol * 0.35, 650, 'lowpass');       // t' dull knuckle tap on top
     }
   }
-  mobHurt(type) {
-    if (type === 'greatbarghest' || type === 'dracula') { this.growl(0.45); return; }
-    if (type === 'sheep' || type === 'lamb') this.baa(0.35);
-    else if (type === 'grouse') this.grouseCall(0.25);
-    else if (type === 'barghest') this.growl(0.3);
-    else if (type === 'boggart') this.boggartChitter(0.25);
-    else if (type === 'cow' || type === 'bull') this.moo(0.32);
-    else if (type === 'pheasant') this.pheasant(0.28);
-    else if (type === 'curlew') this.curlew(0.2);
-    else this.thud();
+  mobHurt(type, emitterPos = null) {
+    if (type === 'boggart') { this.boggartChitter(0.25); return; }
+    const ok = this._playAnimal(type, type === 'greatbarghest' || type === 'dracula' ? 0.45 : 0.34, {
+      emitterPos, listenerPos: this.listenerPos, listenerYaw: this.listenerYaw,
+    });
+    if (!ok) this.thud();
   }
   mobAttack(type) { if (type === 'barghest') this.growl(0.35); else this.boggartChitter(0.3); }
-  mobAmbient(type, dist) {
-    const vol = Math.max(0, 1 - dist / 40) * 0.35;
-    if (vol <= 0.01) return;
-    if (type === 'sheep') this.baa(vol);
-    else if (type === 'grouse') this.grouseCall(vol * 0.7);
-    else if (type === 'barghest') this.growl(vol * 0.8);
-    else if (type === 'boggart') this.boggartChitter(vol * 0.6);
-    else if (type === 'cow') this.moo(vol);
-    else if (type === 'bull') this.bullSnort(vol);
-    else if (type === 'curlew' && !this._wintry) this.curlew(vol * 0.7); // migratory — gone in winter
-    else if (type === 'pheasant') this.pheasant(vol * 0.8);
-    else if (type === 'owl') this.owl(vol * 0.9);
-    else if (type === 'crow') this.crow(vol * 0.7);
-    else if (type === 'seagull') this.gull(vol * 0.8);
-    else if (type === 'frog' && !this._wintry) this.frogCroak(vol * 0.8); // frogs hibernate in winter
+  // Strictly 3D-spatialized animal vocalization anchored to an ACTUAL animal's position.
+  mobAmbient(type, dist, emitterPos = null, listenerPos = null, listenerYaw = null) {
+    if (!this.ctx || this.muted) return false;
+    if (dist != null && dist >= ANIMAL_HEAR_RANGE) return false;
+    if ((type === 'curlew' || type === 'frog') && this._wintry) return false;
+    if (type === 'boggart') {
+      const vol = Math.max(0, 1 - (dist || 0) / ANIMAL_HEAR_RANGE) * 0.22;
+      if (vol > 0.01) this.boggartChitter(vol);
+      return vol > 0.01;
+    }
+    const now = this.ctx.currentTime;
+    if (now - this._lastAnimalAt < 0.75) return false;
+    if (now - (this._lastSpeciesAt.get(type) || -99) < 2.4) return false;
+    const played = this._playAnimal(type, 0.32, {
+      emitterPos,
+      listenerPos: listenerPos || this.listenerPos,
+      listenerYaw: listenerYaw != null ? listenerYaw : this.listenerYaw,
+      dist,
+    });
+    if (played) {
+      this._lastAnimalAt = now;
+      this._lastSpeciesAt.set(type, now);
+    }
+    return played;
   }
-  growl(vol = 0.25) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime;
-    const o = this.ctx.createOscillator();
-    o.type = 'sawtooth'; o.frequency.setValueAtTime(65, t0);
-    o.frequency.linearRampToValueAtTime(48, t0 + 0.7);
-    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 280;
-    const g = this.ctx.createGain();
-    this.env(g, t0, 0.08, vol, 0.7);
-    o.connect(f).connect(g).connect(this.master);
-    o.start(t0); o.stop(t0 + 0.9);
-  }
+  growl(vol = 0.25) { this._playAnimal('barghest', vol); }
   boggartChitter(vol = 0.2) {
     if (!this.ctx) return;
     let t0 = this.ctx.currentTime;
@@ -740,20 +563,6 @@ export class AudioEngine {
     for (let i = 0; i < 3 + ((Math.random() * 3) | 0); i++) {
       this.noiseBurst(t0, 0.03, vol * (0.3 + Math.random() * 0.4), 1800 + Math.random() * 1400, 'bandpass');
       t0 += 0.04 + Math.random() * 0.12;
-    }
-  }
-  dogWoof(vol = 0.3) {
-    if (!this.ctx) return;
-    let t0 = this.ctx.currentTime;
-    for (let i = 0; i < 2; i++) {
-      const o = this.ctx.createOscillator();
-      o.type = 'sawtooth'; o.frequency.setValueAtTime(180, t0);
-      o.frequency.linearRampToValueAtTime(120, t0 + 0.18);
-      const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
-      const g = this.ctx.createGain(); this.env(g, t0, 0.02, vol, 0.2);
-      o.connect(f).connect(g).connect(this.master);
-      o.start(t0); o.stop(t0 + 0.25);
-      t0 += 0.3;
     }
   }
   distantWhistle(vol = 0.15) {

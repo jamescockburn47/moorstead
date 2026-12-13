@@ -222,11 +222,19 @@ export class FreeplayPopulation {
     }
   }
 
-  step(m, dt, playerPos) {
+  step(m, dt, playerPos, audio = null, playerYaw = 0) {
     const { pos, rig } = m;
     if (!this.world.isLoaded(Math.floor(pos.x), Math.floor(pos.z))) { rig.group.visible = false; return; }
     rig.group.visible = true;
     const prevMoved = m.moved;
+    if (m.animal && audio && playerPos && !m.launch) {
+      m.voiceT = (m.voiceT ?? (4 + (m.phase % 10))) - dt;
+      if (m.voiceT <= 0) {
+        m.voiceT = 8 + Math.random() * 14;
+        const dist = Math.hypot(pos.x - playerPos.x, pos.y - playerPos.y, pos.z - playerPos.z);
+        if (dist < 28) audio.mobAmbient(m.role, dist, pos, playerPos, playerYaw);
+      }
+    }
     if (m.launch) {
       const launch = m.launch; launch.age += dt;
       const t = Math.min(1, launch.age / launch.duration);
@@ -262,12 +270,12 @@ export class FreeplayPopulation {
   pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers(), origin, dir, maxDist); }
   nearestTalkable(playerPos, camDir = null, maxDist = 16) { return findNearestTalkable(this.allMembers(), playerPos, camDir, maxDist); }
 
-  update(dt, playerPos) {
+  update(dt, playerPos, audio = null, playerYaw = 0) {
     if (this.disposed || !playerPos || !Number.isFinite(dt) || dt < 0) return;
     dt = Math.min(dt, .1); this.clock += dt; this.refresh -= dt; this.socialScan -= dt;
     if (this.refresh <= 0) { this.refreshVisible(playerPos); this.refresh = .75; }
     if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; }
-    for (const m of this.allMembers()) if (m.rig) this.step(m, dt, playerPos);
+    for (const m of this.allMembers()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
   }
 
   stats() {

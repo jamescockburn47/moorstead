@@ -8,6 +8,10 @@ import { getMaterials } from '../mesher.js';
 import { trackSupported, roadGround, footprintSupported } from './scenery-support.js';
 import { FreeplayTrains } from './scenery-trains.js';
 import { LongshipFleet } from '../longship.js';
+import { RippleLayer } from '../ripples.js';
+import { MurmurationLayer } from '../birds.js';
+import { tickFires } from '../fire.js';
+import { B } from '../defs.js';
 
 export class FreeplayScenery {
   constructor(game) {
@@ -20,6 +24,9 @@ export class FreeplayScenery {
     this.places = new V3WorldLayer(game);
     this.trains = new FreeplayTrains(game);
     this.longships = new LongshipFleet(scene, world.gen.geo);
+    this.ripples = new RippleLayer(scene);
+    this.birds = new MurmurationLayer({ scene, world, sky: game.sky, isFine: !game.settings?.plain });
+    this._ripT = 0;
     this.flora = getMaterials() ? new FloraLayer(scene, world) : null;
     this.revision = world.revision;
     this.quiet = 0;
@@ -62,7 +69,16 @@ export class FreeplayScenery {
     }
     if (this.quiet > 0) { this.quiet -= dt; return; }
     this.trains.update(dt);
+    tickFires(dt);
     this.longships.update(dt, Date.now() / 1000, player.pos);
+    this.birds.update(dt, season || sky?.season);
+    this._ripT = Math.max(0, (this._ripT || 0) - dt);
+    if (this._ripT <= 0 && world.getBlock(Math.floor(player.pos.x), Math.floor(player.pos.y + 0.2), Math.floor(player.pos.z)) === B.WATER) {
+      let sy = Math.floor(player.pos.y + 0.2);
+      while (sy < 63 && world.getBlock(Math.floor(player.pos.x), sy + 1, Math.floor(player.pos.z)) === B.WATER) sy++;
+      this.ripples.spawn(player.pos.x, sy + 0.90, player.pos.z, 1.8);
+      this._ripT = 0.28;
+    }
     this.rails.update(dt, player.pos);
     this.roads.update(dt, player.pos, 0);
     this.flora?.update(dt, player.pos, season || sky?.season);
@@ -71,7 +87,7 @@ export class FreeplayScenery {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.rails.dispose(); this.roads.dispose(); this.places.dispose(); this.flora?.clear(); this.trains.dispose(); this.longships.dispose();
+    this.rails.dispose(); this.roads.dispose(); this.places.dispose(); this.flora?.clear(); this.trains.dispose(); this.longships.dispose(); this.ripples.dispose(); this.birds.dispose();
     this.supportCache.clear();
   }
 }

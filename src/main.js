@@ -47,6 +47,9 @@ import { DripLayer } from './dripLayer.js';
 import { RippleLayer } from './ripples.js';
 import { UnderwaterLayer } from './underwater.js';
 import { BaseFlagBeacon } from './baseFlagBeacon.js';
+import { collectFelledLogs, collectUnsupportedLeaves } from './treePhysics.js';
+import { overlapsPlayer } from './blockRules.js';
+import { findBaseFlagSpot, resolveSafeBaseSpawn } from './homeBaseLogic.js';
 import { SeasonalLayer } from './seasonalLayer.js';
 import { FireLayer } from './fireLayer.js';
 import { MurmurationLayer } from './birds.js';
@@ -4141,23 +4144,7 @@ class Game {
     if (this.state !== 'playing') return false;
     const p = this.player;
     const hit = this.targetBlock ? this.targetBlock() : null;
-    const candidates = [];
-    if (hit && hit.dist <= 6) {
-      if (isCutout(this.world.getBlock(hit.x, hit.y, hit.z))) candidates.push([hit.x, hit.y, hit.z]);
-      else candidates.push([hit.x + hit.face[0], hit.y + hit.face[1], hit.z + hit.face[2]]);
-    }
-    const bx = Math.floor(p.pos.x), by = Math.floor(p.pos.y), bz = Math.floor(p.pos.z);
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      for (const dy of [0, 1, -1]) candidates.push([bx + dx, by + dy, bz + dz]);
-    }
-    let spot = null;
-    for (const [x, y, z] of candidates) {
-      if (y < 2 || y >= HEIGHT - 2 || !this.world.isLoaded(x, z)) continue;
-      if (this.world.isProtected && this.world.isProtected(x, y, z)) continue;
-      const cur = this.world.getBlock(x, y, z);
-      const below = this.world.getBlock(x, y - 1, z);
-      if (!isSolid(cur) && cur !== B.WATER && isSolid(below)) { spot = [x, y, z]; break; }
-    }
+    const spot = findBaseFlagSpot(this.world, p.pos, p.yaw, hit, { maxHitDist: 6 });
     if (!spot) {
       this.ui.toast('Stand on solid dry ground outside protected buildings to plant your Base Flag.', 4500, 'warn');
       return false;
@@ -4221,35 +4208,8 @@ class Game {
 
   // Where to wake after death or Return to Base: ensure chunk is loaded + safe headroom above floor.
   homeSpawn() {
-    const h = this.player.home;
-    if (h && Number.isFinite(h.x) && Number.isFinite(h.y) && Number.isFinite(h.z)) {
-      const hx = Math.floor(h.x), hy = Math.floor(h.y), hz = Math.floor(h.z);
-      // Pre-generate 3x3 chunks around base so the player never drops through unloaded terrain
-      if (this.world && this.world.ensureChunk) {
-        const cx = Math.floor(hx / CHUNK), cz = Math.floor(hz / CHUNK);
-        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) this.world.ensureChunk(cx + dx, cz + dz);
-      }
-      // Find safe 2-block-tall open headroom beside/at the flag so ceilings never suffocate
-      const offsets = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
-      for (const [dx, dz] of offsets) {
-        const tx = hx + dx, tz = hz + dz;
-        for (const dy of [0, 1, -1]) {
-          const ty = hy + dy;
-          if (ty < 2 || ty >= HEIGHT - 2) continue;
-          const b0 = this.world.getBlock(tx, ty, tz);
-          const b1 = this.world.getBlock(tx, ty + 1, tz);
-          const below = this.world.getBlock(tx, ty - 1, tz);
-          if (!isSolid(b0) && !isSolid(b1) && isSolid(below)) {
-            return { x: tx + 0.5, y: ty + 0.05, z: tz + 0.5 };
-          }
-        }
-      }
-      // Fallback: stand safely on top of the highest solid block at the flag column
-      for (let y = HEIGHT - 3; y >= 1; y--) {
-        if (isSolid(this.world.getBlock(hx, y, hz))) return { x: hx + 0.5, y: y + 1.05, z: hz + 0.5 };
-      }
-      return { x: hx + 0.5, y: hy + 1.05, z: hz + 0.5 };
-    }
+    const dest = resolveSafeBaseSpawn(this.world, this.player.home);
+    if (dest) return dest;
     return this.pickRespawn();
   }
 
@@ -5249,112 +5209,36 @@ class Game {
     }
   }
 
-  // ---- Living Moor: a chopped tree falls whole, then regrows from a sapling ----
-  // Pass 1: Fell the connected trunk + branch logs (never bleeding into adjacent trees).
-  // Pass 2: Queue every unsupported canopy leaf for a rapid natural rustle-and-shed cascade
-  // (0.06..0.55s) with leaf burst particles & occasional stick/fruit drops — zero floating canopies!
+  // ---- Living Moor: centralized tree felling & canopy collapse (src/treePhysics.js) ----
   fellTree(hit, noDrop) {
     const w = this.world;
-    const isLeaf = id => id === B.LEAVES || id === B.MONKEY_LEAVES || id === B.ORCHARD_LEAVES;
-    const seen = new Set(), stack = [[hit.x, hit.y, hit.z]], logs = [];
-    while (stack.length && logs.length < 48) {
-      const [x, y, z] = stack.pop(), k = x + ',' + y + ',' + z;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      if (Math.abs(x - hit.x) > 5 || Math.abs(z - hit.z) > 5 || Math.abs(y - hit.y) > 16) continue;
-      if (w.getBlock(x, y, z) !== B.LOG) continue;
-      logs.push([x, y, z]);
-      stack.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
-    }
-    let bx = hit.x, by = hit.y, bz = hit.z;
-    let maxY = hit.y;
-    let hadOrchard = false;
-    // Detect if this tree had orchard leaves before felling so the stump regrows as an orchard tree
+    const { logs, stump, maxY, hadOrchard } = collectFelledLogs(w, hit.x, hit.y, hit.z, 48);
     for (const [lx, ly, lz] of logs) {
-      if (ly < by) { bx = lx; by = ly; bz = lz; }
-      if (ly > maxY) maxY = ly;
-      for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]) {
-        if (w.getBlock(lx + dx, ly + dy, lz + dz) === B.ORCHARD_LEAVES) hadOrchard = true;
-      }
       w.setBlock(lx, ly, lz, B.AIR);
       if (this.net) this.net.sendEdit(lx, ly, lz, 0, B.LOG, 'harvest', this.sky.day, this.player.name || '');
       if (!this.player.creative && !noDrop) this.entities.spawnDrop(lx + 0.5, ly + 0.4, lz + 0.5, B.LOG, 1);
     }
     this.entities.blockBurst(hit.x, hit.y, hit.z, B.LOG);
     this.audio.breakBlock();
-    const stumpKey = bx + ',' + by + ',' + bz;
+    const stumpKey = `${stump.x},${stump.y},${stump.z}`;
     w.treeRegrowth.set(stumpKey, this.sky.day); // a sapling sprouts here in time
     if (hadOrchard) w.fruitStumps.add(stumpKey); // regrow as a fruit tree, not an oak
     this.milestones.onBreak(B.LOG);
-    // Sweep the whole canopy footprint & shed every leaf no longer supported by a live trunk
-    this.scheduleLeafDecay(bx, by, bz, maxY - by + 6);
+    this.scheduleLeafDecay(stump.x, stump.y, stump.z, maxY - stump.y + 6);
   }
 
-  // Bounded 6-connected support check: any leaf within the footprint not reachable within
-  // 6 leaf-steps of a remaining B.LOG is queued for natural staggered decay.
+  // Queue every unsupported canopy leaf via centralized src/treePhysics.js for staggered shedding.
   scheduleLeafDecay(cx, cy, cz, topPad = 14) {
     const w = this.world;
     if (!w) return;
-    const isLeaf = id => id === B.LEAVES || id === B.MONKEY_LEAVES || id === B.ORCHARD_LEAVES;
-    const r = 6, pad = 5;
-    const yMin = Math.max(1, cy - 2);
-    const yMax = Math.min(HEIGHT - 2, cy + Math.max(10, topPad));
-    const sx0 = cx - r - pad, sx1 = cx + r + pad;
-    const sz0 = cz - r - pad, sz1 = cz + r + pad;
-    const sy0 = Math.max(1, yMin - 3), sy1 = Math.min(HEIGHT - 2, yMax + 3);
-
-    // 1. Seed BFS from every remaining B.LOG in the expanded support neighbourhood
-    const dist = new Map();
-    const q = [];
-    for (let y = sy0; y <= sy1; y++) {
-      for (let z = sz0; z <= sz1; z++) {
-        for (let x = sx0; x <= sx1; x++) {
-          if (w.getBlock(x, y, z) === B.LOG) {
-            const k = `${x},${y},${z}`;
-            dist.set(k, 0);
-            q.push(x, y, z, 0);
-          }
-        }
-      }
-    }
-    // 2. Propagate support through 6-connected leaves (max 3 for oak/orchard so adjacent
-    // trees never hold up a felled tree's canopy; max 5 for wide monkey puzzle whorls)
-    let head = 0;
-    while (head < q.length) {
-      const x = q[head++], y = q[head++], z = q[head++], d = q[head++];
-      const nd = d + 1;
-      for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
-        const nx = x + dx, ny = y + dy, nz = z + dz;
-        if (nx < sx0 || nx > sx1 || nz < sz0 || nz > sz1 || ny < sy0 || ny > sy1) continue;
-        const nid = w.getBlock(nx, ny, nz);
-        if (!isLeaf(nid)) continue;
-        const maxD = nid === B.MONKEY_LEAVES ? 5 : 3;
-        if (nd > maxD) continue;
-        const nk = `${nx},${ny},${nz}`;
-        if ((dist.get(nk) ?? 99) <= nd) continue;
-        dist.set(nk, nd);
-        q.push(nx, ny, nz, nd);
-      }
-    }
-
-    // 3. Queue every unsupported leaf in the inner box for a staggered rustle-and-shed cascade
     if (!this._leafDecayQueue) this._leafDecayQueue = [];
     const queued = new Set(this._leafDecayQueue.map(e => `${e.x},${e.y},${e.z}`));
-    for (let y = yMin; y <= yMax; y++) {
-      for (let z = cz - r; z <= cz + r; z++) {
-        for (let x = cx - r; x <= cx + r; x++) {
-          const id = w.getBlock(x, y, z);
-          if (!isLeaf(id)) continue;
-          const k = `${x},${y},${z}`;
-          if (dist.has(k) || queued.has(k)) continue;
-          queued.add(k);
-          // Lower & outer leaves shed slightly earlier for a natural rustling cascade (0.05..0.58s)
-          const hFrac = Math.max(0, Math.min(1, (y - yMin) / Math.max(1, yMax - yMin)));
-          const jitter = ((Math.abs((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) % 100) / 100) * 0.24;
-          const delay = 0.05 + hFrac * 0.28 + jitter;
-          this._leafDecayQueue.push({ x, y, z, id, t: delay });
-        }
-      }
+    const leaves = collectUnsupportedLeaves(w, cx, cy, cz, { topPad });
+    for (const leaf of leaves) {
+      const k = `${leaf.x},${leaf.y},${leaf.z}`;
+      if (queued.has(k)) continue;
+      queued.add(k);
+      this._leafDecayQueue.push({ x: leaf.x, y: leaf.y, z: leaf.z, id: leaf.id, t: leaf.delay });
     }
   }
 
@@ -5711,15 +5595,8 @@ class Game {
     if (py < 1 || py >= HEIGHT) return;
     const cur = this.world.getBlock(px, py, pz);
     if (isSolid(cur)) return;
-    // would it squash t' player?
-    if (BLOCKS[held.id].kind === 'solid') {
-      const p = this.player.pos;
-      const overlap =
-        px + 1 > p.x - this.player.hw && px < p.x + this.player.hw &&
-        pz + 1 > p.z - this.player.hw && pz < p.z + this.player.hw &&
-        py + 1 > p.y && py < p.y + this.player.h;
-      if (overlap) return;
-    }
+    // would it squash t' player? (centralized in src/blockRules.js)
+    if (BLOCKS[held.id].kind === 'solid' && overlapsPlayer(px, py, pz, this.player.pos, this.player.hw, this.player.h)) return;
     // plants need summat solid underneath
     if (BLOCKS[held.id].kind === 'cutout' && !isSolid(this.world.getBlock(px, py - 1, pz))) return;
 
@@ -6400,7 +6277,8 @@ class Game {
       this.world.update(this.player.pos.x, this.player.pos.z, { budgetMs: 6.5, genBudget: 1, meshBudget: 2 });
       this._updateSeaRing(dt); // keep the open sea reaching the horizon, fogged honestly (Moors only)
 
-      // entities
+      // entities (sync 3D audio listener before mob vocalizations fire!)
+      if (this.audio) this.audio.setListener(this.player.pos, this.player.yaw, (this._uwBlend || 0) > 0.35);
       this.entities.day = this.sky.day;
       if (this.rosterClient) this.rosterClient.update(dt);
       this.entities.update(dt, this.player, this.sky.isNight(), this.audio, (item, n) => {
@@ -7354,6 +7232,7 @@ class Game {
 
     const trainDist = this.trainState ? Math.hypot(this.trainState.x - this.player.pos.x, this.trainState.z - this.player.pos.z) : null;
 
+    this.audio.setListener(this.player.pos, this.player.yaw, (this._uwBlend || 0) > 0.35);
     this.audio.update(dt, {
       rain: this.sky.rainAmount,
       windiness: Math.min(1, Math.max(0, (this.player.pos.y - 26) / 20)),

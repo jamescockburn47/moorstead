@@ -1,37 +1,10 @@
 // Reuse Moorstead's wardrobe and animal rigs (including mounted horse riders & nameplates).
 import * as THREE from 'three';
 import { makeVillager, makeSheep, makeCow, makeDog, makePony, lookFromSpec, outfitSpecFor } from '../entities.js';
+import { createNameplateSprite } from '../npcSpeech.js';
 import { npcRoleById } from './npc-catalogue.js';
 
 const ANIMALS = { sheep: makeSheep, cow: makeCow, dog: makeDog, pony: makePony };
-
-function makeTag(name, roleLabel) {
-  if (typeof document === 'undefined' || !name) return null;
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 56;
-  const ctx = c.getContext?.('2d');
-  if (!ctx || !ctx.fillText) return null;
-  ctx.fillStyle = 'rgba(14, 16, 13, 0.72)';
-  ctx.fillRect(6, 6, c.width - 12, c.height - 12);
-  ctx.fillStyle = 'rgba(223, 192, 104, 0.75)';
-  ctx.fillRect(6, c.height - 9, c.width - 12, 3);
-  ctx.fillStyle = '#f2ebd6';
-  ctx.font = 'bold 20px Georgia, serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(name.slice(0, 22), 128, 22);
-  if (roleLabel) {
-    ctx.fillStyle = '#dfc068';
-    ctx.font = 'italic 13px Georgia, serif';
-    ctx.fillText(roleLabel.slice(0, 24), 128, 41);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-  const spr = new THREE.Sprite(mat);
-  spr.scale.set(1.55, 0.36, 1);
-  spr.renderOrder = 10;
-  return { spr, tex, mat };
-}
 
 export class PopulationModels {
   constructor() {
@@ -84,7 +57,7 @@ export class PopulationModels {
       rig = { key, group, legs, riderBody, mounted: !!template.mounted, tag: null };
     }
     if (label && !spec?.animal) {
-      const tag = makeTag(label, roleLabel);
+      const tag = createNameplateSprite(label, roleLabel);
       if (tag) {
         tag.spr.position.set(0, rig.mounted ? 3.05 : kind === 'child' ? 1.75 : 2.25, 0);
         rig.group.add(tag.spr);

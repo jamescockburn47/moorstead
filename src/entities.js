@@ -2174,7 +2174,7 @@ export class Entities {
     mob.vel.x += kx * kk; mob.vel.z += kz * kk; mob.vel.y = staggerOnly ? 6 : 5;
     if (staggerOnly) { mob.state = 'flee'; mob.fleeTimer = 1.5; mob.lungeBlock = 1.5; }
     if (!mob.t.hostile) { mob.state = 'flee'; mob.fleeTimer = 7; }
-    if (audio) audio.mobHurt(mob.type);
+    if (audio) audio.mobHurt(mob.type, mob.pos);
     if (mob.hp <= 0) this.killMob(mob, player);
   }
 
@@ -2784,7 +2784,7 @@ export class Entities {
           mob.vel.x = -dx / inv * (t.fleeSpeed || 4);
           mob.vel.z = -dz / inv * (t.fleeSpeed || 4);
         }
-        if (audio) audio.mobAmbient(mob.type, distP);
+        if (audio && distP < 28) audio.mobAmbient(mob.type, distP, mob.pos, player.pos, player.yaw);
       }
 
       // red grouse drum an' display at spring dawn
@@ -2886,7 +2886,7 @@ export class Entities {
             } else {
               mob.state = 'idle';
             }
-            if (audio && Math.random() < 0.25) audio.mobAmbient(mob.type, distP);
+            if (audio && distP < 28 && Math.random() < 0.25) audio.mobAmbient(mob.type, distP, mob.pos, player.pos, player.yaw);
           }
           if (mob.state === 'wander') {
             wishX = Math.cos(mob.wanderYaw); wishZ = Math.sin(mob.wanderYaw);
@@ -3119,7 +3119,7 @@ export class Entities {
     const targetFlap = soaring ? (0.10 + Math.sin(mob._glideT * 1.4) * 0.05) : (Math.sin(mob.walkPhase * Math.PI * 2) * 0.78);
     mob._flap = (mob._flap || 0) + (targetFlap - (mob._flap || 0)) * Math.min(1, 10 * dt);
     if (mob.model.wings) mob.model.wings.forEach((w, i) => { w.rotation.z = (i === 0 ? 1 : -1) * mob._flap; });
-    if (audio && Math.random() < 0.004) audio.mobAmbient(mob.type, distP);
+    if (audio && distP < 28 && Math.random() < 0.004) audio.mobAmbient(mob.type, distP, mob.pos, player.pos, player.yaw);
     const f = mob.flash > 0 ? 0.7 : 0;
     mob.model.group.traverse(o => { if (o.isMesh && o.material && o.material.emissive && !o.material.emissiveIntensity) o.material.emissive.setRGB(f, 0, 0); });
   }

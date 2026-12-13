@@ -1,8 +1,9 @@
 // Free Play Base Flag manager: plants a shared B.HOME_FLAG (60) block, lights up the
 // tall fluttering 3D BaseFlagBeacon, remembers the player's base per epoch, and lets
 // players warp straight back to their base anytime.
-import { B, isSolid, HEIGHT } from '../defs.js';
+import { B } from '../defs.js';
 import { BaseFlagBeacon } from '../baseFlagBeacon.js';
+import { findBaseFlagSpot, resolveSafeBaseSpawn } from '../homeBaseLogic.js';
 
 const STORAGE_KEY = 'moorstead-freeplay-home-v1';
 
@@ -70,25 +71,7 @@ export class FreeplayHomeBase {
     const g = this.game;
     if (!g.canEdit()) return false;
     if (g.vehicles?.driving) { g.ui.message('Park your vehicle first to plant a Base Flag.'); return false; }
-    const p = g.player.pos, hit = g.actions?.target?.();
-    const candidates = [];
-    if (hit && hit.y >= 1 && hit.y < 63) {
-      const [dx, dy, dz] = hit.face || [0, 1, 0];
-      candidates.push([hit.x + dx, hit.y + dy, hit.z + dz]);
-    }
-    const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
-    const fx0 = Math.round(-Math.sin(g.player.yaw || 0) * 6), fz0 = Math.round(-Math.cos(g.player.yaw || 0) * 6);
-    for (const [dx, dz] of [[fx0, fz0], [0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const sy = g.world.surfaceY(bx + dx, bz + dz);
-      if (sy != null && sy >= 1 && sy <= 62) candidates.push([bx + dx, sy, bz + dz]);
-      for (const dy of [0, 1, -1]) candidates.push([bx + dx, by + dy, bz + dz]);
-    }
-    let spot = null;
-    for (const [x, y, z] of candidates) {
-      if (y < 2 || y >= HEIGHT - 1 || !g.world.isLoaded(x, z)) continue;
-      const cur = g.world.getBlock(x, y, z), below = g.world.getBlock(x, y - 1, z);
-      if (!isSolid(cur) && cur !== B.WATER && isSolid(below)) { spot = [x, y, z]; break; }
-    }
+    const spot = findBaseFlagSpot(g.world, g.player.pos, g.player.yaw, g.actions?.target?.(), { maxHitDist: 10 });
     if (!spot) { g.ui.message('Fly or stand over solid dry ground to plant your Base Flag.'); return false; }
     const [fx, fy, fz] = spot;
     const edits = [];
@@ -99,6 +82,7 @@ export class FreeplayHomeBase {
     }
     edits.push([fx, fy, fz, B.HOME_FLAG]);
     if (g.send('edit', { edits })) {
+      g.audio?.place?.();
       this.set(fx, fy, fz, true);
       return true;
     }
@@ -106,20 +90,7 @@ export class FreeplayHomeBase {
   }
 
   spawnPoint() {
-    if (!this.pos) return null;
-    const { x, y, z } = this.pos, w = this.game.world;
-    if (w?.ensureChunk) {
-      const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) w.ensureChunk(cx + dx, cz + dz);
-    }
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const tx = x + dx, tz = z + dz;
-      if (w && !isSolid(w.getBlock(tx, y, tz)) && !isSolid(w.getBlock(tx, y + 1, tz))) {
-        return { x: tx + 0.5, y: y + 0.2, z: tz + 0.5 };
-      }
-    }
-    const sy = w?.surfaceY(x, z);
-    return { x: x + 0.5, y: (sy != null ? sy : y + 1) + 0.5, z: z + 0.5 };
+    return resolveSafeBaseSpawn(this.game.world, this.pos);
   }
 
   update(dt, playerPos) { this.beacon.update(dt, playerPos); }

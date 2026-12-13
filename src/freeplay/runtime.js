@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import { B } from '../defs.js';
 import { Player } from '../player.js';
 import { Sky } from '../sky.js';
-import { initMaterials, getMaterials, setCamPos, setWaterTime, setFlowAmp, setRippleAmp, setFallAmp, setFresnel, setGlitter, setLampGlow, setSwayAmp, setGlintTime, setSunAzim } from '../mesher.js';
+import { AudioEngine } from '../audio.js';
+import { initMaterials, getMaterials } from '../mesher.js';
 import { UnderwaterLayer } from '../underwater.js';
 import { HorizonSkirt } from '../horizon.js';
+import { updateSharedEnvironment } from '../environmentFrame.js';
 import { seasonStateAtPhase } from '../season.js';
 import { FreeplayWorld } from './world.js';
 import { FreeplayScenery } from './scenery.js';
@@ -43,12 +45,13 @@ export class FreeplayGame {
     this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.time=.38;
     this.season=seasonStateAtPhase(.37);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
+    this.audio=new AudioEngine();this.audio.setMuted(!!settings.muted);
     this.activeBlocks=new ActiveBlocksController(this);
     this.waterSync=new FreeplayWaterSync(this);
     this.homeBase=new FreeplayHomeBase(this);
     this.horizon=new HorizonSkirt(this.scene,this.world.gen.geo);
-    this.underwater=new UnderwaterLayer(this.scene,this.world);
-    this._uwBlend=0;this._uwCol=new THREE.Color();this._talkDir=new THREE.Vector3();
+    this.underwater=new UnderwaterLayer(this.scene,this.world,this.world.gen.geo,{plain:!!settings.plain});
+    this._uwState={blend:0,color:new THREE.Color()};this._talkDir=new THREE.Vector3();
     this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);
     this.npcChat=new FreeplayNpcChat(this);
     this.peers=new FreeplayPeers(this.scene,'a'+connection.auth.acct);
@@ -158,11 +161,14 @@ export class FreeplayGame {
   use(){this.actions.use();}break(){this.actions.break();}primary(){this.actions.primary();}
   fly(){if(this.vehicles?.driving||this.battle?.me)return;this.player.flying=!this.player.flying;this.player.vel.y=0;this.ui.fly.textContent=this.player.flying?'Fly: on':'Fly';this.ui.fly.setAttribute('aria-pressed',String(this.player.flying));}
   pause(value){this.paused=value;this.input?.pause(value);}
-  unlockAudio(){this.effects.unlockAudio().catch(()=>this.ui.message('Sound is unavailable; play can continue.'));}
+  unlockAudio(){
+    try{this.audio?.init();if(this.audio?.ctx?.state==='suspended')this.audio.ctx.resume();this.audio?.setMuted(!!this.settings.muted);}catch{}
+    this.effects.unlockAudio().catch(()=>this.ui.message('Sound is unavailable; play can continue.'));
+  }
   setting(key,value){
     this.settings[key]=value;this.effects[key]=value;
     if(key==='plain'){this.world.renderDist=value?4:6;this.effects.dispose();this.effects=new ExplosionEffects(this.scene,this.settings);this.unlockAudio();this.resize();}
-    if(key==='muted')this.effects.audio?.setMuted?.(value);
+    if(key==='muted'){this.audio?.setMuted(!!value);this.effects.audio?.setMuted?.(value);}
   }
   frame(now){
     if(!this.active)return;
@@ -175,7 +181,7 @@ export class FreeplayGame {
       const centerReady=!!this.world.chunkAt(pcx,pcz)?.meshes;
       this.world.update(p.pos.x,p.pos.z,centerReady?{budgetMs:7,maxGenerate:2,maxMesh:2}:{budgetMs:18,maxGenerate:4,maxMesh:4});
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
-      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving)p.update(dt,this.input,null,this.season);}
+      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving)p.update(dt,this.input,this.audio,this.season);}
       this.activeBlocks.update(dt);
       this.waterSync.update(dt);
       this.homeBase.update(dt,p.pos);
@@ -189,41 +195,22 @@ export class FreeplayGame {
       if(this.effects.applyShake)this.effects.applyShake(this.camera.position);
       this.camera.updateMatrixWorld();
       this.sky.update(0,p.pos,this.season);this.sky.time=.38;this.sky.gfx=this.settings.plain?'plain':'fine';
-      // Flowing rivers, waves, and living underwater submersion fog (1900 + Viking mashup).
       const fine=!this.settings.plain;
-      setFlowAmp(.05);setFallAmp(.85);setRippleAmp(fine?.055:.025);setFresnel(fine?.38:.14);setGlitter(fine?.75:.2);
-      setLampGlow(fine?.42:.2);setSwayAmp(fine?.055:0);setGlintTime(this.elapsed);setSunAzim(.62,.78);
       const cpos=this.camera.position;
-      const camInWater=this.world.getBlock(Math.floor(cpos.x),Math.floor(cpos.y),Math.floor(cpos.z))===B.WATER;
-      this._uwBlend+=((camInWater?1:0)-this._uwBlend)*Math.min(1,dt*8);
-      let meshedRing=0;
-      if(this.horizon){
-        for(let ring=0;ring<=this.world.renderDist;ring++){
-          let full=true;
-          for(let dx=-ring;dx<=ring&&full;dx++)for(let dz=-ring;dz<=ring&&full;dz++){
-            if(Math.max(Math.abs(dx),Math.abs(dz))!==ring)continue;
-            if(!this.world.chunkAt(pcx+dx,pcz+dz)?.meshes)full=false;
-          }
-          if(full)meshedRing=ring;else break;
-        }
-        const mRad=meshedRing*16+10;
-        this.horizon.update(p.pos,this.season,this.world.renderDist,'1900',!this.settings.plain,mRad);
-      }
-      if(this.scene.fog){
-        const baseFar=this.settings.plain?this.world.renderDist*16-5:Math.max((meshedRing+1)*16+95,140);
-        this.scene.fog.near=28;this.scene.fog.far=baseFar;
-        if(this._uwBlend>.01){
-          const coastal=this.world.gen?.geo?.coastT?.(cpos.x,cpos.z)>0.45;
-          this._uwCol.setHex(coastal?0x0c424d:0x164a3e);
-          this.scene.fog.color.lerp(this._uwCol,this._uwBlend);
-          if(this.scene.background?.isColor)this.scene.background.lerp(this._uwCol,this._uwBlend);
-          this.scene.fog.near=28*(1-this._uwBlend)+1.4*this._uwBlend;
-          this.scene.fog.far=baseFar*(1-this._uwBlend)+24*this._uwBlend;
-        }
-        if(this.sky.dome)this.sky.dome.visible=this._uwBlend<0.82;
+      const env=updateSharedEnvironment({
+        world:this.world,scene:this.scene,sky:this.sky,horizon:this.horizon,
+        underwater:this.applying?null:this.underwater,ripples:null,
+        playerPos:p.pos,cameraPos:cpos,season:this.season,era:'1900',
+        fine,dt,elapsed:this.elapsed,uwState:this._uwState,
+      });
+      if(this.audio?.ctx){
+        const coast=this.world.gen?.geo?.coastT?.(p.pos.x,p.pos.z)||0;
+        const nearRiver=this.world.gen?.geo?.nearRiver?.(p.pos.x,p.pos.z,8)?0.7:0;
+        this.audio.setListener(p.pos,p.yaw,this._uwState.blend>0.35);
+        this.audio.update(dt,{windiness:Math.min(1,Math.max(0,(p.pos.y-26)/24)),season:this.season,nearWater:nearRiver,onCoast:coast,underwater:this._uwState.blend>0.35});
       }
       if(this.population?.group)this.population.group.visible=centerReady;
-      if(!this.applying){this.scenery.update(dt);this.underwater.update(dt,p.pos,cpos,this.sky,this._uwBlend,camInWater);this.population.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
+      if(!this.applying){this.scenery.update(dt);this.population.update(dt,p.pos,this.audio,p.yaw);this.npcChat.update(dt,p.pos);}
       if(this.ui.talk&&!this.paused){
         this.camera.getWorldDirection(this._talkDir);
         const aimed=this.actions?.aimedNpc?.(18);
@@ -233,7 +220,6 @@ export class FreeplayGame {
         if(this.ui.talkHint)this.ui.talkHint.textContent=aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
       }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
-      setWaterTime(this.elapsed);setCamPos(p.pos.x,p.pos.y+p.eye,p.pos.z);
       this.renderer.render(this.scene,this.camera);
       if(this.elapsed-this.lastPos>.25){
         this.lastPos=this.elapsed;

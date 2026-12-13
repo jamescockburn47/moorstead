@@ -1,0 +1,138 @@
+// Verify all centralized cross-world dynamics & realistic 3D-spatialized animal audio (v3.8.0):
+//  1. animalAudio: strict animal-position localization, left/right stereo panning, inverse-square
+//     roll-off, zero sound beyond 28m, underwater muffling, and NO disembodied global wildlife loop.
+//  2. treePhysics: 6-connected log felling + unsupported canopy collapse without affecting neighbor trees.
+//  3. blockRules: unified player AABB overlap, cutout support, and floating plant cleanup on dig.
+//  4. homeBaseLogic: dry-ground spot finder + safe 2-high headroom respawn.
+//  5. npcSpeech: surroundings voxel analysis + era-specific dialogue context (1900 vs Viking).
+//  6. environmentFrame: contiguous meshedRing computation.
+//  7. trainSim: deterministic timetable parity.
+//  8. interactions: canonical Vehicle -> NPC -> Special -> Terrain priority + typing guard.
+import assert from 'node:assert/strict';
+import { B, CHUNK, HEIGHT } from '../src/defs.js';
+import { spatialParams, ANIMAL_HEAR_RANGE } from '../src/animalAudio.js';
+import { AudioEngine } from '../src/audio.js';
+import { collectFelledLogs, collectUnsupportedLeaves } from '../src/treePhysics.js';
+import { overlapsPlayer, canPlaceBlockAt, appendUnsupportedCutouts } from '../src/blockRules.js';
+import { findBaseFlagSpot, resolveSafeBaseSpawn } from '../src/homeBaseLogic.js';
+import { describeSurroundings, buildDialogueContext } from '../src/npcSpeech.js';
+import { computeMeshedRing } from '../src/environmentFrame.js';
+import { trainScheduleAt } from '../src/trainSim.js';
+import { resolveInteraction, isTypingTarget } from '../src/interactions.js';
+
+let passed = 0;
+const ok = m => { passed++; console.log('  ok    ' + m); };
+
+// 1. Strictly animal-centered 3D spatial audio
+{
+  const listener = { x: 0, y: 30, z: 0 };
+  // Yaw = 0 faces -Z, so +X is directly to the listener's RIGHT, -X to their LEFT.
+  const right = spatialParams({ x: 8, y: 30, z: 0 }, listener, 0);
+  const left = spatialParams({ x: -8, y: 30, z: 0 }, listener, 0);
+  const close = spatialParams({ x: 2, y: 30, z: 0 }, listener, 0);
+  const far = spatialParams({ x: 22, y: 30, z: 0 }, listener, 0);
+  const outOfRange = spatialParams({ x: ANIMAL_HEAR_RANGE + 1, y: 30, z: 0 }, listener, 0);
+  const underwater = spatialParams({ x: 4, y: 30, z: 0 }, listener, 0, { underwater: true });
+
+  assert.ok(right.audible && right.pan > 0.75, `animal to right pans right (pan=${right.pan})`);
+  assert.ok(left.audible && left.pan < -0.75, `animal to left pans left (pan=${left.pan})`);
+  assert.ok(close.gain > far.gain * 3, `close animal (${close.gain.toFixed(3)}) is much louder than distant (${far.gain.toFixed(3)})`);
+  assert.ok(close.airCutoff > far.airCutoff + 2000, 'distance air-absorption muffles distant animal calls');
+  assert.equal(outOfRange.audible, false, 'animals beyond hear range produce zero sound');
+  assert.ok(underwater.gain < close.gain * 0.15 && underwater.airCutoff <= 400, 'submerged listener hears muffled quiet calls');
+
+  // Verify AudioEngine.update() NEVER fires disembodied wildlife noises when no animals call mobAmbient
+  const engine = new AudioEngine();
+  let calls = 0;
+  engine.ctx = { currentTime: 100 };
+  engine.windGain = { gain: { setTargetAtTime() {} } };
+  engine.windFilter = { frequency: { setTargetAtTime() {} } };
+  engine.rainGain = { gain: { setTargetAtTime() {} } };
+  engine.beckGain = { gain: { setTargetAtTime() {} } };
+  engine.beckFilter = { frequency: { setTargetAtTime() {} } };
+  engine.surfGain = { gain: { setTargetAtTime() {} } };
+  engine.pubGain = { gain: { setTargetAtTime() {} } };
+  engine.pubFilter = { frequency: { setTargetAtTime() {} } };
+  engine.crackleGain = { gain: { setTargetAtTime() {} } };
+  engine._playAnimal = () => { calls++; return true; };
+  for (let i = 0; i < 60; i++) engine.update(0.5, { nearSheep: true, isNight: false, nearInn: 0.9 });
+  assert.equal(calls, 0, `AudioEngine.update() must emit 0 disembodied animal calls (got ${calls})`);
+  ok('3D spatial animalAudio: accurate stereo pan, inverse-square distance roll-off, underwater muffle, ZERO ghost ambient calls');
+}
+
+// 2. Centralized treePhysics: trunk felling + orphan canopy collapse
+{
+  const cells = new Map();
+  const put = (x, y, z, id) => cells.set(`${x},${y},${z}`, id);
+  // Tree 1 at (10, 1..4, 10) with canopy around y=4..6
+  for (let y = 1; y <= 4; y++) put(10, y, 10, B.LOG);
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) put(10 + dx, 5, 10 + dz, B.LEAVES);
+  put(10, 6, 10, B.LEAVES);
+  // Neighbor Tree 2 at (22, 1..4, 10)
+  for (let y = 1; y <= 4; y++) put(22, y, 10, B.LOG);
+  put(22, 5, 10, B.LEAVES);
+
+  const w = { isLoaded: () => true, getBlock: (x, y, z) => (y <= 0 ? B.GRASS : (cells.get(`${x},${y},${z}`) ?? B.AIR)) };
+  const felled = collectFelledLogs(w, 10, 1, 10);
+  assert.equal(felled.logs.length, 4, 'collects all 4 connected logs of Tree 1 only');
+  const removedKeys = new Set(felled.logs.map(([x, y, z]) => `${x},${y},${z}`));
+  const orphan = collectUnsupportedLeaves(w, felled.stump.x, felled.stump.y, felled.stump.z, { removedKeys });
+  assert.equal(orphan.length, 10, 'collects all 10 unsupported canopy leaves (zero floating canopy)');
+  assert.ok(!orphan.some(l => l.x === 22), 'never strips surviving neighbor tree canopy');
+  ok('treePhysics: 6-connected felling + complete orphan canopy collapse without affecting neighbor trees');
+}
+
+// 3. Centralized blockRules: overlap + cutout drops
+{
+  assert.equal(overlapsPlayer(5, 10, 5, { x: 5.5, y: 10, z: 5.5 }), true, 'detects block placed on player');
+  assert.equal(overlapsPlayer(8, 10, 5, { x: 5.5, y: 10, z: 5.5 }), false, 'clear when away from player');
+  const w = {
+    isLoaded: () => true, isProtected: () => false,
+    getBlock: (x, y, z) => (y === 10 && x === 4 && z === 4 ? B.GRASS : y === 11 && x === 4 && z === 4 ? B.HEATHER : B.AIR),
+  };
+  assert.equal(canPlaceBlockAt(w, 4, 12, 4, B.HEATHER, { x: 0, y: 10, z: 0 }).reason, 'support', 'cutout plant requires solid support');
+  const edits = appendUnsupportedCutouts(w, [[4, 10, 4, B.AIR]]);
+  assert.deepEqual(edits, [[4, 10, 4, B.AIR], [4, 11, 4, B.AIR]], 'digging under heather drops the floating cutout plant');
+  ok('blockRules: shared overlap check, plant support validation, and floating cutout drop');
+}
+
+// 4. Centralized homeBaseLogic
+{
+  const w = {
+    isLoaded: () => true, isProtected: () => false,
+    getBlock: (x, y, z) => (y <= 10 ? B.GRASS : B.AIR),
+  };
+  const spot = findBaseFlagSpot(w, { x: 5.4, y: 11, z: 5.4 }, 0);
+  assert.deepEqual(spot, [5, 11, 5], 'finds dry ground right at player');
+  const spawn = resolveSafeBaseSpawn(w, { x: 5, y: 11, z: 5 });
+  assert.ok(spawn && spawn.y > 11 && spawn.y < 12, 'resolves safe open-headroom respawn');
+  ok('homeBaseLogic: dry-ground Base Flag spot search & safe respawn resolver');
+}
+
+// 5. Centralized npcSpeech
+{
+  const w = { getBlock: (x, y, z) => (x % 2 === 0 && y === 12 ? B.STONEBRICK : y === 10 ? B.LANTERN : B.AIR) };
+  const desc = describeSurroundings(w, { x: 0, y: 10, z: 0 });
+  assert.ok(desc.includes('stone') && desc.includes('lantern'), `surroundings describes stone & lanterns (${desc})`);
+  const vk = buildDialogueContext({ name: 'Bjorn', role: 'jarl', surroundings: desc, activity: 'watching the sea', era: 'viking' });
+  assert.ok(vk.includes('900 AD') && vk.includes('Bjorn'), 'Viking era context carries Norse voice');
+  ok('npcSpeech: shared surroundings scanner & era-consistent AI dialogue context');
+}
+
+// 6. Centralized environmentFrame + trainSim + interactions
+{
+  const meshed = new Set(['0,0', '1,0', '-1,0', '0,1', '0,-1', '1,1', '-1,-1', '1,-1', '-1,1']);
+  const w = { renderDist: 4, chunkAt: (cx, cz) => (meshed.has(`${cx},${cz}`) ? { meshes: [{}] } : null) };
+  assert.equal(computeMeshedRing(w, 8, 8), 1, 'computeMeshedRing detects complete ring 1');
+
+  const path = { stationS: [0, 200, 500], length: 500 };
+  assert.deepEqual(trainScheduleAt(path, 1234), trainScheduleAt(path, 1234), 'trainScheduleAt is deterministic');
+
+  assert.equal(isTypingTarget({ tagName: 'INPUT' }), true);
+  assert.equal(isTypingTarget({ tagName: 'CANVAS' }), false);
+  const won = resolveInteraction({ tryVehicle: () => false, tryNpc: () => true, tryTerrain: () => true });
+  assert.equal(won, 'npc', 'canonical interaction priority chooses NPC over Terrain');
+  ok('environmentFrame, trainSim, and interactions all verified');
+}
+
+console.log(`\nCentralized cross-world systems & spatial animalAudio verification: PASS (${passed} suites).`);
