@@ -185,8 +185,16 @@ export class SummerAirLayer {
 
     this.motes.visible = this._moteFade > 0.01;
     if (this.motes.visible) {
+      // v2.1: warm golden-amber twilight fireflies at dusk/gloamin'
+      const dusk = Math.max(0, Math.min(1, (golden - 0.32) * 1.9))
+        * Math.max(0, Math.min(1, (0.78 - dayness) * 2.4));
+      this.moteMat.uniforms.uColor.value.setRGB(
+        1.0,
+        0.88 - dusk * 0.03,
+        0.56 - dusk * 0.34,
+      );
       this.moteMat.uniforms.uAnchor.value.set(playerPos.x, playerPos.y + 1.5, playerPos.z);
-      this.moteMat.uniforms.uFade.value = this._moteFade;
+      this.moteMat.uniforms.uFade.value = Math.min(1.25, this._moteFade * (1 + dusk * 0.65));
     }
 
     this.birds.visible = this._birdFade > 0.01;

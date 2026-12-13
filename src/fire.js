@@ -111,8 +111,8 @@ const FRAG = `
   const float uHeightA    = 0.85, uHeightB    = 0.98;
   const float uBaseWidthA = 0.14, uBaseWidthB = 0.58;
   const float uTonguesA   = 2.5,  uTonguesB   = 8.0;
-  const float uIntensityA = 1.9,  uIntensityB = 1.8;
-  const float uTempA      = 1.0,  uTempB      = 1.12;
+  const float uIntensityA = 2.05, uIntensityB = 1.98;
+  const float uTempA      = 1.06, uTempB      = 1.16;
   const float uSwayA      = 0.7,  uSwayB      = 0.5;
 
   float hash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }

@@ -973,6 +973,9 @@ class Game {
     this.moorsPreview = false; // cleared for normal worlds; set by startMoorsWorld()
     this.seed = seed;
     this.era = eraForSeed(seed);
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('hud-viking', this.era === ERA_VIKING);
+    }
     retintAtlasForEra(this.era);
     this._seasonBucket = -1; // re-apply season tint cleanly on era switch
     this.world = new World(this.scene, seed, chunks);

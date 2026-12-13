@@ -116,6 +116,16 @@ function getProcTex(kind) {
       else px(x, y, 230 + weave + (rnd() - 0.5) * 16);
     }
     ctx.fillStyle = 'rgb(150,136,118)'; ctx.fillRect(0, 11, 16, 1); // boot cuff edge
+  } else if (kind === 'arm') {
+    // v2.1: Woven sleeve fabric with crisp turned cuff & distinct hand/wrist shading (zero extra meshes)
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const weave = ((x + y) & 1) ? 6 : -6;
+      if (y <= 1) px(x, y, 208 + weave);                            // shoulder seam shade
+      else if (y === 11) px(x, y, 152, 4, -4);                      // dark rolled cuff edge
+      else if (y === 12) px(x, y, 248, 4, -6);                      // linen under-cuff highlight
+      else if (y >= 13) px(x, y, 212 + (rnd() - 0.5) * 14, 18, -16);// warm hand / glove tone
+      else px(x, y, 232 + weave + (rnd() - 0.5) * 16);
+    }
   } else if (kind === 'skin') {
     // Expressive pixel-shaded skin with gentle brow shadow, rosy cheek blush & warm jaw shade
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -185,32 +195,40 @@ function makeSheep() {
 function makeGrouse() {
   const g = new THREE.Group();
   g.add(contactShadow(0.28, 0.34));
-  const body = box(0.34, 0.3, 0.5, 0x6e3a26); body.position.y = 0.32; g.add(body);
-  const head = box(0.18, 0.18, 0.18, 0x7a4630); head.position.set(0, 0.52, 0.28); g.add(head);
-  const comb = box(0.1, 0.05, 0.1, 0xd03a2a); comb.position.set(0, 0.62, 0.28); g.add(comb);
-  const tail = box(0.24, 0.1, 0.2, 0x4e2a1a); tail.position.set(0, 0.42, -0.3); g.add(tail);
+  const body = box(0.34, 0.3, 0.5, 0x6e3a26, 0, 'fur'); body.position.y = 0.32; g.add(body);
+  const head = box(0.18, 0.18, 0.18, 0x7a4630, 0, 'fur'); head.position.set(0, 0.52, 0.28); g.add(head);
+  const beak = box(0.06, 0.05, 0.10, 0x26201c); beak.position.set(0, 0.50, 0.40); g.add(beak);
+  const comb = box(0.12, 0.05, 0.1, 0xd83222); comb.position.set(0, 0.62, 0.28); g.add(comb);
+  for (const sx of [-1, 1]) {
+    const eye = box(0.03, 0.03, 0.03, 0x100c0a); eye.position.set(sx * 0.08, 0.55, 0.35); g.add(eye);
+  }
+  const tail = box(0.26, 0.08, 0.22, 0x3b2014, 0, 'fur'); tail.position.set(0, 0.42, -0.32); tail.rotation.x = 0.18; g.add(tail);
   const legs = [];
   for (const x of [-0.08, 0.08]) {
     const l = box(0.05, 0.18, 0.05, 0x9a8a4a); l.position.set(x, 0.09, 0.05); g.add(l); legs.push(l);
   }
   const wings = [];
-  for (const x of [-1, 1]) { const w = box(0.36, 0.06, 0.34, 0x5a3020); w.position.set(x * 0.2, 0.4, -0.02); g.add(w); wings.push(w); }
-  return { group: g, legs, body, head, wings };
+  for (const x of [-1, 1]) { const w = box(0.36, 0.06, 0.34, 0x5a3020, 0, 'fur'); w.position.set(x * 0.2, 0.4, -0.02); g.add(w); wings.push(w); }
+  return { group: g, legs, body, head, wings, tail };
 }
 
 function makeHare() {
   const g = new THREE.Group();
   g.add(contactShadow(0.28, 0.40));
-  const body = box(0.34, 0.36, 0.6, 0x8a6e4e); body.position.y = 0.32; g.add(body);
-  const head = box(0.24, 0.24, 0.24, 0x96785a); head.position.set(0, 0.52, 0.36); g.add(head);
+  const body = box(0.34, 0.36, 0.6, 0x8a6e4e, 0, 'fur'); body.position.y = 0.32; g.add(body);
+  const head = box(0.24, 0.24, 0.24, 0x96785a, 0, 'fur'); head.position.set(0, 0.52, 0.36); g.add(head);
+  const nose = box(0.08, 0.06, 0.06, 0xc89a8c); nose.position.set(0, 0.49, 0.49); g.add(nose);
   for (const x of [-0.07, 0.07]) {
-    const ear = box(0.07, 0.3, 0.05, 0x8a6e4e); ear.position.set(x, 0.78, 0.32); g.add(ear);
+    const ear = box(0.07, 0.28, 0.05, 0x8a6e4e, 0, 'fur'); ear.position.set(x, 0.76, 0.32); g.add(ear);
+    const tip = box(0.072, 0.07, 0.052, 0x1e1814); tip.position.set(x, 0.90, 0.32); g.add(tip);
+    const eye = box(0.04, 0.04, 0.04, 0x16100c); eye.position.set(x * 1.6, 0.55, 0.44); g.add(eye);
   }
+  const tail = box(0.14, 0.14, 0.14, 0xf2ece0, 0, 'fleece'); tail.position.set(0, 0.38, -0.34); g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.12, 0.2], [0.12, 0.2], [-0.12, -0.2], [0.12, -0.2]]) {
-    const l = box(0.09, 0.26, 0.09, 0x7a5e40); l.position.set(x, 0.13, z); g.add(l); legs.push(l);
+    const l = box(0.09, 0.26, 0.09, 0x7a5e40, 0, 'fur'); l.position.set(x, 0.13, z); g.add(l); legs.push(l);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 // Antlered Red Deer Stag (Animals 2.0) — mottled russet coat, hooves, expressive eyes, sculpted tail & branching antlers
@@ -506,17 +524,21 @@ function makePig() {
   const g = new THREE.Group();
   g.add(contactShadow(0.46, 0.62));
   const PINK = 0xd29a90, DARK = 0xae766c;
-  const body = box(0.62, 0.56, 0.95, PINK); body.position.y = 0.55; g.add(body);
-  const head = box(0.42, 0.4, 0.36, PINK); head.position.set(0, 0.56, 0.62); g.add(head);
+  const body = box(0.62, 0.56, 0.95, PINK, 0, 'fur'); body.position.y = 0.55; g.add(body);
+  const head = box(0.42, 0.4, 0.36, PINK, 0, 'fur'); head.position.set(0, 0.56, 0.62); g.add(head);
   const snout = box(0.26, 0.2, 0.14, DARK); snout.position.set(0, 0.5, 0.82); g.add(snout);
   for (const x of [-0.06, 0.06]) { const n = box(0.05, 0.05, 0.04, 0x6a4a44); n.position.set(x, 0.5, 0.9); g.add(n); }
-  for (const x of [-0.14, 0.14]) { const ear = box(0.12, 0.14, 0.06, PINK); ear.position.set(x, 0.76, 0.6); ear.rotation.x = 0.3; g.add(ear); }
+  for (const x of [-0.14, 0.14]) {
+    const ear = box(0.12, 0.14, 0.06, PINK, 0, 'fur'); ear.position.set(x, 0.76, 0.6); ear.rotation.x = 0.3; g.add(ear);
+    const eye = box(0.05, 0.05, 0.04, 0x16100e); eye.position.set(x * 1.1, 0.63, 0.79); g.add(eye);
+  }
   const tail = box(0.06, 0.16, 0.06, PINK); tail.position.set(0, 0.62, -0.5); tail.rotation.x = -0.5; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.2, 0.3], [0.2, 0.3], [-0.2, -0.3], [0.2, -0.3]]) {
-    const l = box(0.16, 0.34, 0.16, DARK); l.position.set(x, 0.17, z); g.add(l); legs.push(l);
+    const l = box(0.16, 0.34, 0.16, DARK, 0, 'fur'); l.position.set(x, 0.17, z); g.add(l); legs.push(l);
+    const hoof = box(0.17, 0.07, 0.17, 0x261e1a); hoof.position.set(0, -0.14, 0); l.add(hoof);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 function makeRat() {
@@ -597,13 +619,16 @@ function makeOwl() {
 
 function makeCrow() {
   const g = new THREE.Group();
-  const body = box(0.26, 0.26, 0.5, 0x0c0c10); body.position.y = 0; g.add(body);
-  const head = box(0.2, 0.2, 0.2, 0x101015); head.position.set(0, 0.16, 0.3); g.add(head);
-  const beak = box(0.06, 0.06, 0.18, 0x1a1a1a); beak.position.set(0, 0.14, 0.46); g.add(beak);
-  const tail = box(0.16, 0.06, 0.3, 0x0a0a0e); tail.position.set(0, 0.02, -0.34); g.add(tail);
+  const body = box(0.26, 0.26, 0.52, 0x10131c, 0, 'fur'); body.position.y = 0; g.add(body);
+  const head = box(0.2, 0.2, 0.22, 0x141824, 0, 'fur'); head.position.set(0, 0.16, 0.3); g.add(head);
+  const beak = box(0.06, 0.07, 0.20, 0x222024); beak.position.set(0, 0.14, 0.47); g.add(beak);
+  for (const sx of [-1, 1]) {
+    const eye = box(0.03, 0.03, 0.03, 0x9aa4b8); eye.position.set(sx * 0.09, 0.19, 0.37); g.add(eye);
+  }
+  const tail = box(0.22, 0.05, 0.34, 0x0b0d14, 0, 'fur'); tail.position.set(0, 0.02, -0.36); g.add(tail);
   const wings = [];
-  for (const x of [-1, 1]) { const w = box(0.6, 0.06, 0.28, 0x08080c); w.position.set(x * 0.4, 0.04, 0); g.add(w); wings.push(w); }
-  return { group: g, legs: [], wings, body, head };
+  for (const x of [-1, 1]) { const w = box(0.64, 0.06, 0.30, 0x0c0e16, 0, 'fur'); w.position.set(x * 0.42, 0.04, 0); g.add(w); wings.push(w); }
+  return { group: g, legs: [], wings, body, head, tail };
 }
 
 function makeLizard() {
@@ -1232,7 +1257,7 @@ function makeVillager(look) {
   body.position.y = 0.85; g.add(body);
   const arms = [];
   for (const x of [-0.33, 0.33]) {
-    const a = nbox(0.14, 0.55, 0.14, look.jumper, 'cloth');
+    const a = nbox(0.14, 0.55, 0.14, look.jumper, 'arm');
     a.position.set(x, 0.85, 0);
     g.add(a); arms.push(a);
   }
@@ -1731,6 +1756,21 @@ export class Entities {
     const model = t.make();
     // In c. 900 AD Viking Age, crows soar larger as Odin's coastal ravens over Streoneshalh & Óðinsberg
     if (type === 'crow' && this.world?.gen?.era === 'viking') model.group.scale.setScalar(1.38);
+    // v2.1: Deterministic herd coat variety (zero Math.random; each mob owns its own box materials)
+    if (model.body && model.body.material && model.body.material.color) {
+      const h = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1;
+      if (type === 'sheep') {
+        const pal = [0xf0e9d8, 0xe2d9c6, 0xd4cdc0, 0xf5f1e6];
+        const c = pal[Math.floor(h * pal.length)];
+        model.body.material.color.setHex(c);
+      } else if (type === 'cow') {
+        const pal = [0x5a4632, 0x73563a, 0x3e3022, 0x674c34];
+        model.body.material.color.setHex(pal[Math.floor(h * pal.length)]);
+      } else if (type === 'reddeer') {
+        const pal = [0x864b27, 0x9b5d33, 0x703d20];
+        model.body.material.color.setHex(pal[Math.floor(h * pal.length)]);
+      }
+    }
     this.scene.add(model.group);
     const mob = {
       type, t, model,
@@ -2927,12 +2967,23 @@ export class Entities {
     mob.pos.x += mob.vel.x * dt; mob.pos.y += mob.vel.y * dt; mob.pos.z += mob.vel.z * dt;
     if (d < 3) mob.flyTarget = null;
     const hsp = Math.hypot(mob.vel.x, mob.vel.z);
+    const prevYaw = mob.yaw || 0;
     if (hsp > 0.2) mob.yaw = Math.atan2(mob.vel.x, mob.vel.z);
+    let dyaw = mob.yaw - prevYaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const targetBank = Math.max(-0.42, Math.min(0.42, -dyaw / Math.max(dt, 0.016) * 0.22));
+    mob._bank = (mob._bank || 0) + (targetBank - (mob._bank || 0)) * Math.min(1, 5 * dt);
     mob.model.group.position.set(mob.pos.x, mob.pos.y, mob.pos.z);
     mob.model.group.rotation.y = mob.yaw;
-    mob.walkPhase += dt * (mob.swooping ? 3 : 10);
-    const flap = Math.sin(mob.walkPhase * Math.PI * 2) * (mob.swooping ? 0.25 : 0.8);
-    if (mob.model.wings) mob.model.wings.forEach((w, i) => { w.rotation.z = (i === 0 ? 1 : -1) * flap; });
+    mob.model.group.rotation.z = mob._bank;
+    // v2.1: Natural flap-and-soar cadence (wings beat in bursts, then lock outstretched to glide)
+    mob._glideT = (mob._glideT || (mob.walkPhase % 4)) + dt;
+    const soaring = mob.swooping || ((mob._glideT % 4.2) > 1.8 && mob.vel.y <= 1.2);
+    mob.walkPhase += dt * (soaring ? 1.8 : 9.5);
+    const targetFlap = soaring ? (0.10 + Math.sin(mob._glideT * 1.4) * 0.05) : (Math.sin(mob.walkPhase * Math.PI * 2) * 0.78);
+    mob._flap = (mob._flap || 0) + (targetFlap - (mob._flap || 0)) * Math.min(1, 10 * dt);
+    if (mob.model.wings) mob.model.wings.forEach((w, i) => { w.rotation.z = (i === 0 ? 1 : -1) * mob._flap; });
     if (audio && Math.random() < 0.004) audio.mobAmbient(mob.type, distP);
     const f = mob.flash > 0 ? 0.7 : 0;
     mob.model.group.traverse(o => { if (o.isMesh && o.material && o.material.emissive && !o.material.emissiveIntensity) o.material.emissive.setRGB(f, 0, 0); });

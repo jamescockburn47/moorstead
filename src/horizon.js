@@ -116,6 +116,23 @@ export class HorizonSkirt {
             cg = cg + (0.91 - cg) * sf;
             cb = cb + (0.95 - cb) * sf;
           }
+          // v2.1: 3D directional slope relief on distant rolling hills (sunlit warm south-west vs cool north shadow)
+          const dhx = (geo.height(ix + 6, iz) - geo.height(ix - 6, iz)) / 12;
+          const dhz = (geo.height(ix, iz + 6) - geo.height(ix, iz - 6)) / 12;
+          const steep = Math.min(1, Math.hypot(dhx, dhz) * 1.4);
+          if (steep > 0.42 && wy > WATER_LEVEL + 6) {
+            // Exposed Yorkshire gritstone crag faces on steep escarpments
+            const cf = (steep - 0.42) * 0.65;
+            cr = cr + (0.44 - cr) * cf;
+            cg = cg + (0.42 - cg) * cf;
+            cb = cb + (0.39 - cb) * cf;
+          }
+          const sunDot = Math.max(-1, Math.min(1, dhx * 0.72 - dhz * 0.54));
+          const shade = 1.0 + sunDot * 0.16;
+          const cool = Math.max(0, -sunDot) * 0.04;
+          cr = Math.max(0.05, Math.min(1, cr * shade - cool * 0.5));
+          cg = Math.max(0.05, Math.min(1, cg * shade));
+          cb = Math.max(0.05, Math.min(1, cb * shade + cool));
         }
         pos[ptr] = wx;
         pos[ptr + 1] = wy;

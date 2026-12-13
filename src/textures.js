@@ -357,13 +357,15 @@ const TILE_PAINTERS = {
   },
   [TILE.BILBERRY](p) {
     p.clear();
-    // low rounded bush — berries come seasonally from t' overlay
-    for (let y = 6; y < T; y++) for (let x = 2; x < 14; x++) {
+    // lush rounded moorland bilberry shrub with sunlit upper leaves & deep woody shadow core
+    for (let y = 5; y < T; y++) for (let x = 2; x < 14; x++) {
       const cx = x - 8, cy = y - 11;
-      if (cx * cx / 36 + cy * cy / 25 < 1 && p.rng() < 0.85) {
-        p.px(x, y, shade(0x46622e, 0.8 + p.rng() * 0.4));
+      if (cx * cx / 36 + cy * cy / 28 < 1 && p.rng() < 0.88) {
+        const hi = y < 9 ? 1.14 : (y > 13 ? 0.78 : 1.0);
+        p.px(x, y, shade(0x46662d, hi * (0.86 + p.rng() * 0.28)));
       }
     }
+    p.dots(0x638a3e, 10);
   },
   [TILE.RANGE_FRONT](p) {
     TILE_PAINTERS[TILE.STONEBRICK](p);
@@ -397,14 +399,16 @@ const TILE_PAINTERS = {
   },
   [TILE.SIGNPOST](p) {
     p.clear();
-    // post wi' two finger-boards
-    p.rect(7, 2, 2, 14, '#5a452c');
-    p.rect(1, 3, 12, 3, '#9a7a4e');
-    p.rect(2, 4, 8, 1, '#e8e2d0'); // painted lettering stripe
-    p.px(13, 4, '#9a7a4e'); p.px(14, 4, '#7a5a36'); // pointed end
-    p.rect(4, 8, 11, 3, '#8a6a40');
-    p.rect(6, 9, 7, 1, '#e8e2d0');
+    // weathered carved oak post with bevelled finger-boards & iron peg bolts
+    p.rect(7, 2, 2, 14, '#564128');
+    p.rect(7, 2, 1, 14, '#6b5334'); // sunlit post edge
+    p.rect(1, 3, 12, 3, '#9a7a4e'); p.rect(1, 3, 12, 1, '#b49262'); p.rect(1, 5, 12, 1, '#6f5432');
+    p.rect(2, 4, 8, 1, '#ebe4d0'); // painted lettering stripe
+    p.px(13, 4, '#9a7a4e'); p.px(14, 4, '#7a5a36');
+    p.rect(4, 8, 11, 3, '#8a6a40'); p.rect(4, 8, 11, 1, '#a68454'); p.rect(4, 10, 11, 1, '#644a2a');
+    p.rect(6, 9, 7, 1, '#ebe4d0');
     p.px(3, 9, '#6a4a28');
+    p.px(7, 4, '#36383c'); p.px(8, 9, '#36383c'); // iron bolts
   },
   [TILE.HOME_FLAG](p) {
     p.clear();
@@ -448,16 +452,17 @@ const TILE_PAINTERS = {
     p.dots(0x9a885c, 10); p.dots(0xe8d9b2, 10);
   },
   [TILE.WINDOW](p) {
-    // four-pane Yorkshire cottage window: dressed stone surround + sill, dark-oak mullions, reflective slate glass
+    // Recessed four-pane Yorkshire cottage window: sunlit dressed lintel, shadow recess, leaded panes & cosy lower curtain
     p.rect(0, 0, T, T, '#6e6659');
-    p.rect(0, 0, T, 2, '#8a8172'); p.rect(0, 14, T, 2, '#9a907e'); // lintel & proud stone sill
-    p.rect(2, 2, 12, 12, '#272219');
-    p.rect(3, 3, 10, 10, '#6a8499');
-    p.rect(3, 3, 10, 4, '#7d99b0');                                // upper sky reflection
-    p.rect(7, 2, 2, 12, '#2a241b'); p.rect(2, 7, 12, 2, '#2a241b');
-    p.px(4, 4, '#c4d9e8'); p.px(5, 5, '#b4cce0');                  // glass specular glint
-    p.px(10, 4, '#bcd2e2'); p.px(11, 5, '#9cb7cb');
-    p.px(4, 10, '#5a7387'); p.px(10, 10, '#8ba6ba');
+    p.rect(0, 0, T, 2, '#928878'); p.rect(0, 2, T, 1, '#4b453c');   // sunlit lintel + deep recess shadow
+    p.rect(0, 14, T, 2, '#a29886'); p.rect(0, 15, T, 1, '#5d554a'); // proud bevelled stone sill
+    p.rect(2, 2, 12, 12, '#221d15');
+    p.rect(3, 3, 10, 10, '#5d778c');
+    p.rect(3, 3, 10, 4, '#7e9cb4');                                 // bright upper sky reflection
+    p.rect(3, 10, 4, 3, '#b8a98a'); p.rect(9, 10, 4, 3, '#b0a080'); // warm cottage lower curtain
+    p.rect(7, 2, 2, 12, '#282219'); p.rect(2, 7, 12, 2, '#282219'); // dark-oak mullions
+    p.px(4, 4, '#d8ebf8'); p.px(5, 5, '#c2daec');                   // crisp glass catchlight
+    p.px(10, 4, '#cde2f2'); p.px(11, 5, '#a8c2d6');
   },
   [TILE.FERN](p) {
     p.clear();
@@ -550,14 +555,15 @@ const TILE_PAINTERS = {
     }
   },
   [TILE.MONKEY_LEAVES](p) {
-    // dense dark araucaria fronds — stiff overlapping spiky scales
-    p.speckle(0x244a26, 0.18);
-    for (let i = 0; i < 26; i++) {
-      const x = (p.rng() * T) | 0, y = (p.rng() * T) | 0;
-      p.px(x, y, shade(0x346634, 0.8 + p.rng() * 0.4));
-      if (p.rng() < 0.5) p.px(x, Math.max(0, y - 1), shade(0x163016, 1)); // shadow above each scale
+    // dense sculpted araucaria evergreen boughs with sunlit outer scales & deep forest shadow
+    p.speckle(0x1f4021, 0.14);
+    for (let i = 0; i < 22; i++) {
+      const x = (p.rng() * 14) | 0, y = (p.rng() * 14) | 0;
+      p.rect(x, y, 2, 2, shade(0x326232, 0.86 + p.rng() * 0.28));
+      p.px(x, y, shade(0x528842, 0.92 + p.rng() * 0.18));
+      if (y > 0) p.px(x, y - 1, shade(0x142a14, 1));
     }
-    p.dots(0x4f8240, 10); // brighter tips
+    p.dots(0x5e964a, 10);
   },
   [TILE.SLATE](p) {
     // Overlapped Welsh slate courses with cool mineral sheen and drip-edge shadows
@@ -576,12 +582,22 @@ const TILE_PAINTERS = {
     p.dots(0x6d7d8e, 7);
   },
   [TILE.ST_CREAM](p) {
-    p.speckle(0xe7ddc1, 0.06);
-    for (let y = 2; y < T; y += 4) p.rect(0, y, T, 1, shade(0xc7bb96, 1)); // weatherboard lines
+    // NER cream timber weatherboard with sunlit clapboard bevels & subtle lower groove shadows
+    p.speckle(0xe5dbc0, 0.05);
+    for (let y = 0; y < T; y += 4) {
+      p.rect(0, y, T, 1, shade(0xf2e9d0, 1));
+      p.rect(0, y + 3, T, 1, shade(0xb9ab86, 1));
+    }
+    p.dots(0xd8ccb0, 10);
   },
   [TILE.ST_RED](p) {
-    p.speckle(0x8c3c2f, 0.1);
-    for (let y = 2; y < T; y += 4) p.rect(0, y, T, 1, shade(0x6c2a20, 1));
+    // NER station crimson-oxide clapboard with top catchlight & weathered groove shadow
+    p.speckle(0x8c3c2f, 0.08);
+    for (let y = 0; y < T; y += 4) {
+      p.rect(0, y, T, 1, shade(0xa54c3d, 1));
+      p.rect(0, y + 3, T, 1, shade(0x5c2218, 1));
+    }
+    p.dots(0x752e23, 10);
   },
   [TILE.RBRICK](p) {
     // Kiln-varied Yorkshire red-clay brick courses with subtle mortar & warm top highlights
@@ -1053,9 +1069,14 @@ const TILE_PAINTERS = {
     p.dots(0x5a7a38, 14); p.dots(0x2e4a1e, 10);
   },
   [TILE.ORCHARD_LEAVES](p) {
-    // lush rounded orchard canopy — softer, lighter green than oak TILE.LEAVES
-    p.speckle(0x4e6e2e, 0.22);
-    p.dots(0x62863c, 28); p.dots(0x3a5420, 18); p.dots(0x7aa050, 12);
+    // Lush dappled orchard canopy with sunlit 2x2 leaf clusters & shaded inner foliage
+    p.speckle(0x3b5822, 0.14);
+    for (let i = 0; i < 22; i++) {
+      const x = (p.rng() * 14) | 0, y = (p.rng() * 14) | 0;
+      p.rect(x, y, 2, 2, shade(0x587c34, 0.88 + p.rng() * 0.24));
+      p.px(x, y, shade(0x78a048, 0.92 + p.rng() * 0.18));
+    }
+    p.dots(0x8ab458, 12); p.dots(0x283e16, 14);
   },
   [TILE.APPLE](p) {
     // orchard canopy wi' clusters o' red-and-green apples

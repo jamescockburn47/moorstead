@@ -144,7 +144,7 @@ export function whitbyAnchorSpot(geo) {
 }
 
 // --- Procedural Three.js Drakkar mesh builder ---
-function makeSailTexture(stripeHex, creamHex) {
+function makeSailTexture(stripeHex, creamHex, variant = 0) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
@@ -155,10 +155,37 @@ function makeSailTexture(stripeHex, creamHex) {
     x.fillStyle = i % 2 === 0 ? stripeHex : creamHex;
     x.fillRect(Math.floor(i * sw), 0, Math.ceil(sw) + 1, c.height);
   }
-  // woven wool weft shading & rope border
+  // woven wool weft shading & stitched rope border
   x.fillStyle = 'rgba(0,0,0,0.08)';
   for (let y = 0; y < 128; y += 6) x.fillRect(0, y, 128, 2);
   x.strokeStyle = '#3b2b1a'; x.lineWidth = 6; x.strokeRect(3, 3, 122, 122);
+  // v2.1: Hand-painted Norse sail emblem (Raven Banner on flagship, Vegvísir Sun-Wheel on sister ship)
+  x.save();
+  x.translate(64, 64);
+  x.strokeStyle = '#241810'; x.lineWidth = 4;
+  x.fillStyle = variant === 0 ? 'rgba(24, 18, 14, 0.86)' : 'rgba(148, 36, 22, 0.88)';
+  x.beginPath(); x.arc(0, 0, 31, 0, Math.PI * 2); x.stroke();
+  x.strokeStyle = '#e5be62'; x.lineWidth = 2;
+  x.beginPath(); x.arc(0, 0, 28, 0, Math.PI * 2); x.stroke();
+  if (variant === 0) {
+    // Norse Odin's Raven crest with outspread wings
+    x.beginPath();
+    x.moveTo(0, -18); x.lineTo(5, -10); x.lineTo(24, -14); x.lineTo(18, 2);
+    x.lineTo(7, 4); x.lineTo(10, 20); x.lineTo(0, 14); x.lineTo(-10, 20);
+    x.lineTo(-7, 4); x.lineTo(-18, 2); x.lineTo(-24, -14); x.lineTo(-5, -10);
+    x.closePath();
+    x.fill();
+  } else {
+    // 8-ray Norse compass sun-wheel
+    for (let a = 0; a < 8; a++) {
+      const ang = (a / 8) * Math.PI * 2;
+      x.strokeStyle = '#1b1410'; x.lineWidth = 3.5;
+      x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(ang) * 24, Math.sin(ang) * 24); x.stroke();
+    }
+    x.fillStyle = '#e5be62';
+    x.beginPath(); x.arc(0, 0, 7, 0, Math.PI * 2); x.fill();
+  }
+  x.restore();
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
@@ -174,7 +201,7 @@ export function buildLongship(variant = 0) {
   const ironMat = new THREE.MeshLambertMaterial({ color: 0x383a3e });
   const goldMat = new THREE.MeshLambertMaterial({ color: 0xd4a442 });
   const sailColor = variant === 0 ? '#8f2319' : '#1f4a6e';
-  const sailTex = makeSailTexture(sailColor, '#e8dcc2');
+  const sailTex = makeSailTexture(sailColor, '#e8dcc2', variant);
   const sailMat = new THREE.MeshLambertMaterial({
     color: sailTex ? 0xffffff : (variant === 0 ? 0x9b2d20 : 0x275174),
     map: sailTex || null,
@@ -233,6 +260,35 @@ export function buildLongship(variant = 0) {
   // Masthead pennant
   const pennant = addBox(0.08, 0.45, 1.7, new THREE.MeshLambertMaterial({ color: variant === 0 ? 0xa3261a : 0xd4a442 }), 0, 9.15, -0.35);
 
+  // 3b. v2.1: Taut tarred-hemp forestay, backstay & gunwale shrouds + animated bow-wave V-crest
+  const ropeMat = new THREE.MeshLambertMaterial({ color: 0x261c14 });
+  const addRope = (x1, y1, z1, x2, y2, z2, r = 0.065) => {
+    const a = new THREE.Vector3(x1, y1, z1), b = new THREE.Vector3(x2, y2, z2);
+    const len = a.distanceTo(b);
+    const m = new THREE.Mesh(new THREE.BoxGeometry(r, r, len), ropeMat);
+    m.position.copy(a).add(b).multiplyScalar(0.5);
+    m.lookAt(b);
+    root.add(m);
+    return m;
+  };
+  addRope(0, 8.85, 0.4, 0, 2.35, 7.35, 0.07);    // forestay (masthead → dragon neck)
+  addRope(0, 8.85, 0.4, 0, 2.15, -7.25, 0.07);   // backstay (masthead → serpent stern)
+  for (const side of [-1, 1]) {
+    addRope(0, 8.35, 0.4, side * 1.62, 1.35, 0.6, 0.055);
+    addRope(0, 8.35, 0.4, side * 1.62, 1.35, -0.9, 0.055);
+  }
+  const wakeMat = new THREE.MeshBasicMaterial({ color: 0xeaf4fa, transparent: true, opacity: 0.48, depthWrite: false, side: THREE.DoubleSide });
+  const bowWake = new THREE.Group();
+  bowWake.position.set(0, 0.56, 6.7);
+  for (const side of [-1, 1]) {
+    const wPl = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 4.4), wakeMat);
+    wPl.rotation.x = -Math.PI / 2;
+    wPl.rotation.z = side * 0.34;
+    wPl.position.set(side * 1.15, 0, -1.5);
+    bowWake.add(wPl);
+  }
+  root.add(bowWake);
+
   // 4. Painted round shields (6 per side along gunwales)
   const shieldCols = variant === 0 ? [0x922319, 0xd9b355] : [0x214c70, 0xe2d8bc];
   const shieldMats = shieldCols.map(c => new THREE.MeshLambertMaterial({ color: c }));
@@ -287,7 +343,7 @@ export function buildLongship(variant = 0) {
     addBox(0.44, 0.22, 0.44, ironMat, cx, baseY + 0.72, cz); // nasal iron helm
   });
 
-  root.userData.parts = { sail, pennant, oars, brazier };
+  root.userData.parts = { sail, pennant, oars, brazier, bowWake };
   return root;
 }
 
@@ -366,6 +422,12 @@ export class LongshipFleet {
         parts.pennant.rotation.y = Math.sin(nowSec * 4.2 + idx) * 0.25;
         const flick = 0.9 + Math.sin(nowSec * 11 + idx * 3) * 0.16;
         parts.brazier.scale.set(flick, flick * 1.15, flick);
+        if (parts.brazier.material) parts.brazier.material.emissiveIntensity = 1.9 + flick * 0.7;
+        if (parts.bowWake) {
+          const wScale = s.underway ? (0.95 + Math.sin(nowSec * 4.5 + idx) * 0.12) : 0.42;
+          parts.bowWake.scale.set(wScale, 1, wScale);
+          parts.bowWake.visible = s.underway || Math.sin(nowSec * 1.8 + idx) > -0.3;
+        }
       }
 
       // Stern wake ripples ([D5] water ripple layer) + Lur horn when passing near player

@@ -627,18 +627,21 @@ export class Sky {
     scene.fog = this._fog;
     this._bg = new THREE.Color(); // persistent background Color — update() copies into it ([22]: no per-frame clone)
 
-    // sun & moon discs
-    const mkDisc = (color, size) => {
-      const c = document.createElement('canvas'); c.width = c.height = 64;
-      const x = c.getContext('2d');
-      x.fillStyle = color; x.beginPath(); x.arc(32, 32, 26, 0, 7); x.fill();
-      const tex = new THREE.CanvasTexture(c);
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, fog: false, transparent: true, depthWrite: false }));
-      s.scale.set(size, size, 1);
-      scene.add(s);
-      return s;
-    };
-    this.sunSprite = mkDisc('#ffe9b0', 18);
+    // sun & moon discs — v2.1: incandescent solar disc with soft atmospheric corona halo
+    const sunC = document.createElement('canvas'); sunC.width = sunC.height = 64;
+    const sx = sunC.getContext('2d');
+    const sgSun = sx.createRadialGradient(32, 32, 1, 32, 32, 31);
+    sgSun.addColorStop(0.00, 'rgba(255,253,240,1.00)');
+    sgSun.addColorStop(0.24, 'rgba(255,240,192,0.96)');
+    sgSun.addColorStop(0.42, 'rgba(255,214,132,0.46)');
+    sgSun.addColorStop(0.70, 'rgba(255,186,98,0.14)');
+    sgSun.addColorStop(1.00, 'rgba(255,176,88,0.00)');
+    sx.fillStyle = sgSun; sx.fillRect(0, 0, 64, 64);
+    this.sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(sunC), fog: false, transparent: true, depthWrite: false,
+    }));
+    this.sunSprite.scale.set(28, 28, 1);
+    scene.add(this.sunSprite);
 
     // moon — [4] phase-aware: t' 64px canvas is redrawn once per game day
     // (_drawMoonPhase), waxin' an' wanin' on t' real 29.53-day synodic month wi'
@@ -785,12 +788,27 @@ export class Sky {
                    * smoothstep(0.02, 0.18, dir.y);
           col += vec3(0.52, 0.58, 0.70) * (mw * uStarAmt * 0.07);
           float up = clamp(dir.y, 0.0, 1.0);
-          // Subtle Rayleigh horizon sun-glow scatter at low solar angles (warm atmospheric depth)
+          // Subtle daytime solar Mie corona + dramatic crepuscular twilight belt (v2.1)
+          float sunAlign = max(0.0, dot(dir, uSunDir));
+          if (uSunDir.y > -0.08) {
+            float dayHalo = pow(sunAlign, 10.0) * smoothstep(-0.08, 0.16, uSunDir.y) * (1.0 - uClouds * 0.72);
+            col += vec3(1.0, 0.90, 0.72) * (dayHalo * 0.14);
+          }
           if (uGoldenCloud > 0.001) {
-            float sGlow = pow(max(0.0, dot(dir, uSunDir)), 4.0) * (1.0 - smoothstep(0.0, 0.55, up));
-            col += vec3(1.0, 0.58, 0.26) * (sGlow * uGoldenCloud * 0.28);
+            float sGlow = pow(sunAlign, 3.6) * (1.0 - smoothstep(0.0, 0.58, up));
+            float lowBelt = (1.0 - smoothstep(0.02, 0.34, up)) * (0.45 + 0.55 * sunAlign);
+            float upperIndigo = smoothstep(0.18, 0.74, up) * (1.0 - sunAlign * 0.45);
+            col += vec3(1.0, 0.56, 0.26) * (sGlow * uGoldenCloud * 0.34);
+            col = mix(col, vec3(0.94, 0.52, 0.38), lowBelt * uGoldenCloud * 0.30);
+            col = mix(col, vec3(0.16, 0.21, 0.42), upperIndigo * uGoldenCloud * 0.28);
           }
           if (up > 0.02) {
+            // High-altitude wispy cirrus veil floating gently above the cumulus deck (v2.1)
+            vec2 cUv = dir.xz / max(dir.y + 0.14, 0.18) * vec2(0.32, 1.35) + uTime * vec2(0.004, 0.002);
+            float cirrus = smoothstep(0.56, 0.84, fbm(cUv)) * smoothstep(0.06, 0.38, up) * (1.0 - uClouds * 0.55);
+            vec3 cirrusCol = mix(cloudCol * vec3(0.96, 0.98, 1.04), vec3(1.0, 0.74, 0.52), uGoldenCloud * 0.75);
+            col = mix(col, cirrusCol, cirrus * 0.30);
+
             vec2 uv = dir.xz / max(dir.y, 0.06) * 0.55 + uTime * vec2(0.012, 0.007);
             float n = fbm(uv);
             // Painterly volumetric self-shadowing: sample cloud density slightly sunward
@@ -1449,29 +1467,45 @@ export class Sky {
     const p = moonPhase(this.day);
     const k = Math.cos(p * Math.PI * 2); // +1 new … −1 full: terminator x-scale an' bulge side
     const waxing = p < 0.5;
+    // Soft lunar limb aura behind the disc (v2.1)
+    const ml = x.createRadialGradient(32, 32, 20, 32, 32, 32);
+    ml.addColorStop(0.0, 'rgba(210,224,244,0.22)');
+    ml.addColorStop(0.7, 'rgba(195,212,238,0.08)');
+    ml.addColorStop(1.0, 'rgba(180,200,232,0.00)');
+    x.fillStyle = ml; x.fillRect(0, 0, 64, 64);
     // a whisper o' earthshine, so t' new moon reads as a dark presence, not a hole
     x.fillStyle = 'rgba(150,160,175,0.10)';
-    x.beginPath(); x.arc(32, 32, 26, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(32, 32, 24, 0, Math.PI * 2); x.fill();
     // t' lit shape: outer limb semicircle + terminator half-ellipse
     x.beginPath();
     if (waxing) {
-      x.arc(32, 32, 26, -Math.PI / 2, Math.PI / 2, false);                          // lit limb: right
-      x.ellipse(32, 32, 26 * Math.abs(k), 26, 0, Math.PI / 2, -Math.PI / 2, k > 0); // k>0 bulges right (crescent), k<0 left (gibbous)
+      x.arc(32, 32, 24, -Math.PI / 2, Math.PI / 2, false);                          // lit limb: right
+      x.ellipse(32, 32, 24 * Math.abs(k), 24, 0, Math.PI / 2, -Math.PI / 2, k > 0); // k>0 bulges right (crescent), k<0 left (gibbous)
     } else {
-      x.arc(32, 32, 26, Math.PI / 2, -Math.PI / 2, false);                          // lit limb: left
-      x.ellipse(32, 32, 26 * Math.abs(k), 26, 0, -Math.PI / 2, Math.PI / 2, k > 0);
+      x.arc(32, 32, 24, Math.PI / 2, -Math.PI / 2, false);                          // lit limb: left
+      x.ellipse(32, 32, 24 * Math.abs(k), 24, 0, -Math.PI / 2, Math.PI / 2, k > 0);
     }
     x.closePath();
     x.save(); x.clip();
-    x.fillStyle = '#d8e0ea'; x.fillRect(0, 0, 64, 64);
+    x.fillStyle = '#dde5ef'; x.fillRect(0, 0, 64, 64);
     // 4 seeded grey maria, clipped to t' lit shape — they wax an' wane wi' it.
-    // Kept well INBOARD o' t' limb (d+r ≤ 13.5 vs disc 26) an' soft: a mare at
+    // Kept well INBOARD o' t' limb (d+r ≤ 13.5 vs disc 24) an' soft: a mare at
     // t' edge read as a black bite out o' t' moon (James 2026-07-03).
     const rnd = mulberry32(STAR_SEED + 7);
-    x.fillStyle = 'rgba(146,156,176,0.32)';
+    x.fillStyle = 'rgba(142,152,172,0.34)';
     for (let i = 0; i < 4; i++) {
-      const a = rnd() * Math.PI * 2, d = rnd() * 8, r = 3.5 + rnd() * 4;
+      const a = rnd() * Math.PI * 2, d = rnd() * 7.5, r = 3.2 + rnd() * 3.8;
       x.beginPath(); x.arc(32 + Math.cos(a) * d, 32 + Math.sin(a) * d, r, 0, Math.PI * 2); x.fill();
+    }
+    // Crisp crater ring highlights (Tycho & Copernicus style) inside the lit limb
+    for (let i = 0; i < 5; i++) {
+      const a = rnd() * Math.PI * 2, d = 4 + rnd() * 11, r = 1.4 + rnd() * 1.9;
+      const cx = 32 + Math.cos(a) * d, cy = 32 + Math.sin(a) * d;
+      x.fillStyle = 'rgba(128,138,158,0.28)';
+      x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = 'rgba(248,252,255,0.42)';
+      x.lineWidth = 0.8;
+      x.beginPath(); x.arc(cx + (waxing ? 0.35 : -0.35), cy - 0.25, r * 0.9, 0, Math.PI * 2); x.stroke();
     }
     x.restore();
     this._moonTex.needsUpdate = true;

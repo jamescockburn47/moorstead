@@ -243,9 +243,9 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         // ground. Fine bloom catches t\' points. Fires on up-facin\', sky-exposed tops only
         // (step(0.9,vSnowUp) × vSnowExp), through t\' shared sparkle-cell helper. uDew=0 → 0.
         + '  diffuseColor.rgb += uDew * vSnowExp * step(0.9, vSnowUp) * sparkleCell(vec2(vSnowWX, vSnowWZ), 3.0, uGlintTime * 2.0) * 0.14;\n'
-        // Block System 2.0 (Fine/Ultra only — uSheen=0 on Plain): organic multi-scale world-space
-        // macro-variation (breaks up large-hill/cliff repetition), subtle vertical block-edge
-        // chamfer relief, and tinted crevice Ambient Occlusion (cool zenith shadow tint instead of flat grey).
+        // Block System 2.0 + v2.1 Craft (Fine/Ultra only — uSheen=0 on Plain): organic world-space
+        // macro-variation, vertical chamfer relief, cool crevice AO, wet coastal/riverbank tide-line
+        // darkening, and subtle high-cliff moss/lichen mottling.
         + '  if (uSheen > 0.01) {\n'
         + '    float macro = sin(vSnowWX * 0.085 + cos(vSnowWZ * 0.065)) * cos(vSnowWZ * 0.075 - vSnowWX * 0.045);\n'
         + '    diffuseColor.rgb *= 1.0 + macro * 0.055 * (1.0 - snow * 0.65);\n'
@@ -255,6 +255,15 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         + '    diffuseColor.rgb *= 1.0 + bevel;\n'
         + '    float aoCrev = clamp(1.0 - dot(vColor.rgb, vec3(0.33)), 0.0, 1.0);\n'
         + '    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.91, 0.95, 1.05), aoCrev * 0.45);\n'
+        // #5 Wet tide-line shoreline darkening right along water level (y = 25.5..27.9)
+        + '    float tideBand = smoothstep(28.0, 26.2, vSnowY) * smoothstep(24.2, 25.8, vSnowY) * (1.0 - vSway) * (1.0 - snow);\n'
+        + '    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.68, 0.66, 0.63), tideBand * 0.72);\n'
+        // #5 Subtle moorland lichen/moss weathering on elevated cliff sides
+        + '    float mossN = csNoise(vec2(vSnowWX * 0.42 + vSnowY * 0.17, vSnowWZ * 0.42 - vSnowY * 0.13));\n'
+        + '    float cliffMoss = isSide * (1.0 - vSway) * smoothstep(29.0, 38.0, vSnowY) * smoothstep(0.64, 0.88, mossN) * (1.0 - snow);\n'
+        + '    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.82, 1.06, 0.76), cliffMoss * 0.36);\n'
+        // #6 Warm sunlit foliage & turf-crest edge scatter
+        + '    diffuseColor.rgb += uWetSky * (vSway * 0.055 * smoothstep(0.2, 0.9, vSnowExp));\n'
         + '  }')
       // [0] cloud shadows: dim DIRECT sun only (ambient untouched, so shade stays
       // readable), sampled at world XZ ~0.012/block an' drifted by t' dome's wind
@@ -465,14 +474,18 @@ function addWater(mat) {
         + '      float cShal = 1.0 - clamp(vSurf.x / 36.0, 0.0, 1.0);\n'
         + '      vec3 deepCol = diffuseColor.rgb * vec3(0.76, 0.90, 1.06);\n'
         + '      vec3 shalCol = diffuseColor.rgb * vec3(0.84, 1.24, 1.18);\n'
-        + '      // animated shallow sand caustics web near beaches\n'
+        + '      // animated shallow sand caustics web near beaches + v2.1 translucent sandy-jade shoal clarity\n'
         + '      float ca1 = abs(sin(vWX * 1.85 + sin(vWZ * 1.4 + uWaterTime * 1.3)) + cos(vWZ * 1.95 - uWaterTime * 1.1));\n'
         + '      float caust = smoothstep(1.35, 1.95, ca1) * smoothstep(22.0, 2.0, vSurf.x) * (1.0 - ice);\n'
+        + '      float shoalGlow = smoothstep(16.0, 1.5, vSurf.x) * (1.0 - ice);\n'
         + '      diffuseColor.rgb = mix(deepCol, shalCol, cShal) * (1.0 - ice) + diffuseColor.rgb * ice;\n'
+        + '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.62, 0.58), shoalGlow * 0.24);\n'
         + '      diffuseColor.rgb += vec3(0.14, 0.24, 0.22) * caust * (0.35 + 0.65 * uGlitter);\n'
         + '      // soft organic lapping foam right along the beach edge\n'
         + '      float lap = smoothstep(3.4, 0.4, vSurf.x) * smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(vSurf.x * 2.2 - uWaterTime * 2.1 + wA * 2.0)) * (1.0 - ice);\n'
         + '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.95, 0.98), lap * 0.48);\n'
+        + '    } else if (length(vFlowDir) > 0.02) {\n'
+        + '      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 1.14, 1.10), (1.0 - ice) * 0.35);\n'
         + '    }\n'
         + '  }\n'
         // [D11] beck in spate: peat-brown moorland runoff (strictly on rivers, vSurf.z)
