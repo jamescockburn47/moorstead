@@ -80,7 +80,9 @@ const CLEAR = new Set([
 function clearAndGround(world, geo, x, z) {
   const rx = Math.round(x), rz = Math.round(z);
   const dem = geo.height(rx, rz);
-  if (!world.chunkAt(Math.floor(rx / CHUNK), Math.floor(rz / CHUNK))) return null;
+  const ch = world.chunkAt(Math.floor(rx / CHUNK), Math.floor(rz / CHUNK));
+  // Require the chunk to be MESHED (not merely generated as a border data ring) so road tiles never float in white fog!
+  if (!ch || (typeof world.isMeshed === 'function' && !world.isMeshed(rx, rz))) return null;
   let softY = null, topSolid = null;
   for (let y = dem + 24; y >= dem - 16 && y > 1; y--) {
     const b = world.getBlock(rx, y, rz);
@@ -137,7 +139,9 @@ export class RoadLayer {
     if (this.timer > 0) return;
     this.timer = 0.5;
     // dress every lane near the player; rebuild when drifted OR when newly streamed chunks arrive
-    const chunkCount = (this.world && this.world.chunks) ? this.world.chunks.size : 0;
+    const chunkCount = (this.world && typeof this.world.meshedCount === 'number')
+      ? this.world.meshedCount
+      : ((this.world && this.world.chunks) ? this.world.chunks.size : 0);
     if (this.lastPos && Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) < REBUILD_MOVE &&
         this.meshes.length && chunkCount === this._lastChunks) return;
     this._lastChunks = chunkCount;

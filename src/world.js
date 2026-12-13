@@ -39,6 +39,7 @@ export class World {
     this.genQueue = [];
     this.remeshQueue = new Set(); // "cx,cz" — chunks owed a rebuild after an edit burst; update() drains a couple per frame
     this.frame = 0; // ticks in update(); lets setBlock remesh a chunk at most once a frame
+    this.meshedCount = 0; // monotonic counter bumped on every mesh build so overlays track terrain arrival
   }
 
   chunkAt(cx, cz) { return this.chunks.get(key(cx, cz)); }
@@ -105,6 +106,32 @@ export class World {
 
   isLoaded(x, z) {
     return this.chunks.has(key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
+  }
+
+  // True only once the chunk's 3D voxel geometry is actually in the scene (prevents overlays/mobs floating over unmeshed space)
+  isMeshed(x, z) {
+    const c = this.chunks.get(key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
+    return !!(c && c.meshes && c.meshes.length);
+  }
+
+  // Guaranteed continuous meshed radius (blocks) around (px, pz)
+  meshedRadius(px, pz) {
+    const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
+    const R = this.renderDist;
+    let complete = 0;
+    for (let r = 1; r <= R; r++) {
+      let okRing = true;
+      for (let dx = -r; dx <= r && okRing; dx++) {
+        for (let dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const c = this.chunks.get(key(pcx + dx, pcz + dz));
+          if (!c || !c.meshes || !c.meshes.length) { okRing = false; break; }
+        }
+      }
+      if (!okRing) break;
+      complete = r;
+    }
+    return (complete + 0.5) * CHUNK;
   }
 
   // True if (x,z) sits inside any inn's protected box (tavern spec,
@@ -275,7 +302,7 @@ export class World {
     const R = this.renderDist;
 
     // generate missing, nearest first
-    let genBudget = 2;
+    let genBudget = 3;
     outer:
     for (let r = 0; r <= R + 1 && genBudget > 0; r++) {
       for (let dx = -r; dx <= r; dx++) {
@@ -290,7 +317,7 @@ export class World {
     }
 
     // mesh dirty chunks that have all 4 neighbours, nearest first
-    let meshBudget = 2;
+    let meshBudget = 3;
     const dirty = [];
     for (const c of this.chunks.values()) {
       if (!c.dirty) continue;
@@ -343,6 +370,7 @@ export class World {
   remesh(c) {
     if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
     c.meshes = buildChunkMeshes(this, c);
+    this.meshedCount++;
     for (const m of c.meshes) this.scene.add(m);
     c.dirty = false;
   }

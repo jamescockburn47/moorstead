@@ -101,12 +101,15 @@ export class Rails {
     return { s: pts[best].s, d: bd };
   }
 
-  update(dt, playerPos) {
+  update(dt, playerPos, meshedCount = -1) {
     this.timer -= dt;
     if (this.timer > 0) return;
     this.timer = 0.5;
-    // dress every line near the player; rebuild only when she's drifted far enough
-    if (this.lastPos && Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) < REBUILD_MOVE && this.meshes.length) return;
+    // dress every line near the player; rebuild when drifted OR when newly meshed terrain arrives under supported mode
+    const moved = !this.lastPos || Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) >= REBUILD_MOVE;
+    const chunksGrew = this.supported && meshedCount >= 0 && meshedCount !== this._lastMeshed;
+    if (!moved && !chunksGrew && this.meshes.length) return;
+    this._lastMeshed = meshedCount;
     this.clear();
     let any = false;
     for (const { path } of this.geo.railPaths()) {

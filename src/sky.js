@@ -561,6 +561,13 @@ const SUMMER_HAZE = new THREE.Color(0xdbe2e8);     // [D15] milky warm far-dale 
 const NIGHT_LIFT = new THREE.Color(0x18233a);      // Fine's moonlit night floor
 const ZENITH_DEEP = new THREE.Color(0x21426a);     // daytime zenith deepenin'
 const CLOUD_LIT = new THREE.Color(0.91, 0.93, 0.95); // daylit cloud colour
+const HEMI_SKY_DAY = new THREE.Color(0x9cc7ee);    // cool sky zenith bounce (Lighting 2.0)
+const HEMI_SKY_GOLD = new THREE.Color(0xdca06c);   // warm golden-hour sky bounce
+const HEMI_SKY_NIGHT = new THREE.Color(0x1b2c4e);  // deep boreal night sky
+const HEMI_AURORA = new THREE.Color(0x29c98a);     // faint emerald aurora cast on clear Viking nights
+const HEMI_GND_DAY = new THREE.Color(0x5e4d36);    // warm heather-ochre moorland ground bounce
+const HEMI_GND_SNOW = new THREE.Color(0x73839b);   // crisp winter snow ground bounce
+const HEMI_GND_NIGHT = new THREE.Color(0x121824);  // dark sheltered night floor
 const _sky = new THREE.Color();    // t' frame's computed sky tint
 const _tmpC = new THREE.Color();   // short-lived mixin' pot (overcast base, season tint)
 const _fogC = new THREE.Color();   // t' frame's FINAL fog colour ([22]: single owner site)
@@ -612,6 +619,9 @@ export class Sky {
     scene.add(this.sun.target);
     this.ambient = new THREE.AmbientLight(0xbfcfdd, 0.55);
     scene.add(this.ambient);
+    // Natural Lighting 2.0: directional sky-vs-ground Hemisphere bounce (Fine/Ultra only; 0 on Plain)
+    this.hemi = new THREE.HemisphereLight(0x9cc7ee, 0x5e4d36, 0);
+    scene.add(this.hemi);
 
     this._fog = new THREE.Fog(SKY.day.clone(), 10, 90);
     scene.fog = this._fog;
@@ -1098,7 +1108,17 @@ export class Sky {
       // doesn't crush to muddy grey under overcast skies.
       const snowBounce = (season && season.snowiness > 0.15) ? season.snowiness * dayness * 0.24 : 0;
       this.ambient.intensity = (0.34 + dayness * 0.62 + snowBounce + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
+      // Natural Lighting 2.0: directional sky zenith vs moorland ground bounce (+ subtle emerald aurora glow!)
+      if (this.hemi) {
+        const gGold = Math.max(0, Math.min(1, golden)) * (sunY > -0.06 ? 1 : 0);
+        const snowF = (season && season.snowiness > 0.1) ? Math.min(1, season.snowiness) : 0;
+        this.hemi.color.copy(HEMI_SKY_NIGHT).lerp(HEMI_SKY_DAY, dayness).lerp(HEMI_SKY_GOLD, gGold * 0.55);
+        if (this._auroraS > 0.05) this.hemi.color.lerp(HEMI_AURORA, Math.min(0.65, this._auroraS * 0.55));
+        this.hemi.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayness).lerp(HEMI_GND_SNOW, snowF * dayness * 0.75);
+        this.hemi.intensity = (0.14 + dayness * 0.24 + this._auroraS * 0.16) * (1 - this.dread * 0.35);
+      }
     } else {
+      if (this.hemi) this.hemi.intensity = 0;
       // 'Plain': today's light CURVES untouched (pinned below) — only t' lamp's
       // bearing follows t' real sun now ([SOLAR]: seasonal day length is
       // tier-flat; Plain shares t' same sun as Fine, an' at t' equinox this

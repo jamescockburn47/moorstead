@@ -70,10 +70,92 @@ function contactShadow(rx = 0.48, rz = rx) {
   return m;
 }
 
-function box(w, h, d, color, emissive = 0) {
+// Procedural cached animal/character textures (Moorstead 2.0 — 100% procedural, zero assets, headless-safe).
+const _procTex = new Map();
+function getProcTex(kind) {
+  if (_procTex.has(kind)) return _procTex.get(kind);
+  if (typeof document === 'undefined') { _procTex.set(kind, null); return null; }
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 16;
+  const ctx = c.getContext('2d');
+  if (!ctx || typeof ctx.fillRect !== 'function') { _procTex.set(kind, null); return null; }
+  // deterministic tiny LCG (never touches Math.random)
+  let s = 0x51a7 ^ kind.length * 997;
+  const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
+  const px = (x, y, g, rAdd = 0, bAdd = 0) => {
+    const rr = Math.max(0, Math.min(255, Math.round(g + rAdd)));
+    const gg = Math.max(0, Math.min(255, Math.round(g)));
+    const bb = Math.max(0, Math.min(255, Math.round(g + bAdd)));
+    ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
+    ctx.fillRect(x, y, 1, 1);
+  };
+  if (kind === 'cloth') {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const weave = ((x + y) & 1) ? 7 : -7;
+      px(x, y, 232 + weave + (rnd() - 0.5) * 20);
+    }
+  } else if (kind === 'torso') {
+    // Woven wool/tweed tunic with shaded collar, centre placket/buttons & dark leather belt + brass buckle
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const weave = ((x + y) & 1) ? 6 : -6;
+      let v = 234 + weave + (rnd() - 0.5) * 18;
+      if (y <= 1) v -= 24;                                  // collar/shoulder shade
+      if (y >= 14) v -= 20;                                 // hem shade
+      if (x === 7 || x === 8) v -= 12;                      // coat placket
+      px(x, y, v);
+    }
+    ctx.fillStyle = 'rgb(96,82,68)'; ctx.fillRect(0, 10, 16, 2);   // leather belt
+    ctx.fillStyle = 'rgb(235,204,120)'; ctx.fillRect(7, 10, 2, 2); // brass belt buckle
+    ctx.fillStyle = 'rgb(190,180,162)';
+    ctx.fillRect(7, 4, 1, 1); ctx.fillRect(7, 7, 1, 1);            // waistcoat/tunic buttons
+  } else if (kind === 'leg') {
+    // Woven trouser/skirt cloth transitioning cleanly into weathered dark leather boots
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const weave = ((x + y) & 1) ? 5 : -5;
+      if (y >= 11) px(x, y, 118 + (rnd() - 0.5) * 18, 6, -8);      // dark leather boot
+      else px(x, y, 230 + weave + (rnd() - 0.5) * 16);
+    }
+    ctx.fillStyle = 'rgb(150,136,118)'; ctx.fillRect(0, 11, 16, 1); // boot cuff edge
+  } else if (kind === 'skin') {
+    // Expressive pixel-shaded skin with gentle brow shadow, rosy cheek blush & warm jaw shade
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      let v = 242 + (rnd() - 0.5) * 10;
+      let rA = 0, bA = 0;
+      if (y <= 2) v -= 14;                                         // brow/hairline shadow
+      if (y >= 13) v -= 16;                                        // chin shadow
+      if ((y >= 8 && y <= 10) && (x <= 4 || x >= 11)) { rA = 14; bA = -6; } // rosy moorland cheeks
+      if (y === 11 && x >= 6 && x <= 9) v -= 24;                   // subtle mouth line
+      px(x, y, v, rA, bA);
+    }
+  } else if (kind === 'fleece') {
+    // Curled Swaledale wool fleece tufts
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const curl = Math.sin(x * 1.4 + Math.cos(y * 1.3)) * 14;
+      px(x, y, 232 + curl + (rnd() - 0.5) * 22);
+    }
+  } else if (kind === 'fur') {
+    // Natural directional woodland fur/coat grain
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const streak = ((x * 3 + y) % 5 === 0) ? -16 : ((x + y * 2) % 4 === 0 ? 10 : 0);
+      px(x, y, 232 + streak + (rnd() - 0.5) * 18);
+    }
+  } else {
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, 236 + (rnd() - 0.5) * 14);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  _procTex.set(kind, tex);
+  return tex;
+}
+
+function box(w, h, d, color, emissive = 0, texKind = null) {
+  const map = texKind ? getProcTex(texKind) : null;
   const m = new THREE.Mesh(
     new THREE.BoxGeometry(w, h, d),
-    new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity: emissive ? 1 : 0 })
+    new THREE.MeshLambertMaterial({ color, ...(map ? { map } : {}), emissive, emissiveIntensity: emissive ? 1 : 0 })
   );
   return m;
 }
@@ -82,20 +164,22 @@ function box(w, h, d, color, emissive = 0) {
 function makeSheep() {
   const g = new THREE.Group();
   g.add(contactShadow(0.58, 0.72));
-  const body = box(0.9, 0.65, 1.2, 0xe8e2d4); body.position.y = 0.75; g.add(body);
-  const fleece = box(0.96, 0.44, 0.96, 0xeee8db); fleece.position.set(0, 0.80, -0.02); g.add(fleece);
-  const head = box(0.42, 0.42, 0.4, 0x1c1c1c); head.position.set(0, 1.0, 0.72); g.add(head);
-  // iconic Swaledale pale grey-white mealy nose + curled side horns
+  const body = box(0.9, 0.65, 1.2, 0xe8e2d4, 0, 'fleece'); body.position.y = 0.75; g.add(body);
+  const fleece = box(0.96, 0.44, 0.96, 0xeee8db, 0, 'fleece'); fleece.position.set(0, 0.80, -0.02); g.add(fleece);
+  const head = box(0.42, 0.42, 0.4, 0x1c1c1c, 0, 'fur'); head.position.set(0, 1.0, 0.72); g.add(head);
+  // iconic Swaledale pale grey-white mealy nose + curled side horns + expressive ears & eyes
   const snout = box(0.24, 0.20, 0.16, 0xc8c2b6); snout.position.set(0, 0.92, 0.95); g.add(snout);
   for (const sx of [-1, 1]) {
     const h1 = box(0.14, 0.10, 0.14, 0xc4b08a); h1.position.set(sx * 0.25, 1.12, 0.72); g.add(h1);
     const h2 = box(0.10, 0.14, 0.12, 0xb09c76); h2.position.set(sx * 0.30, 1.02, 0.68); g.add(h2);
+    const eye = box(0.05, 0.05, 0.04, 0xd8cfa8); eye.position.set(sx * 0.17, 1.04, 0.91); g.add(eye);
   }
+  const tail = box(0.18, 0.24, 0.14, 0xe2dcd0, 0, 'fleece'); tail.position.set(0, 0.76, -0.64); tail.rotation.x = 0.25; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.28, 0.42], [0.28, 0.42], [-0.28, -0.42], [0.28, -0.42]]) {
-    const l = box(0.16, 0.5, 0.16, 0x2a2a2a); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
+    const l = box(0.16, 0.5, 0.16, 0x2a2a2a, 0, 'fur'); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 function makeGrouse() {
@@ -129,26 +213,31 @@ function makeHare() {
   return { group: g, legs, body, head };
 }
 
-// Antlered Red Deer Stag — native woodland grazer of ancient Danelaw & rare shy moorland woods
+// Antlered Red Deer Stag (Animals 2.0) — mottled russet coat, hooves, expressive eyes, sculpted tail & branching antlers
 function makeRedDeer() {
   const g = new THREE.Group();
   g.add(contactShadow(0.60, 0.86));
-  const body = box(0.66, 0.64, 1.38, 0x844926); body.position.set(0, 1.02, 0); g.add(body);
-  const rump = box(0.54, 0.42, 0.24, 0xe4d7be); rump.position.set(0, 1.04, -0.66); g.add(rump);
-  const neck = box(0.32, 0.62, 0.32, 0x8d502b); neck.position.set(0, 1.46, 0.58); neck.rotation.x = 0.34; g.add(neck);
-  const head = box(0.30, 0.30, 0.48, 0x94552f); head.position.set(0, 1.78, 0.80); g.add(head);
+  const body = box(0.66, 0.64, 1.38, 0x864b27, 0, 'fur'); body.position.set(0, 1.02, 0); g.add(body);
+  // Soft warm-buff flank-rump + perched fluffy white-tipped tail (no flat grey square!)
+  const rump = box(0.46, 0.36, 0.18, 0xd8c3a0, 0, 'fur'); rump.position.set(0, 1.02, -0.66); g.add(rump);
+  const tail = box(0.16, 0.22, 0.16, 0xf0e4cc, 0, 'fleece'); tail.position.set(0, 1.12, -0.76); tail.rotation.x = 0.35; g.add(tail);
+  const neck = box(0.32, 0.62, 0.32, 0x8e512b, 0, 'fur'); neck.position.set(0, 1.46, 0.58); neck.rotation.x = 0.34; g.add(neck);
+  const head = box(0.30, 0.30, 0.48, 0x955630, 0, 'fur'); head.position.set(0, 1.78, 0.80); g.add(head);
   const snout = box(0.18, 0.16, 0.18, 0x3b2618); snout.position.set(0, 1.72, 1.06); g.add(snout);
-  // Branching bone-ivory antlers (main beams + upper tines)
+  // Expressive ears, glossy dark eyes & branching bone-ivory antlers
   for (const sx of [-1, 1]) {
+    const ear = box(0.10, 0.18, 0.08, 0x8a4e2a, 0, 'fur'); ear.position.set(sx * 0.19, 1.92, 0.66); ear.rotation.z = -sx * 0.45; g.add(ear);
+    const eye = box(0.05, 0.05, 0.05, 0x120d0a); eye.position.set(sx * 0.14, 1.82, 0.94); g.add(eye);
     const beam = box(0.07, 0.48, 0.07, 0xd4c39e); beam.position.set(sx * 0.20, 2.12, 0.72); beam.rotation.z = -sx * 0.42; g.add(beam);
     const tine = box(0.06, 0.28, 0.06, 0xe0d2b0); tine.position.set(sx * 0.32, 2.34, 0.76); tine.rotation.z = -sx * 0.12; g.add(tine);
     const brow = box(0.05, 0.20, 0.05, 0xd4c39e); brow.position.set(sx * 0.14, 2.06, 0.86); brow.rotation.x = 0.55; g.add(brow);
   }
   const legs = [];
   for (const [x, z] of [[-0.22, 0.48], [0.22, 0.48], [-0.22, -0.48], [0.22, -0.48]]) {
-    const l = box(0.14, 0.82, 0.14, 0x5c341c); l.position.set(x, 0.41, z); g.add(l); legs.push(l);
+    const l = box(0.14, 0.82, 0.14, 0x62381e, 0, 'fur'); l.position.set(x, 0.41, z); g.add(l); legs.push(l);
+    const hoof = box(0.15, 0.11, 0.16, 0x1a1410); hoof.position.set(0, -0.37, 0); l.add(hoof);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 function makeBarghest() {
@@ -275,16 +364,21 @@ function makeWreck() {
 function makeCow() {
   const g = new THREE.Group();
   g.add(contactShadow(0.72, 0.96));
-  const body = box(1.0, 0.8, 1.5, 0x5a4632); body.position.y = 0.9; g.add(body);
-  const patch = box(1.02, 0.5, 0.8, 0xe8e2d4); patch.position.set(0, 1.0, 0.1); g.add(patch); // a white flank
-  const head = box(0.46, 0.46, 0.5, 0x4a3a28); head.position.set(0, 1.15, 0.95); g.add(head);
+  const body = box(1.0, 0.8, 1.5, 0x5a4632, 0, 'fur'); body.position.y = 0.9; g.add(body);
+  const patch = box(1.02, 0.5, 0.8, 0xe8e2d4, 0, 'fur'); patch.position.set(0, 1.0, 0.1); g.add(patch); // a white flank
+  const head = box(0.46, 0.46, 0.5, 0x4a3a28, 0, 'fur'); head.position.set(0, 1.15, 0.95); g.add(head);
   const snout = box(0.36, 0.28, 0.2, 0xc89898); snout.position.set(0, 1.02, 1.18); g.add(snout);
-  for (const x of [-0.18, 0.18]) { const horn = box(0.09, 0.12, 0.09, 0xe8e0d0); horn.position.set(x, 1.42, 0.95); g.add(horn); }
+  for (const x of [-0.18, 0.18]) {
+    const horn = box(0.09, 0.12, 0.09, 0xe8e0d0); horn.position.set(x, 1.42, 0.95); g.add(horn);
+    const eye = box(0.06, 0.06, 0.04, 0x100c08); eye.position.set(x, 1.20, 1.20); g.add(eye);
+  }
+  const tail = box(0.10, 0.58, 0.10, 0x3a2e20, 0, 'fur'); tail.position.set(0, 0.82, -0.78); tail.rotation.x = 0.22; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.34, 0.55], [0.34, 0.55], [-0.34, -0.55], [0.34, -0.55]]) {
-    const l = box(0.2, 0.6, 0.2, 0x3a2e20); l.position.set(x, 0.3, z); g.add(l); legs.push(l);
+    const l = box(0.2, 0.6, 0.2, 0x3a2e20, 0, 'fur'); l.position.set(x, 0.3, z); g.add(l); legs.push(l);
+    const hoof = box(0.21, 0.10, 0.22, 0x16120e); hoof.position.set(0, -0.26, 0); l.add(hoof);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 function makeBull() {
@@ -339,9 +433,9 @@ function makePony() {
   // a mealy muzzle an' feathered fetlocks. Built an' eyeballed frae two angles afore shipping.
   const BODY = 0x4d3925, BELLY = 0x402f1d, PT = 0x161009, MEALY = 0xa08a6a, HOOF = 0x0d0a07;
   // a deep barrel, rounded fore an' aft so she reads stocky, not a plank on legs
-  const body = box(0.8, 0.82, 1.3, BODY); body.position.y = 1.1; g.add(body);
-  const chest = box(0.84, 0.78, 0.5, BODY); chest.position.set(0, 1.04, 0.5); g.add(chest);
-  const rump = box(0.84, 0.82, 0.46, BODY); rump.position.set(0, 1.12, -0.54); g.add(rump);
+  const body = box(0.8, 0.82, 1.3, BODY, 0, 'fur'); body.position.y = 1.1; g.add(body);
+  const chest = box(0.84, 0.78, 0.5, BODY, 0, 'fur'); chest.position.set(0, 1.04, 0.5); g.add(chest);
+  const rump = box(0.84, 0.82, 0.46, BODY, 0, 'fur'); rump.position.set(0, 1.12, -0.54); g.add(rump);
   const belly = box(0.72, 0.46, 1.14, BELLY); belly.position.set(0, 0.76, -0.02); g.add(belly);
   // an arched neck wi' a black mane laid flush down the crest (so it can't poke up)
   const neck = box(0.46, 0.85, 0.54, BODY); neck.position.set(0, 1.5, 0.6); neck.rotation.x = -0.5; g.add(neck);
@@ -366,7 +460,7 @@ function makePony() {
     const feather = box(0.27, 0.2, 0.27, PT); feather.position.set(0, -0.28, 0); l.add(feather);
     const hoof = box(0.22, 0.12, 0.22, HOOF); hoof.position.set(0, -0.36, 0); l.add(hoof);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 // ---- companions: dog, cat, pig, rat ----
@@ -388,7 +482,7 @@ function makeDog() {
     const l = box(0.13, 0.5, 0.13, DARK); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
     const sock = box(0.14, 0.18, 0.14, WHITE); sock.position.set(0, -0.16, 0); l.add(sock);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 function makeCat() {
@@ -942,12 +1036,17 @@ function npcGeo(w, h, d) {
   if (!g) { g = new THREE.BoxGeometry(w, h, d); _npcGeos.set(k, g); }
   return g;
 }
-function npcMat(color) {
-  let m = _npcMats.get(color);
-  if (!m) { m = new THREE.MeshLambertMaterial({ color }); _npcMats.set(color, m); }
+function npcMat(color, texKind = 'cloth') {
+  const k = texKind + ':' + color;
+  let m = _npcMats.get(k);
+  if (!m) {
+    const map = texKind ? getProcTex(texKind) : null;
+    m = new THREE.MeshLambertMaterial({ color, ...(map ? { map } : {}) });
+    _npcMats.set(k, m);
+  }
   return m;
 }
-function nbox(w, h, d, color) { return new THREE.Mesh(npcGeo(w, h, d), npcMat(color)); }
+function nbox(w, h, d, color, texKind = 'cloth') { return new THREE.Mesh(npcGeo(w, h, d), npcMat(color, texKind)); }
 
 // one outfit part -> its box(es), built at unit scale into the body group
 function addOutfitPart(g, part) {
@@ -1125,21 +1224,21 @@ function makeVillager(look) {
   const skin = look.skin || 0xd8ab8a;
   const legs = [];
   for (const x of [-0.11, 0.11]) {
-    const l = nbox(0.16, 0.55, 0.16, look.skirt);
+    const l = nbox(0.16, 0.55, 0.16, look.skirt, 'leg');
     l.position.set(x * 1.6, 0.28, 0);
     g.add(l); legs.push(l);
   }
-  const body = nbox(0.5, 0.6, 0.3, look.jumper);
+  const body = nbox(0.5, 0.6, 0.3, look.jumper, 'torso');
   body.position.y = 0.85; g.add(body);
   const arms = [];
   for (const x of [-0.33, 0.33]) {
-    const a = nbox(0.14, 0.55, 0.14, look.jumper);
+    const a = nbox(0.14, 0.55, 0.14, look.jumper, 'cloth');
     a.position.set(x, 0.85, 0);
     g.add(a); arms.push(a);
   }
-  const head = nbox(0.36, 0.36, 0.36, skin);
+  const head = nbox(0.36, 0.36, 0.36, skin, 'skin');
   head.position.y = 1.34; g.add(head);
-  const hair = nbox(0.38, 0.12, 0.38, look.hair);
+  const hair = nbox(0.38, 0.12, 0.38, look.hair, 'fur');
   hair.position.y = 1.34 + 0.2; g.add(hair);
   if (look.curls) {
     // a mop o' golden curls: bobbles round t' head
@@ -1159,7 +1258,7 @@ function makeVillager(look) {
   }
   // little dark eyes so tha knows they're looking at thee
   for (const x of [-0.08, 0.08]) {
-    const eye = nbox(0.05, 0.05, 0.02, 0x222222);
+    const eye = nbox(0.05, 0.05, 0.02, 0x222222, null);
     eye.position.set(x, 1.38, 0.19); g.add(eye);
   }
   // the wardrobe: role dress + seeded trimmings (≤4 boxes, see OUTFIT_BOXES)
@@ -2403,12 +2502,18 @@ export class Entities {
         mob.label.material.opacity = (!mob.ridden && Math.hypot(ldx, ldz) < 9) ? 0.9 : 0;
       }
       if (mob.ridden) continue; // a ridden pony is posed by the game, not its AI
-      // hold physics for owt standing on ungenerated ground
-      if (!this.world.isLoaded(mob.pos.x, mob.pos.z)) continue;
+      // hold physics & hide distant ground mobs over unmeshed chunks so nothing floats in white fog silhouettes
+      if (!this.world.isLoaded(mob.pos.x, mob.pos.z)) {
+        if (mob.model && mob.model.group && !mob.t.fly) mob.model.group.visible = false;
+        continue;
+      }
       const t = mob.t;
       const dx = player.pos.x - mob.pos.x;
       const dz = player.pos.z - mob.pos.z;
       const distP = Math.hypot(dx, dz);
+      if (mob.model && mob.model.group && !t.fly && !t.vehicle && !t.special && typeof this.world.isMeshed === 'function') {
+        mob.model.group.visible = distP < 20 || this.world.isMeshed(mob.pos.x, mob.pos.z);
+      }
 
       if (mob.type === 'coble') { this.floatCoble(mob, dt, distP); continue; } // a moored boat just bobs
 
@@ -2734,11 +2839,30 @@ export class Entities {
       // animate — bedded-down beasts ease into a folded-leg, settled pose instead o' t' stride
       mob.restEase = (mob.restEase || 0) + ((mob.resting ? 1 : 0) - (mob.restEase || 0)) * Math.min(1, 4 * dt);
       mob.walkPhase += sp * dt * 3.2;
+      mob._animT = (mob._animT || Math.random() * 10) + dt;
       const swing = Math.sin(mob.walkPhase * Math.PI) * Math.min(1, sp / 3) * 0.6 * (1 - mob.restEase);
       mob.model.legs.forEach((l, i) => { l.rotation.x = (i % 2 === 0 ? swing : -swing) - REST_FOLD * mob.restEase; });
+      // Movement 2.0: smooth vertical step glide, angular turn damping, tail swish & gentle grazing head-bob
       const sink = mob.model._restSink ?? (mob.model._restSink = (mob.model.legs[0]?.geometry?.parameters?.height || 0.5) * 0.72);
-      mob.model.group.position.set(mob.pos.x, mob.pos.y - sink * mob.restEase, mob.pos.z);
-      mob.model.group.rotation.y = mob.yaw;
+      const tgtY = mob.pos.y - sink * mob.restEase;
+      if (mob._renderY == null || Math.abs(tgtY - mob._renderY) > 2.5) mob._renderY = tgtY;
+      else mob._renderY += (tgtY - mob._renderY) * (1 - Math.exp(-12 * dt));
+      if (mob._renderYaw == null) mob._renderYaw = mob.yaw;
+      else {
+        let dy = mob.yaw - mob._renderYaw;
+        while (dy > Math.PI) dy -= Math.PI * 2;
+        while (dy < -Math.PI) dy += Math.PI * 2;
+        mob._renderYaw += dy * (1 - Math.exp(-7 * dt));
+      }
+      mob.model.group.position.set(mob.pos.x, mob._renderY, mob.pos.z);
+      mob.model.group.rotation.y = mob._renderYaw;
+      if (mob.model.tail) {
+        mob.model.tail.rotation.z = Math.sin(mob._animT * 2.3 + mob.walkPhase) * (sp > 0.4 ? 0.26 : 0.16);
+      }
+      if (mob.model.head && !t.hostile && !mob.resting) {
+        const graze = sp < 0.25 ? Math.max(0, Math.sin(mob._animT * 0.55)) * 0.24 : 0;
+        mob.model.head.rotation.x += (graze - mob.model.head.rotation.x) * (1 - Math.exp(-4 * dt));
+      }
       // hurt flash
       const f = mob.flash > 0 ? 0.7 : 0;
       mob.model.group.traverse(o => {
@@ -3151,10 +3275,34 @@ export class Entities {
     const sp = Math.hypot(mob.vel.x, mob.vel.z);
     if (sp > 0.3 && mob.state !== 'greet') mob.yaw = Math.atan2(mob.vel.x, mob.vel.z);
     mob.walkPhase += sp * dt * 3.2;
+    mob._animT = (mob._animT || Math.random() * 10) + dt;
     const swing = Math.sin(mob.walkPhase * Math.PI) * Math.min(1, sp / 2) * 0.5;
     mob.model.legs.forEach((l, i) => { l.rotation.x = (i % 2 === 0 ? swing : -swing); });
-    mob.model.group.position.set(mob.pos.x, mob.pos.y, mob.pos.z);
-    mob.model.group.rotation.y = mob.yaw;
+    // Movement 2.0: smooth step glide, damped turn, subtle idle breathing & friendly head-look toward nearby player
+    if (mob._renderY == null || Math.abs(mob.pos.y - mob._renderY) > 2.5) mob._renderY = mob.pos.y;
+    else mob._renderY += (mob.pos.y - mob._renderY) * (1 - Math.exp(-13 * dt));
+    if (mob._renderYaw == null) mob._renderYaw = mob.yaw;
+    else {
+      let dy = mob.yaw - mob._renderYaw;
+      while (dy > Math.PI) dy -= Math.PI * 2;
+      while (dy < -Math.PI) dy += Math.PI * 2;
+      mob._renderYaw += dy * (1 - Math.exp(-7.5 * dt));
+    }
+    mob.model.group.position.set(mob.pos.x, mob._renderY, mob.pos.z);
+    mob.model.group.rotation.y = mob._renderYaw;
+    if (mob.model.body) {
+      mob.model.body.scale.y = 1 + Math.sin(mob._animT * 1.9) * 0.014;
+    }
+    if (mob.model.head) {
+      let headTarget = 0;
+      if (distP < 7.5 && player && player.pos) {
+        let rel = Math.atan2(player.pos.x - mob.pos.x, player.pos.z - mob.pos.z) - mob._renderYaw;
+        while (rel > Math.PI) rel -= Math.PI * 2;
+        while (rel < -Math.PI) rel += Math.PI * 2;
+        headTarget = Math.max(-0.55, Math.min(0.55, rel));
+      }
+      mob.model.head.rotation.y += (headTarget - mob.model.head.rotation.y) * (1 - Math.exp(-6 * dt));
+    }
   }
 
   // closest mob hit by a ray, within maxDist

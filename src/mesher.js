@@ -145,6 +145,7 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
     shader.uniforms.uMistAmt = mistUniforms.uMistAmt;
     shader.uniforms.uMistY = mistUniforms.uMistY;
     shader.uniforms.uMistCol = mistUniforms.uMistCol;
+    shader.uniforms.uWetSky = wetUniforms.uWetSky;
     // IDEMPOTENCY GUARD (three r166): onBeforeCompile string-prepends MUST be no-ops on a
     // second pass over an ALREADY-injected shader object — else every `uniform`/helper in t'
     // prefix redefines (uGlintTime is just t' first t' compiler rejects: 0:NN redefinition).
@@ -241,7 +242,20 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         // [D8] grass-top dew: t' SAME jewelled droplets t\' flora gets, on t\' open growin\'
         // ground. Fine bloom catches t\' points. Fires on up-facin\', sky-exposed tops only
         // (step(0.9,vSnowUp) × vSnowExp), through t\' shared sparkle-cell helper. uDew=0 → 0.
-        + '  diffuseColor.rgb += uDew * vSnowExp * step(0.9, vSnowUp) * sparkleCell(vec2(vSnowWX, vSnowWZ), 3.0, uGlintTime * 2.0) * 0.14;')
+        + '  diffuseColor.rgb += uDew * vSnowExp * step(0.9, vSnowUp) * sparkleCell(vec2(vSnowWX, vSnowWZ), 3.0, uGlintTime * 2.0) * 0.14;\n'
+        // Block System 2.0 (Fine/Ultra only — uSheen=0 on Plain): organic multi-scale world-space
+        // macro-variation (breaks up large-hill/cliff repetition), subtle vertical block-edge
+        // chamfer relief, and tinted crevice Ambient Occlusion (cool zenith shadow tint instead of flat grey).
+        + '  if (uSheen > 0.01) {\n'
+        + '    float macro = sin(vSnowWX * 0.085 + cos(vSnowWZ * 0.065)) * cos(vSnowWZ * 0.075 - vSnowWX * 0.045);\n'
+        + '    diffuseColor.rgb *= 1.0 + macro * 0.055 * (1.0 - snow * 0.65);\n'
+        + '    float isSide = 1.0 - step(0.5, abs(vSnowUp));\n'
+        + '    float fy = fract(vSnowY);\n'
+        + '    float bevel = isSide * (1.0 - vSway) * (smoothstep(0.84, 0.99, fy) * 0.065 - (1.0 - smoothstep(0.01, 0.14, fy)) * 0.075);\n'
+        + '    diffuseColor.rgb *= 1.0 + bevel;\n'
+        + '    float aoCrev = clamp(1.0 - dot(vColor.rgb, vec3(0.33)), 0.0, 1.0);\n'
+        + '    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.91, 0.95, 1.05), aoCrev * 0.45);\n'
+        + '  }')
       // [0] cloud shadows: dim DIRECT sun only (ambient untouched, so shade stays
       // readable), sampled at world XZ ~0.012/block an' drifted by t' dome's wind
       // vector on t' shared cloud clock. Zero uniform skips t' whole term (Plain).
@@ -403,6 +417,7 @@ function addWater(mat) {
     shader.uniforms.uMistAmt = mistUniforms.uMistAmt;
     shader.uniforms.uMistY = mistUniforms.uMistY;
     shader.uniforms.uMistCol = mistUniforms.uMistCol;
+    shader.uniforms.uWetSky = wetUniforms.uWetSky;
     // Same idempotency guard as addSnow (see there): re-wire uniforms every pass, apply t'
     // GLSL prepends ONCE. Without it, a second onBeforeCompile pass over an already-injected
     // liquid shader redefines every uniform in t' prefix (uFrozen first). WATER_INJECT_MARK
@@ -430,7 +445,7 @@ function addWater(mat) {
         + '  float wSpateLift = aSurf.z * uSpate * 0.10;\n'
         + '  float wDisp = clamp(mix(uRippleAmp * wIso + wSwell, uFlowAmp * wDir, wFm) + wSpateLift, -0.11, 0.11);\n'
         + '  transformed.y += aTop * (1.0 - aFreeze * uFrozen) * wDisp;');
-    shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nuniform float uRainRing;\nuniform float uSpate;\nuniform float uSwellAmp;\nuniform float uSeaState;\nuniform float uFallAmp;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\nvarying vec3 vSurf;\n'
+    shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nuniform float uRainRing;\nuniform float uSpate;\nuniform float uSwellAmp;\nuniform float uSeaState;\nuniform float uFallAmp;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nuniform vec3 uWetSky;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\nvarying vec3 vSurf;\n'
       // [sword] t' water handler's own tiny hash (mirror o' addSnow's csHash — separate
       // injection, separate program, so it can't borrow t' snow copy)
       + 'float wHash(vec2 p){ p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }\n'
@@ -438,10 +453,27 @@ function addWater(mat) {
       .replace('#include <color_fragment>',
         '#include <color_fragment>\n'
         + '  float ice = uFrozen * vFreeze;\n'
-        // Fine-only coastal water clarity: shallow turquoise-jade bays shifting to deep North Sea slate
-        + '  if (vSurf.x > 0.1 && uFresnel > 0.01) {\n'
-        + '    float cShal = 1.0 - clamp(vSurf.x / 42.0, 0.0, 1.0);\n'
-        + '    diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.86, 0.94, 1.04), diffuseColor.rgb * vec3(0.92, 1.18, 1.14), cShal) * (1.0 - ice) + diffuseColor.rgb * ice;\n'
+        // Water 2.0 (Fine/Ultra only — uFresnel=0 on Plain): crossing world-space wave facets,
+        // shallow turquoise-jade sand caustics, and organic shoreline lap (zero block-tile grid)
+        + '  float wFacet = 0.0;\n'
+        + '  if (uFresnel > 0.01) {\n'
+        + '    float wA = sin(vWX * 0.62 + vWZ * 0.44 + uWaterTime * 1.15) * cos(vWX * 0.37 - vWZ * 0.58 + uWaterTime * 0.85);\n'
+        + '    float wB = sin(vWX * 1.45 - vWZ * 1.12 - uWaterTime * 1.75) * cos(vWX * 0.92 + vWZ * 1.38 + uWaterTime * 1.35);\n'
+        + '    wFacet = (wA * 0.65 + wB * 0.35) * (1.0 - ice);\n'
+        + '    diffuseColor.rgb *= 1.0 + wFacet * 0.14;\n'
+        + '    if (vSurf.x > 0.1) {\n'
+        + '      float cShal = 1.0 - clamp(vSurf.x / 36.0, 0.0, 1.0);\n'
+        + '      vec3 deepCol = diffuseColor.rgb * vec3(0.76, 0.90, 1.06);\n'
+        + '      vec3 shalCol = diffuseColor.rgb * vec3(0.84, 1.24, 1.18);\n'
+        + '      // animated shallow sand caustics web near beaches\n'
+        + '      float ca1 = abs(sin(vWX * 1.85 + sin(vWZ * 1.4 + uWaterTime * 1.3)) + cos(vWZ * 1.95 - uWaterTime * 1.1));\n'
+        + '      float caust = smoothstep(1.35, 1.95, ca1) * smoothstep(22.0, 2.0, vSurf.x) * (1.0 - ice);\n'
+        + '      diffuseColor.rgb = mix(deepCol, shalCol, cShal) * (1.0 - ice) + diffuseColor.rgb * ice;\n'
+        + '      diffuseColor.rgb += vec3(0.14, 0.24, 0.22) * caust * (0.35 + 0.65 * uGlitter);\n'
+        + '      // soft organic lapping foam right along the beach edge\n'
+        + '      float lap = smoothstep(3.4, 0.4, vSurf.x) * smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(vSurf.x * 2.2 - uWaterTime * 2.1 + wA * 2.0)) * (1.0 - ice);\n'
+        + '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.95, 0.98), lap * 0.48);\n'
+        + '    }\n'
         + '  }\n'
         // [D11] beck in spate: peat-brown moorland runoff (strictly on rivers, vSurf.z)
         + '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.23, 0.13), vSurf.z * uSpate * 0.52 * (1.0 - ice));\n'
@@ -513,6 +545,10 @@ function addWater(mat) {
       .replace('#include <opaque_fragment>',
         '  float wFres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(normal))), 3.0);\n'
         + '  diffuseColor.a = min(1.0, diffuseColor.a + wFres * uFresnel);\n'
+        + '  if (uFresnel > 0.01) {\n'
+        + '    float wRefl = clamp((wFres * 0.68 + max(0.0, wFacet) * 0.18) * (1.0 - ice), 0.0, 0.72);\n'
+        + '    outgoingLight = mix(outgoingLight, uWetSky * 1.15 + vec3(0.04, 0.07, 0.10), wRefl);\n'
+        + '  }\n'
         + '#include <opaque_fragment>')
       .replace('#include <fog_fragment>',
         '#include <fog_fragment>\n'

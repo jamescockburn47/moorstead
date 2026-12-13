@@ -65,24 +65,35 @@ const TILE_PAINTERS = {
       if (d < T) p.px(x, d, shade(0x44321c, 0.95));
     }
   },
-  [TILE.DIRT](p) { p.speckle(0x6b5232, 0.2); p.dots(0x55401f, 28); p.dots(0x7d6340, 16); },
-  [TILE.PEAT](p) {
-    p.speckle(0x32261c, 0.18);
-    for (let i = 0; i < 7; i++) {
-      const y = (p.rng() * T) | 0, x = (p.rng() * 10) | 0, w = 3 + ((p.rng() * 5) | 0);
-      p.rect(x, y, w, 1, shade(0x241a12, 1));
+  [TILE.DIRT](p) {
+    // Rich loamy moorland soil with layered clods, root wisps & warm/cool earth pockets
+    p.speckle(0x695031, 0.15);
+    for (let i = 0; i < 12; i++) {
+      const x = (p.rng() * 14) | 0, y = (p.rng() * 14) | 0;
+      p.rect(x, y, 2, 2, shade(p.rng() < 0.5 ? 0x574126 : 0x7a5f3b, 0.92 + p.rng() * 0.16));
+      p.px(x, y, shade(0x886c45, 0.95));
     }
-    p.dots(0x46362a, 14);
+    p.dots(0x4b371e, 18); p.dots(0x836844, 12);
+  },
+  [TILE.PEAT](p) {
+    // Deep fibrous moorland peat turf with compressed sedge layers
+    p.speckle(0x31251b, 0.14);
+    for (let i = 0; i < 9; i++) {
+      const y = (p.rng() * T) | 0, x = (p.rng() * 10) | 0, w = 3 + ((p.rng() * 6) | 0);
+      p.rect(x, y, w, 1, shade(0x211810, 0.94 + p.rng() * 0.12));
+      if (y + 1 < T) p.rect(x + 1, y + 1, Math.max(2, w - 1), 1, shade(0x433325, 0.95));
+    }
+    p.dots(0x4b3b2d, 14); p.dots(0x1b130d, 10);
   },
   [TILE.STONE](p) {
-    p.speckle(0x7d7569, 0.12);
-    // horizontal moorland gritstone strata + subtle bevelled ledges
-    for (let i = 0; i < 6; i++) {
-      const y = (p.rng() * 14) | 0, x = (p.rng() * 10) | 0, w = 3 + ((p.rng() * 5) | 0);
-      p.rect(x, y, w, 1, shade(0x938b7d, 0.96 + p.rng() * 0.08));
-      p.rect(x, y + 1, w, 1, shade(0x615a4f, 0.94 + p.rng() * 0.08));
+    // Natural Yorkshire millstone grit: stratified bedding planes, weathered warm/cool faces & faint moss
+    p.speckle(0x7c7468, 0.10);
+    for (let i = 0; i < 8; i++) {
+      const y = (p.rng() * 14) | 0, x = (p.rng() * 9) | 0, w = 4 + ((p.rng() * 6) | 0);
+      p.rect(x, y, w, 1, shade(0x989082, 0.95 + p.rng() * 0.10));
+      p.rect(x, y + 1, w, 1, shade(0x5c554a, 0.93 + p.rng() * 0.10));
     }
-    p.dots(0x645d52, 18); p.dots(0x968d7f, 12);
+    p.dots(0x60594e, 16); p.dots(0x9c9486, 12); p.dots(0x686e56, 4);
   },
   [TILE.COBBLE](p) {
     p.speckle(0x756d5d, 0.10);
@@ -105,15 +116,16 @@ const TILE_PAINTERS = {
     p.dots(0x6a7254, 5); // faint moorland lichen flecks
   },
   [TILE.LOG_SIDE](p) {
-    p.speckle(0x5b462d, 0.10);
+    // Deeply furrowed oak bark with sunlit vertical ridges, moss knots & dark fissures
+    p.speckle(0x58432b, 0.09);
     for (let x = 0; x < T; x += 2) {
-      const dark = (x % 4 === 0);
+      const fissure = (x % 4 === 0);
       for (let y = 0; y < T; y++) {
-        if (dark && p.rng() < 0.82) p.px(x, y, shade(0x3f2e1a, 0.92 + p.rng() * 0.16));
-        else if (!dark && p.rng() < 0.55) p.px(x, y, shade(0x6f5738, 0.92 + p.rng() * 0.16));
+        if (fissure && p.rng() < 0.86) p.px(x, y, shade(0x372716, 0.90 + p.rng() * 0.18));
+        else if (!fissure && p.rng() < 0.68) p.px(x, y, shade(0x745c3c, 0.90 + p.rng() * 0.18));
       }
     }
-    p.dots(0x4a3822, 12);
+    p.dots(0x46341e, 10); p.dots(0x526137, 4); // subtle mossy oak bark flecks
   },
   [TILE.LOG_TOP](p) {
     p.speckle(0x8a6f48, 0.1);
@@ -159,12 +171,9 @@ const TILE_PAINTERS = {
     }
   },
   [TILE.WATER](p) {
-    p.speckle(0x3a5e7a, 0.12);
-    p.dots(0x4d7796, 18); p.dots(0x2c4a62, 12);
-    for (let i = 0; i < 3; i++) {
-      const y = (p.rng() * T) | 0, x = (p.rng() * 8) | 0;
-      p.rect(x, y, 4 + ((p.rng() * 4) | 0), 1, shade(0x6b95b2, 1));
-    }
+    // Seamless organic liquid base (zero hard tile-edge streaks so water never grids across the sea)
+    p.speckle(0x365b76, 0.035);
+    p.dots(0x3f6885, 10); p.dots(0x2e4f68, 10);
   },
   [TILE.BOG](p) {
     p.speckle(0x3d3a22, 0.14);

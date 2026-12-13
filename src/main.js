@@ -38,6 +38,7 @@ import { escHtml } from './escape.js';
 import { buildTrain } from './train.js';
 import { Rails } from './rails.js';
 import { RoadLayer } from './roads.js';
+import { HorizonSkirt } from './horizon.js';
 import { FloraLayer } from './floraLayer.js';
 import { HearthLayer } from './hearthLayer.js';
 import { InnDecorLayer } from './innDecor.js';
@@ -1016,6 +1017,7 @@ class Game {
     this.economy = new Economy(this);
     this.milestones = new Milestones(this);
     if (this.rails) { this.rails.dispose(); this.rails = null; }
+    if (this.horizon) { this.horizon.dispose(); this.horizon = null; }
     if (this.longships) { this.longships.dispose(); this.longships = null; }
     this.longshipRide = null;
     this._shipYaw = null; this._shipCamPos = null; this._shipLookAt = null;
@@ -1029,8 +1031,11 @@ class Game {
         this.entities.spawnVillager(vc.id, vc.name, sx, sz, v.name, { role: vc.role, roam: vc.roam });
       }
     } else {
-      this.rails = new Rails(this.scene, this.world.gen.geo); // t' permanent way, drawn proper
+      // Gate rail tracks, sleepers, bridges & embankments on actually-meshed chunks so nothing ever floats in distant fog
+      this.rails = new Rails(this.scene, this.world.gen.geo, { supported: (x, z) => this.world.isMeshed(x, z) });
     }
+    if (this.horizon) { this.horizon.dispose(); this.horizon = null; }
+    this.horizon = new HorizonSkirt(this.scene, this.world.gen.geo);
     if (this.roads) this.roads.dispose();
     this.roads = new RoadLayer(this.scene, this.world, this.world.gen.geo); // t' parish lanes — needs the chunk world for surfaceHeight
     if (this.floraLayer) this.floraLayer.clear();
@@ -1111,6 +1116,7 @@ class Game {
   teardownWorld() {
     if (this.rosterClient) { this.rosterClient.stop(); this.rosterClient = null; }
     if (this.rails) { this.rails.dispose(); this.rails = null; }
+    if (this.horizon) { this.horizon.dispose(); this.horizon = null; }
     if (this.longships) { this.longships.dispose(); this.longships = null; }
     this.longshipRide = null;
     this._shipYaw = null; this._shipCamPos = null; this._shipLookAt = null;
@@ -1152,9 +1158,9 @@ class Game {
       if (c.meshes) for (const m of c.meshes) { this.scene.remove(m); m.geometry.dispose(); }
     }
     // remove sky objects
-    for (const o of [this.sky.sun, this.sky.sun.target, this.sky.ambient, this.sky.stars,
+    for (const o of [this.sky.sun, this.sky.sun.target, this.sky.ambient, this.sky.hemi, this.sky.stars,
       this.sky.clouds, this.sky.rain, this.sky.sunSprite, this.sky.moonSprite, this.sky.snow]) {
-      this.scene.remove(o);
+      if (o) this.scene.remove(o);
     }
     if (this.sky.snow) { this.sky.snow.geometry.dispose(); this.sky.snow.material.map?.dispose(); this.sky.snow.material.dispose(); }
     this.scene.fog = null;
@@ -5850,8 +5856,9 @@ class Game {
         if (this.innDecor) this.innDecor.update(dt, this.player.pos, this.sky, lightSeason);
         if (this.harbourLight) this.harbourLight.update(dt, this.camera, this.sky);
         if (this.summerAir) this.summerAir.update(dt, this.player.pos, lightSeason, this.sky.sol?.dayness ?? 0.6, this.sky.sol?.golden ?? 0.6, scene.precip);
-        if (this.rails) this.rails.update(dt, { x: ax, z: az });
+        if (this.rails) this.rails.update(dt, { x: ax, z: az }, this.world.meshedCount);
         if (this.roads) this.roads.update(dt, { x: ax, z: az }, this.groundWet);
+        if (this.horizon) this.horizon.update({ x: ax, z: az }, lightSeason, this.world.renderDist, this.era, this.gfxQuality === 'fine');
         if (this.rosterClient) { this.rosterClient.update(dt); this._titlePopulateTrain(br); } // drive the roster + keep the watched train busy with boarders
         this.entities.update(dt, this.player, false, this.audio, () => {});
         // [37] Keyframed cinematic camera plates:
@@ -6010,8 +6017,9 @@ class Game {
       this.updateTrainWorld(dt);
       this.updateBranchTrains(dt); // …an' a train on every other line — the whole network's alive
       if (this.longships) this.longships.update(dt, Date.now() / 1000, this.player.pos, this.rippleLayer, this.audio);
-      if (this.rails) this.rails.update(dt, this.player.pos);
+      if (this.rails) this.rails.update(dt, this.player.pos, this.world.meshedCount);
       if (this.roads) this.roads.update(dt, this.player.pos, this.groundWet);
+      if (this.horizon) this.horizon.update(this.player.pos, this.season, this.world.renderDist, this.era, this.gfxQuality === 'fine');
       if (this.state === 'riding' && this.ride) {
         this.updateRide(dt);
       } else if (this.state === 'riding' && this.longshipRide) {
@@ -6498,7 +6506,28 @@ class Game {
       this.camera.position.set(this._shipCamPos.x, this._shipCamPos.y, this._shipCamPos.z);
       this.camera.lookAt(this._shipLookAt.x, this._shipLookAt.y, this._shipLookAt.z);
     } else {
-      this.camera.position.set(this.player.pos.x, this.player.pos.y + this.player.eye, this.player.pos.z);
+      // Movement 2.0: buttery eye step-smoothing, natural ground-stride head bob & landing cushion dip
+      const rawEyeY = this.player.pos.y + this.player.eye;
+      if (this._eyeSmoothY == null || Math.abs(rawEyeY - this._eyeSmoothY) > 2.2) this._eyeSmoothY = rawEyeY;
+      else this._eyeSmoothY += (rawEyeY - this._eyeSmoothY) * (1 - Math.exp(-18 * dt));
+      if (!this._wasOnGnd && this.player.onGround && (this._prevVy || 0) < -3.5) {
+        this._landDip = Math.max(-0.18, (this._prevVy || 0) * 0.016);
+      }
+      this._wasOnGnd = !!this.player.onGround;
+      this._prevVy = this.player.vel ? this.player.vel.y : 0;
+      this._landDip = (this._landDip || 0) * Math.exp(-11 * dt);
+      const hSpd = Math.hypot(this.player.vel.x, this.player.vel.z);
+      const strideOn = playing && this.player.onGround && !this.player.flying && !this.player.mounted && !this.boat && hSpd > 0.4;
+      this._strideAmp = (this._strideAmp || 0) + ((strideOn ? Math.min(1, hSpd / 5.5) : 0) - (this._strideAmp || 0)) * (1 - Math.exp(-9 * dt));
+      if (strideOn) this._stridePh = (this._stridePh || 0) + dt * (5.2 + hSpd * 0.85);
+      const bobY = Math.sin((this._stridePh || 0) * 2) * 0.032 * (this._strideAmp || 0);
+      const bobSide = Math.cos(this._stridePh || 0) * 0.018 * (this._strideAmp || 0);
+      const rgtX = Math.cos(this.player.yaw), rgtZ = -Math.sin(this.player.yaw);
+      this.camera.position.set(
+        this.player.pos.x + rgtX * bobSide,
+        this._eyeSmoothY + bobY + (this._landDip || 0),
+        this.player.pos.z + rgtZ * bobSide
+      );
       // D5 Task 2: weariness sways t' camera — a slow additive roll + a touch of pitch
       // drift, scaled by swayAmpFor(fatigue) (0 while fresh, growing through weary,
       // strongest at flagging/spent). This is the FIRST sway term the camera carries
