@@ -18,7 +18,7 @@ import { stepGroundWet, stepSpate } from './wetness.js';
 import { stepAccumulation, accumulationTarget, isFrozen, overcastGrey } from './snow.js';
 import { getIconURL, retintAtlasForSeason, retintAtlasForEra, getCutoutAtlas } from './textures.js';
 import { ERA_1900, ERA_VIKING, seedForEra, eraForSeed, eraRoomName, eraTownName, VIKING_CAST } from './era.js';
-import { LongshipFleet } from './longship.js';
+import { LongshipFleet, longshipCamPose, nearestDryShore } from './longship.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import * as npc from './npc.js';
@@ -265,6 +265,9 @@ class Game {
     this.lastDwellStation = -1; // which platform she's stood at (for boarding)
     this.mount = null;          // the moorland pony tha's ridin', or null
     this.boat = null;           // the coble tha's sailin', or null
+    this.longshipRide = null;   // the coastal Viking Drakkar tha's sailing aboard, or null
+    this.longshipView = 'helm'; // 'helm' | 'prow' | 'chase'
+    this.hasSailedLongship = false;
 
     // frame-time resolution governor (Fine only — see stepGovernor above)
     this._resScale = 1.5;   // pixel-ratio cap: t' real DPR is min(devicePixelRatio, this)
@@ -342,7 +345,8 @@ class Game {
     try { gfxAuto = localStorage.getItem('moorcraft-gfx-auto'); } catch { /* storage blocked */ }
     this.gfxWatch = { t: 0, frames: [], span: 0, manual: !!this.gfxStored, pixelDropped: false };
     const gfxSig = {
-      stored: this.gfxStored === 'fine' || this.gfxStored === 'plain' ? this.gfxStored
+      stored: (this.gfxStored === 'fine' || this.gfxStored === 'plain' || this.gfxStored === 'ultra')
+        ? (this.gfxStored === 'ultra' ? 'fine' : this.gfxStored)
         : gfxAuto === 'plain' ? 'auto-plain' : null,
       touchPrimary: !!(this.touch && this.touch.active),
       webgpu: null,
@@ -357,7 +361,7 @@ class Game {
       cores: navigator.hardwareConcurrency ?? null,
     };
     const gfxOpen = decideTier(gfxSig);
-    this.applyQuality(gfxOpen.tier);
+    this.applyQuality(this.gfxStored === 'ultra' ? 'ultra' : gfxOpen.tier);
     // t' WebGPU adapter answers async — refine ONLY t' optimistic default (a
     // stored choice or a hard signal already settled it)
     if (gfxOpen.why === 'unprobed' && navigator.gpu?.requestAdapter) {
@@ -395,13 +399,15 @@ class Game {
     startUpdateCheck(this);
   }
 
-  // ---------------- graphics quality (Fine / Plain) ----------------
-  // 'Fine': ACES filmic tone mapping, a single player-tracking sun/moon shadow rig,
-  // an' a post stack (bloom + period grade + dither). 'Plain': today's pipeline,
-  // renderer left exactly as it allus was — t' safety net for tablets an' owd kit.
+  // ---------------- graphics quality (Plain / Fine / Ultra) ----------------
+  // 'Plain': fast zero-post-processing safety net for tablets & older GPUs.
+  // 'Fine': ACES filmic tone mapping, 2048px shadows, bloom + shafts + grade.
+  // 'Ultra': opt-in high-GPU tier (3072px soft shadows, 2× Retina DPR, 9-chunk horizon).
   applyQuality(q) {
-    this.gfxQuality = q;
-    const fine = q === 'fine';
+    const ultra = q === 'ultra';
+    const fine = q === 'fine' || ultra;
+    this.gfxUltra = ultra;
+    this.gfxQuality = fine ? 'fine' : 'plain';
     // [15]/[D0] living water: effect amps stamped per tier. Plain = all 0, so t' liquid
     // shader terms multiply out to nowt an' t' output stays byte-identical flat water
     // (t' aTop/aFlow attributes are inert data). uGlitter is re-driven every frame under
@@ -452,8 +458,9 @@ class Game {
           || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '');
         this._govState = { level: 0, aa: mobile ? 'fxaa' : 'msaa', badSince: null, goodSince: null };
       }
-      this._resScale = GOV_SCALES[this._govState.level];
+      this._resScale = ultra ? 2.0 : GOV_SCALES[this._govState.level];
       this.setupComposer();
+      if (this.composer) this.applyResolution();
     } else {
       // Plain path: leave t' renderer untouched (library defaults, no composer, no shadows)
       r.toneMapping = THREE.NoToneMapping;
@@ -465,23 +472,25 @@ class Game {
       this.applyResolution();
     }
     if (this.sky) {
-      this.sky.gfx = q; // sky swaps in its ACES-retuned day/dusk/night curves under Fine
+      this.sky.gfx = this.gfxQuality; // sky swaps in its ACES-retuned day/dusk/night curves under Fine
+      this.sky.ultra = ultra;
       const sun = this.sky.sun;
       sun.castShadow = fine;
       if (fine) {
         // one tight, cascaded-feeling orthographic frustum following t' camera (~70 m):
-        // 2048px PCFSoft; generous normalBias — voxel faces acne easily, an' t' baked
-        // per-vertex AO already owns contact darkening, so bias costs us nowt visible
+        // 2048px PCFSoft (3072px on Ultra); generous normalBias — voxel faces acne easily
         const s = sun.shadow;
         s.mapSize.set(2048, 2048);
+        if (ultra) s.mapSize.set(3072, 3072);
         s.camera.left = -70; s.camera.right = 70; s.camera.top = 70; s.camera.bottom = -70;
         s.camera.near = 0.5; s.camera.far = 400;
         s.bias = -0.0004; s.normalBias = 0.8;
         s.camera.updateProjectionMatrix();
         if (s.map) { s.map.dispose(); s.map = null; } // re-allocate at t' new size
       }
-      this.sky.stars.material.size = fine ? 1.9 : 1.4; // brighter stars read at neet under Fine
+      this.sky.stars.material.size = ultra ? 2.2 : (fine ? 1.9 : 1.4); // brighter stars read at neet under Fine/Ultra
     }
+    if (this.world) this.world.renderDist = ultra ? 9 : 7;
     // shadow/tone-mapping defines live in t' compiled programs — force a recompile
     this.scene.traverse(o => {
       const m = o.material;
@@ -490,7 +499,7 @@ class Game {
     });
     this.applyShadowFlags(fine);
     this._shadowFlagT = 0;
-    if (this.ui && this.ui.btnGfx) this.ui.btnGfx.innerHTML = 'Graphics: ' + (fine ? 'Fine' : 'Plain');
+    if (this.ui && this.ui.btnGfx) this.ui.btnGfx.innerHTML = 'Graphics: ' + (ultra ? 'Ultra' : fine ? 'Fine' : 'Plain');
   }
 
   setupComposer() {
@@ -995,7 +1004,8 @@ class Game {
     // so NPC standing heights update within a frame or two of a platform rebuild.
     this.world.onBlockSet = (x, _y, z) => invalidateSurfCache(x, z);
     this.sky = new Sky(this.scene, this.camera);
-    this.applyQuality(this.gfxQuality || 'plain'); // fresh sky each world: re-rig shadows + light curves
+    this.sky.era = this.era;
+    this.applyQuality(this.gfxUltra ? 'ultra' : (this.gfxQuality || 'plain')); // fresh sky each world: re-rig shadows + light curves
     this.storm = new Storm(this); // the Dracula boss-battle storm (scoped to the fight)
     this.spawn = this.world.gen.findSpawn();
     this.player.pos = { ...this.spawn };
@@ -1007,6 +1017,8 @@ class Game {
     this.milestones = new Milestones(this);
     if (this.rails) { this.rails.dispose(); this.rails = null; }
     if (this.longships) { this.longships.dispose(); this.longships = null; }
+    this.longshipRide = null;
+    this._shipYaw = null; this._shipCamPos = null; this._shipLookAt = null;
     if (this.era === ERA_VIKING) {
       this.longships = new LongshipFleet(this.scene, this.world.gen.geo);
       // Seed the curated Norse cast (Jarl Haldan, Völva Astrid, Skipper Ulf, etc.) across settlements
@@ -1100,6 +1112,8 @@ class Game {
     if (this.rosterClient) { this.rosterClient.stop(); this.rosterClient = null; }
     if (this.rails) { this.rails.dispose(); this.rails = null; }
     if (this.longships) { this.longships.dispose(); this.longships = null; }
+    this.longshipRide = null;
+    this._shipYaw = null; this._shipCamPos = null; this._shipLookAt = null;
     if (this.train) {
       for (const part of this.train.parts) if (part.group.parent) this.scene.remove(part.group);
       this.train = null;
@@ -1158,13 +1172,13 @@ class Game {
       const summer  = { phase: 0.35,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.34,  lampGlow: 0.16, mist: 0.12, plateTint: [1.04, 1.01, 0.96] };
       const winter  = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.42,  lampGlow: 0.82, mist: 0.20, plateTint: [0.96, 0.99, 1.05] };
       const vkDusk  = { phase: 0.58,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.72,  lampGlow: 0.92, mist: 0.34, plateTint: [1.08, 0.97, 0.88] };
-      const vkNight = { phase: 0.80,  snow: 0.2, precip: 0, snowing: false, skyTime: 0.82,  lampGlow: 1.0,  mist: 0.28, plateTint: [0.96, 0.98, 1.08] };
+      const vkNight = { phase: 0.80,  snow: 0.2, precip: 0, snowing: false, skyTime: 0.92,  lampGlow: 1.0,  mist: 0.22, plateTint: [0.96, 0.99, 1.06] };
       this._titleScenes = [
         { era: ERA_VIKING, anchor: 'longship',     ...vkDusk,  cam: 'viking', label: '⚔️ 900 · Hvítrbýr Longship', caption: 'Hvítrbýr · 900 AD Longship Dusk' },
         { era: ERA_1900,   line: 'Esk Valley',     ...golden,  cam: 'hero',   label: '🚂 1900 · Golden Hour',      caption: 'Eskdale · Golden Hour' },
         { era: ERA_VIKING, anchor: 'danby',        ...summer,  cam: 'viking', label: '🔥 900 · Danabýr Hall',      caption: 'Danabýr · 900 AD Timber Longhouses' },
         { era: ERA_1900,   line: null,             ...dusk,    cam: 'hero',   label: '🏮 1900 · Lantern Dusk',     caption: 'Goathland · Lantern Dusk' },
-        { era: ERA_VIKING, anchor: 'whitby-night', ...vkNight, cam: 'viking', label: '✨ 900 · Signal Beacon',     caption: 'Streoneshalh · 900 AD Signal Beacon' },
+        { era: ERA_VIKING, anchor: 'whitby-night', ...vkNight, cam: 'viking', aurora: 1.0, label: '✨ 900 · Aurora & Beacon',   caption: 'Streoneshalh · 900 AD Aurora & Signal Beacon' },
         { era: ERA_1900,   line: 'Esk Valley',     ...winter,  cam: 'hero',   label: '❄️ 1900 · Deep Winter',      caption: 'Eskdale · Deep Winter' },
       ];
       this._titleSceneIdx = ((initialIdx % this._titleScenes.length) + this._titleScenes.length) % this._titleScenes.length;
@@ -1241,6 +1255,7 @@ class Game {
       this.sky.time = ns.skyTime;
       this.sky.snowAmount = ns.snowing ? 1 : 0;
       this.sky.forceClear = !ns.snowing;
+      this.sky.auroraBoost = ns.aurora || 0;
     }
     if (this.ui && typeof this.ui.setActiveTitlePlate === 'function') {
       this.ui.setActiveTitlePlate(this._titleSceneIdx, ns.era);
@@ -1407,7 +1422,7 @@ class Game {
       ui.btnTouch.innerHTML = 'Touch controls: ' + mode.charAt(0).toUpperCase() + mode.slice(1);
     });
     ui.btnGfx.addEventListener('click', () => {
-      const next = this.gfxQuality === 'fine' ? 'plain' : 'fine';
+      const next = this.gfxQuality === 'plain' ? 'fine' : (this.gfxUltra ? 'plain' : 'ultra');
       try { localStorage.setItem('moorcraft-gfx', next); } catch { /* storage blocked — this session only */ }
       try { localStorage.removeItem('moorcraft-gfx-auto'); } catch { /* ditto */ }
       this.gfxStored = next;
@@ -1415,8 +1430,10 @@ class Game {
       this.gfxWatch.manual = true;
       this.gfxWatch.frames.length = 0; this.gfxWatch.span = 0;
       this.applyQuality(next);
-      ui.btnGfx.innerHTML = 'Graphics: ' + (next === 'fine' ? 'Fine' : 'Plain');
-      ui.toast(next === 'fine'
+      ui.btnGfx.innerHTML = 'Graphics: ' + (next === 'ultra' ? 'Ultra' : next === 'fine' ? 'Fine' : 'Plain');
+      ui.toast(next === 'ultra'
+        ? 'Ultra graphics: 3072px soft shadows, extended 9-chunk moor horizon &amp; crisp Retina detail.'
+        : next === 'fine'
         ? 'Fine graphics: long shadows, moonlit neets, lamplight glow — t&rsquo; full picture.'
         : 'Plain graphics: fast an&rsquo; simple, easy on owd kit.', 3500);
     });
@@ -1467,6 +1484,10 @@ class Game {
         if (e.code === 'Backquote') { e.preventDefault(); document.exitPointerLock?.(); return; }
         if (e.code === 'KeyF' && this.boat) { this.leaveBoat(); return; }
         if (e.code === 'KeyF' && this.mount) { this.dismountPony(); return; }
+        if (e.code === 'KeyF' && this.era === ERA_VIKING && this.longships) {
+          const ship = this.longships.nearestShip(this.player.pos.x, this.player.pos.z, 26);
+          if (ship) { this.boardLongship(ship); return; }
+        }
         if (e.code === 'KeyE') this.openInventory();
         if (e.code === 'KeyQ') {
           if (!this.player.dead) {
@@ -1538,10 +1559,17 @@ class Game {
       } else if (this.state === 'sleeping') {
         if (e.code === 'KeyN' || e.code === 'Escape' || e.code === 'Backquote') this.cancelSleep('Up an’ about again, then.');
       } else if (this.state === 'riding') {
-        if (e.code === 'Escape' && this.ride) this.wardenLeaveTrain();   // any rider can step off, not just a warden
-        else if (e.code === 'Digit1') this.setRideView('seat');
-        else if (e.code === 'Digit2') this.setRideView('driver');
-        else if (e.code === 'Digit3') this.setRideView('overhead');
+        if (this.longshipRide) {
+          if (e.code === 'Escape' || e.code === 'KeyF') this.leaveLongship();
+          else if (e.code === 'Digit1') this.setLongshipView('helm');
+          else if (e.code === 'Digit2') this.setLongshipView('prow');
+          else if (e.code === 'Digit3') this.setLongshipView('chase');
+        } else {
+          if (e.code === 'Escape' && this.ride) this.wardenLeaveTrain();   // any rider can step off, not just a warden
+          else if (e.code === 'Digit1') this.setRideView('seat');
+          else if (e.code === 'Digit2') this.setRideView('driver');
+          else if (e.code === 'Digit3') this.setRideView('overhead');
+        }
       } else if (this.state === 'driving') {
         if (e.code === 'KeyE' || e.code === 'Escape') this.leaveDrive();
         else if (e.code === 'KeyR' && this.drive) { this.drive.reverser *= -1; this.ui.toast(this.drive.reverser > 0 ? 'Reverser set forrard.' : 'Reverser set back.', 1500); }
@@ -1831,12 +1859,24 @@ class Game {
       ui.invDirty = true;
       ui.toast('Kitted out proper.');
     });
-    const tLines = (geo.realWorld && geo.railPaths) ? geo.railPaths() : [];
-    if (tLines.length > 1) {
-      for (const l of tLines) { const b = ui.el('button', 'mc', row, `🚂 ${l.name}`); b.addEventListener('click', () => this.wardenBoardTrain(l.name)); }
+    if (this.era === ERA_VIKING && this.longships && this.longships.ships.length) {
+      const shipBtn = ui.el('button', 'mc', row, '⛵ Sail Viking Longship (1/2/3 views, F/Esc shore)');
+      shipBtn.addEventListener('click', () => {
+        const s = this.longships.ships.find(x => x.sailing) || this.longships.ships[0];
+        if (s) {
+          ui.adminPanel.classList.add('hidden');
+          if (this.state === 'paused') this.resume();
+          this.boardLongship(s);
+        }
+      });
     } else {
-      const train = ui.el('button', 'mc', row, 'Board t’ Train (ride owt, Esc to step off)');
-      train.addEventListener('click', () => this.wardenBoardTrain());
+      const tLines = (geo.realWorld && geo.railPaths) ? geo.railPaths() : [];
+      if (tLines.length > 1) {
+        for (const l of tLines) { const b = ui.el('button', 'mc', row, `🚂 ${l.name}`); b.addEventListener('click', () => this.wardenBoardTrain(l.name)); }
+      } else {
+        const train = ui.el('button', 'mc', row, 'Board t’ Train (ride owt, Esc to step off)');
+        train.addEventListener('click', () => this.wardenBoardTrain());
+      }
     }
     const pony = ui.el('button', 'mc', row, 'Find a Pony (drop by t’ nearest)');
     pony.addEventListener('click', () => this.wardenToPony());
@@ -3135,10 +3175,12 @@ class Game {
       const place = this.world.gen.geo.locationName(p.x, p.z) || '';
       const day = this.sky ? this.sky.day : 1;
       const a = document.createElement('a');
-      a.href = composeSketch(this.renderer.domElement, place, day);
+      a.href = composeSketch(this.renderer.domElement, place, day, this.era);
       a.download = sketchFilename(place, day);
       a.click();
-      this.ui.toast('\u{1F4F8} Tha’s sketched t’ view — saved to thi downloads.', 5000);
+      this.ui.toast(this.era === ERA_VIKING
+        ? '\u{1F4F8} Carved a c. 900 AD woodcut postcard — saved to your downloads.'
+        : '\u{1F4F8} Tha’s sketched t’ view — saved to thi downloads.', 5000);
     } catch (e) {
       reportQuiet('sketch', e);
       this.ui.toast('T’ sketchbook page tore — try again in a breath.', 4000);
@@ -5884,6 +5926,13 @@ class Game {
             const camY = WATER_LEVEL + 5.2 + ease * 2.8;
             this.camera.position.set(camX, camY, camZ);
             this.camera.lookAt(ax, WATER_LEVEL + 3.4, az);
+          } else if (scene.anchor === 'whitby-night') {
+            // Look northward (+Z) and slightly upward over Streoneshalh beacon toward the shimmering Northern Lights!
+            const rad = 24 + ease * 5;
+            const camX = ax - 8 + ease * 10, camZ = az - rad;
+            const groundUnderCam = this.world.gen.height(Math.floor(camX), Math.floor(camZ));
+            this.camera.position.set(camX, Math.max(gy + 4.5, groundUnderCam + 3.5), camZ);
+            this.camera.lookAt(ax, gy + 15.5, az + 18);
           } else {
             const a = 0.4 + ease * 1.1;
             const rad = 20 + ease * 6;
@@ -5965,6 +6014,8 @@ class Game {
       if (this.roads) this.roads.update(dt, this.player.pos, this.groundWet);
       if (this.state === 'riding' && this.ride) {
         this.updateRide(dt);
+      } else if (this.state === 'riding' && this.longshipRide) {
+        this.updateLongshipRide(dt);
       } else if (this.state === 'driving') {
         this.driveCam();
       }
@@ -6443,6 +6494,9 @@ class Game {
       // yaw/pitch Euler convention; a bare yaw/pitch pose (debug.photo) sets rotation directly.
       if (p.lookAt) this.camera.lookAt(p.lookAt.x, p.lookAt.y, p.lookAt.z);
       else this.camera.rotation.set(p.pitch, p.yaw, 0);
+    } else if (this.state === 'riding' && this.longshipRide && this._shipCamPos && this._shipLookAt) {
+      this.camera.position.set(this._shipCamPos.x, this._shipCamPos.y, this._shipCamPos.z);
+      this.camera.lookAt(this._shipLookAt.x, this._shipLookAt.y, this._shipLookAt.z);
     } else {
       this.camera.position.set(this.player.pos.x, this.player.pos.y + this.player.eye, this.player.pos.z);
       // D5 Task 2: weariness sways t' camera — a slow additive roll + a touch of pitch
@@ -6549,6 +6603,10 @@ class Game {
         // registered farmer stood by penned stock wi' a dog — offer to muster for market
         this.highlight.visible = false;
         this.ui.interactHint.textContent = '🐑 Press G to muster thi flock for market';
+      } else if (this.era === ERA_VIKING && this.longships && this.longships.nearestShip(this.player.pos.x, this.player.pos.z, 26)) {
+        const ship = this.longships.nearestShip(this.player.pos.x, this.player.pos.z, 26);
+        this.highlight.visible = false;
+        this.ui.interactHint.textContent = `⛵ Press F: Board ${ship.name} (1/2/3 views · F to disembark)`;
       } else {
         this.highlight.visible = false;
         this.ui.interactHint.textContent = '';
@@ -6877,6 +6935,7 @@ class Game {
       trainDist,
       fireCrackle: this._fireCrackle || 0,
       viking: this.era === ERA_VIKING,
+      covered: !!this._covered,
     });
 
     // HUD
@@ -6962,6 +7021,97 @@ class Game {
       }
     }
     this.renderFrame(dt);
+  }
+
+  // ---------------- Rideable Coastal Viking Longships (c. 900 AD) ----------------
+  boardLongship(ship) {
+    if (!ship || !this.world || !this.player) return;
+    this.longshipRide = ship;
+    this.longshipView = 'helm';
+    this._shipYaw = ship.yaw;
+    this._shipCamPos = null;
+    this._shipLookAt = null;
+    this._shipOarT = 0;
+    this._shipCreakT = 1.5;
+    this.hasSailedLongship = true;
+    this.state = 'riding';
+    if (this.audio && this.audio.lurHorn) this.audio.lurHorn(0.24);
+    const note = ship.sailing
+      ? `Aboard <b>${escHtml(ship.name)}</b>! Keys <b>1</b> Helmsman · <b>2</b> Dragon Prow · <b>3</b> Sea-Drone · <b>F / Esc</b> put ashore.`
+      : `Aboard <b>${escHtml(ship.name)}</b> moored off Hvítrbýr! Keys <b>1/2/3</b> camera views · <b>F / Esc</b> return ashore.`;
+    this.ui.toast(note, 6500);
+  }
+
+  setLongshipView(mode) {
+    if (!this.longshipRide) return;
+    this.longshipView = mode;
+    this._shipCamPos = null; // snap cleanly into the new camera vantage
+    const label = mode === 'prow' ? 'Dragon-Prow Lookout' : mode === 'chase' ? 'Sea-Drone Chase' : 'Helmsman Stern';
+    this.ui.toast(`⛵ View: <b>${label}</b>`, 1800);
+  }
+
+  updateLongshipRide(dt) {
+    const ship = this.longshipRide;
+    if (!ship) return;
+    // Smooth angular damping (zero jerk on coastal turns & harbour turnarounds)
+    if (this._shipYaw == null) this._shipYaw = ship.yaw;
+    else {
+      let dY = ship.yaw - this._shipYaw;
+      while (dY > Math.PI) dY -= Math.PI * 2;
+      while (dY < -Math.PI) dY += Math.PI * 2;
+      const step = dY * (1 - Math.exp(-3.2 * dt));
+      const maxStep = 1.2 * dt;
+      this._shipYaw += Math.max(-maxStep, Math.min(maxStep, step));
+    }
+    const pose = longshipCamPose(ship, this.longshipView, this._shipYaw);
+    this.player.pos.x = pose.playerPos.x;
+    this.player.pos.y = pose.playerPos.y;
+    this.player.pos.z = pose.playerPos.z;
+    this.player.vel.x = 0; this.player.vel.y = 0; this.player.vel.z = 0;
+    if (!this._shipCamPos) {
+      this._shipCamPos = { ...pose.cam };
+      this._shipLookAt = { ...pose.lookAt };
+    } else {
+      const k = 1 - Math.exp(-4.5 * dt);
+      this._shipCamPos.x += (pose.cam.x - this._shipCamPos.x) * k;
+      this._shipCamPos.y += (pose.cam.y - this._shipCamPos.y) * k;
+      this._shipCamPos.z += (pose.cam.z - this._shipCamPos.z) * k;
+      this._shipLookAt.x += (pose.lookAt.x - this._shipLookAt.x) * k;
+      this._shipLookAt.y += (pose.lookAt.y - this._shipLookAt.y) * k;
+      this._shipLookAt.z += (pose.lookAt.z - this._shipLookAt.z) * k;
+    }
+    // Spatial oak hull creaks & rhythmic oar splashes while underway
+    if (this.audio) {
+      this._shipCreakT = (this._shipCreakT || 0) - dt;
+      if (this._shipCreakT <= 0) {
+        this._shipCreakT = 3.8 + Math.random() * 4.2;
+        if (this.audio.shipCreak) this.audio.shipCreak(0.14);
+      }
+      if (ship.underway) {
+        this._shipOarT = (this._shipOarT || 0) - dt;
+        if (this._shipOarT <= 0) {
+          this._shipOarT = 1.35;
+          if (this.audio.oarSplash) this.audio.oarSplash(0.11);
+        }
+      }
+    }
+    if (this.ui && this.ui.interactHint) {
+      this.ui.interactHint.textContent = `⛵ ${ship.name}  ·  1 Helmsman  2 Prow  3 Sea-Drone  ·  F / Esc: Ashore`;
+    }
+  }
+
+  leaveLongship() {
+    if (!this.longshipRide) return;
+    const ship = this.longshipRide;
+    const shore = nearestDryShore(this.world && this.world.gen && this.world.gen.geo, ship.x, ship.z);
+    this.longshipRide = null;
+    this._shipYaw = null; this._shipCamPos = null; this._shipLookAt = null;
+    this.player.pos.x = shore.x;
+    this.player.pos.y = shore.y;
+    this.player.pos.z = shore.z;
+    this.player.vel.x = 0; this.player.vel.y = 0; this.player.vel.z = 0;
+    this.state = 'playing';
+    this.ui.toast(`Put safely ashore from <b>${escHtml(ship.name)}</b>.`, 3500);
   }
 
   updateLanterns() {

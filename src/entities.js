@@ -129,6 +129,28 @@ function makeHare() {
   return { group: g, legs, body, head };
 }
 
+// Antlered Red Deer Stag — native woodland grazer of ancient Danelaw & rare shy moorland woods
+function makeRedDeer() {
+  const g = new THREE.Group();
+  g.add(contactShadow(0.60, 0.86));
+  const body = box(0.66, 0.64, 1.38, 0x844926); body.position.set(0, 1.02, 0); g.add(body);
+  const rump = box(0.54, 0.42, 0.24, 0xe4d7be); rump.position.set(0, 1.04, -0.66); g.add(rump);
+  const neck = box(0.32, 0.62, 0.32, 0x8d502b); neck.position.set(0, 1.46, 0.58); neck.rotation.x = 0.34; g.add(neck);
+  const head = box(0.30, 0.30, 0.48, 0x94552f); head.position.set(0, 1.78, 0.80); g.add(head);
+  const snout = box(0.18, 0.16, 0.18, 0x3b2618); snout.position.set(0, 1.72, 1.06); g.add(snout);
+  // Branching bone-ivory antlers (main beams + upper tines)
+  for (const sx of [-1, 1]) {
+    const beam = box(0.07, 0.48, 0.07, 0xd4c39e); beam.position.set(sx * 0.20, 2.12, 0.72); beam.rotation.z = -sx * 0.42; g.add(beam);
+    const tine = box(0.06, 0.28, 0.06, 0xe0d2b0); tine.position.set(sx * 0.32, 2.34, 0.76); tine.rotation.z = -sx * 0.12; g.add(tine);
+    const brow = box(0.05, 0.20, 0.05, 0xd4c39e); brow.position.set(sx * 0.14, 2.06, 0.86); brow.rotation.x = 0.55; g.add(brow);
+  }
+  const legs = [];
+  for (const [x, z] of [[-0.22, 0.48], [0.22, 0.48], [-0.22, -0.48], [0.22, -0.48]]) {
+    const l = box(0.14, 0.82, 0.14, 0x5c341c); l.position.set(x, 0.41, z); g.add(l); legs.push(l);
+  }
+  return { group: g, legs, body, head };
+}
+
 function makeBarghest() {
   const g = new THREE.Group();
   const body = box(0.85, 0.8, 1.5, 0x0c0c10); body.position.y = 0.95; g.add(body);
@@ -1350,6 +1372,11 @@ export const MOB_TYPES = {
     habitat: 'moor', group: [2, 3], // half-wild, but they'll let thee up
     tameable: true, tameFood: [I.BILBERRIES], droveable: true, // feed her bilberries to win her over an' keep her
   },
+  deer: {
+    make: makeRedDeer, hw: 0.48, h: 1.85, hp: 14, speed: 2.0, fleeSpeed: 5.4,
+    hostile: false, drops: [[I.RAW_MUTTON, 1, 2]], cap: 4, name: 'Red Deer Stag',
+    habitat: 'edge', shy: true, shyRadius: 9, fleeFor: 4.5, group: [2, 3],
+  },
   // ---- beasts a body can keep: feed 'em their favourite an' they'll throw their lot in wi' thee ----
   dog: {
     make: makeDog, hw: 0.32, h: 0.85, hp: 12, speed: 2.2, fleeSpeed: 3.0,
@@ -1603,6 +1630,8 @@ export class Entities {
   spawnMob(type, x, y, z) {
     const t = MOB_TYPES[type];
     const model = t.make();
+    // In c. 900 AD Viking Age, crows soar larger as Odin's coastal ravens over Streoneshalh & Óðinsberg
+    if (type === 'crow' && this.world?.gen?.era === 'viking') model.group.scale.setScalar(1.38);
     this.scene.add(model.group);
     const mob = {
       type, t, model,
@@ -1698,10 +1727,11 @@ export class Entities {
       const wts = types.map(k =>
         k === 'sheep' ? 3.5 * winterF                  // t' moor should be thick wi' Swaledales
           : k === 'pony' ? 2.0                         // an' enough ponies that tha can find one
+          : k === 'deer' ? (isViking ? 2.5 : 0.65) * winterF  // antlered red deer abundant in ancient Danelaw woods
           : k === 'cow' ? 1.6 * winterF
           : k === 'curlew' ? (0.5 + spring * 2.5) * winterF  // curlews come back to nest in spring
           : (k === 'grouse' || k === 'pheasant') ? (0.7 + spring * 1.2) * winterF
-          : k === 'crow' ? 1 + (1 - spring) * 0.8      // crows commoner in t' lean months
+          : k === 'crow' ? (isViking ? 1.8 : 1) + (1 - spring) * 0.8 // ravens/crows commoner in Danelaw & lean months
           : 1);
       let r = Math.random() * wts.reduce((a, b) => a + b, 0);
       type = types[types.length - 1];
@@ -3360,6 +3390,7 @@ export class Entities {
 
 export {
   makeSheep,
+  makeRedDeer,
   makeBarghest,
   makeCow,
   makeBull,

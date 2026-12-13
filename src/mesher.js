@@ -252,11 +252,15 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         + '    float csCloud = smoothstep(0.38, 0.62, csFbm(csP));\n'
         + '    reflectedLight.directDiffuse *= 1.0 - csCloud * uCloudShadowAmt;\n'
         + '  }')
-      // [9] Fine-only wet sheen + [6] baked warm lamp light (multiplies by diffuseColor so
-      // stone/cobble/wood texture stays sharp inside every lantern/torch/range pool, both tiers).
+      // [9] Fine-only wet sheen + atmospheric sky-bounce fill (uSheen=0 on Plain → byte-identical)
+      // + [6] baked warm lamp light (multiplies by diffuseColor so stone/cobble/wood texture stays sharp).
       .replace('#include <opaque_fragment>',
         '  float fres = pow(1.0 - max(dot(normalize(normal), normalize(vViewPosition)), 0.0), 3.0);\n'
         + '  outgoingLight += uSheen * wet * fres * uWetSky * isSolidTop * (0.26 + 0.74 * pud);\n'
+        + '  if (uSheen > 0.01) {\n'
+        + '    float skyBounce = (0.35 + 0.65 * clamp(vSnowExp, 0.0, 1.0)) * (1.0 - smoothstep(0.3, 0.95, vSnowUp));\n'
+        + '    outgoingLight += diffuseColor.rgb * uWetSky * (skyBounce * uSheen * 0.14);\n'
+        + '  }\n'
         + '  if (uLampGlow > 0.001 && vLamp > 0.001) {\n'
         + '    float lp = vLamp * (0.52 + 0.48 * vLamp);\n'
         + '    outgoingLight += diffuseColor.rgb * (lp * uLampGlow * vec3(1.32, 0.78, 0.30));\n'
@@ -434,6 +438,11 @@ function addWater(mat) {
       .replace('#include <color_fragment>',
         '#include <color_fragment>\n'
         + '  float ice = uFrozen * vFreeze;\n'
+        // Fine-only coastal water clarity: shallow turquoise-jade bays shifting to deep North Sea slate
+        + '  if (vSurf.x > 0.1 && uFresnel > 0.01) {\n'
+        + '    float cShal = 1.0 - clamp(vSurf.x / 42.0, 0.0, 1.0);\n'
+        + '    diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.86, 0.94, 1.04), diffuseColor.rgb * vec3(0.92, 1.18, 1.14), cShal) * (1.0 - ice) + diffuseColor.rgb * ice;\n'
+        + '  }\n'
         // [D11] beck in spate: peat-brown moorland runoff (strictly on rivers, vSurf.z)
         + '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.33, 0.23, 0.13), vSurf.z * uSpate * 0.52 * (1.0 - ice));\n'
         + '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.88, 0.95), ice);\n'

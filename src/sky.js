@@ -603,6 +603,9 @@ export class Sky {
     this.fogDebug = false; // dev: force t' Great Fog on
     this.gfx = 'plain';  // 'fine' | 'plain' — set by t' game (applyQuality); 'fine' swaps
                          // in ACES-retuned light curves an' a moonlit night below
+    this.ultra = false;  // opt-in Ultra tier (3072px shadows + extended 9-chunk horizon)
+    this.era = '1900';   // '1900' | 'viking' — clear Viking nights reliably display Northern Lights
+    this.auroraBoost = 0;// optional title-vista showcase drive (0 in normal gameplay)
 
     this.sun = new THREE.DirectionalLight(0xfff2dd, 1.0);
     scene.add(this.sun);
@@ -842,13 +845,19 @@ export class Sky {
           // 0 under sky.gfx==='plain' in update() (one line, noted there).
           if (uAurora > 0.001) {
             float northDot = dir.z;                                            // +Z is north (dome dir space)
-            float m = smoothstep(0.0, 0.5, northDot) * smoothstep(0.02, 0.30, dir.y);
+            float m = smoothstep(-0.25, 0.35, northDot) * smoothstep(0.08, 0.24, dir.y) * (1.0 - smoothstep(0.55, 0.85, dir.y));
             float az = atan(dir.x, dir.z);                                     // azimuth about t' zenith
             float streak = fbm(vec2(az * 6.0, uTime * 0.15));
-            float altFrac = clamp(dir.y / 0.6, 0.0, 1.0);                      // 0 base → 1 up t' curtain
-            float curtain = m * streak * pow(1.0 - altFrac, 2.0);
-            vec3 auroraCol = mix(vec3(0.345, 0.816, 0.553), vec3(0.55, 0.10, 0.28), altFrac); // 0x58d68d → dim magenta
-            col += auroraCol * curtain * uAurora * 1.6;
+            float wave2 = fbm(vec2(az * 11.0 - uTime * 0.08, dir.y * 2.5 + uTime * 0.10));
+            float rays = 0.55 + 0.45 * sin(az * 18.0 + uTime * 0.45 + streak * 5.0);
+            float ribbon = smoothstep(0.20, 0.72, streak * 0.65 + wave2 * 0.55) * rays;
+            float altFrac = clamp((dir.y - 0.10) / 0.52, 0.0, 1.0);            // 0 lower emerald rim → 1 violet crown
+            float curtain = m * (0.28 + 0.92 * ribbon) * (0.35 + 0.65 * pow(1.0 - altFrac, 1.15));
+            vec3 auroraLow = vec3(0.18, 1.00, 0.62);                           // vivid emerald-jade lower curtain
+            vec3 auroraMid = vec3(0.14, 0.82, 0.94);                           // boreal electric cyan-teal
+            vec3 auroraTop = vec3(0.66, 0.20, 0.72);                           // shimmering violet-magenta top
+            vec3 auroraCol = mix(mix(auroraLow, auroraMid, smoothstep(0.0, 0.48, altFrac)), auroraTop, smoothstep(0.42, 1.0, altFrac));
+            col += auroraCol * curtain * uAurora * 1.85;
           }
           // horizon fog band: near t' horizon (an' all t' way below it) t' dome holds
           // t' fog colour EXACTLY — bottomColor IS scene.fog.color, both copy t' live
@@ -1215,6 +1224,7 @@ export class Sky {
     this.fogTargetFar = baseFog <= FOG_KNEE
       ? baseFog
       : FOG_KNEE + (baseFog - FOG_KNEE) * ((FOG_FAR_MAX - FOG_KNEE) / (160 - FOG_KNEE));
+    if (this.ultra && baseFog > FOG_KNEE) this.fogTargetFar = Math.min(126, this.fogTargetFar * 1.24);
     this.fogFar += (this.fogTargetFar - this.fogFar) * Math.min(1, dt * 0.5);
     this.scene.fog.far = this.fogFar;
     // Fog is a BAND at t' edge, not a wash ower t' whole view (James 2026-07-03:
@@ -1319,7 +1329,9 @@ export class Sky {
     // ONE-LINE PLAIN CLAMP: change `1` below to `(fine ? 1 : 0)` to keep Plain nights
     // byte-identical (cost is trivial, so it ships on both tiers by default).
     const auroraClear = (1 - grey) * Math.max(0, Math.min(1, -sunY * 3)); // clear × night depth
-    const wantAurora = auroraWindow(Date.now()) * auroraClear * 1;        // ← Plain clamp site
+    const baseAurora = auroraWindow(Date.now()) * auroraClear * 1;        // ← Plain clamp site
+    const eraAurora = (this.auroraBoost > 0 ? this.auroraBoost : (this.era === 'viking' ? 0.82 : 0)) * auroraClear * (fine ? 1 : 0.45);
+    const wantAurora = Math.max(baseAurora, eraAurora);
     this._auroraS += (wantAurora - this._auroraS) * Math.min(1, dt * 0.4); // ~2.5s ease toward target
     cu.uAurora.value = this._auroraS;
 
@@ -1396,8 +1408,9 @@ export class Sky {
     _snapX.crossVectors(_SNAP_UP, _snapZ).normalize();
     _snapY.crossVectors(_snapZ, _snapX);
     const ox = pos.dot(_snapX), oy = pos.dot(_snapY);
-    const dx = Math.round(ox / SHADOW_TEXEL) * SHADOW_TEXEL - ox;
-    const dy = Math.round(oy / SHADOW_TEXEL) * SHADOW_TEXEL - oy;
+    const texel = this.ultra ? (140 / 3072) : SHADOW_TEXEL;
+    const dx = Math.round(ox / texel) * texel - ox;
+    const dy = Math.round(oy / texel) * texel - oy;
     pos.addScaledVector(_snapX, dx).addScaledVector(_snapY, dy);
     tgt.addScaledVector(_snapX, dx).addScaledVector(_snapY, dy);
   }

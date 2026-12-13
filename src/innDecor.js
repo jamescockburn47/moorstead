@@ -227,6 +227,22 @@ function makeGameBoardTexture(game) {
   } else if (game === 'draughts') {
     for (let a = 0; a < 8; a++) for (let b = 0; b < 8; b++) { x.fillStyle = (a + b) % 2 ? '#3a2816' : '#c9a86a'; x.fillRect(a * 16, b * 16, 16, 16); }
     for (const [a, b, col] of [[1, 0, '#1a1208'], [3, 0, '#1a1208'], [5, 2, '#1a1208'], [0, 7, '#efe6cf'], [2, 7, '#efe6cf'], [6, 5, '#efe6cf']]) dot(a * 16 + 8, b * 16 + 8, col);
+  } else if (game === 'hnefatafl') {
+    // Carved dark oak 7x7 Hnefatafl board: gilded rune corners, centre throne, ivory & iron pieces
+    x.fillStyle = '#4c321b'; x.fillRect(6, 6, 116, 116);
+    const cell = 16;
+    for (let r = 0; r < 7; r++) for (let col = 0; col < 7; col++) {
+      const px = 8 + col * cell, py = 8 + r * cell;
+      const isCorner = (r === 0 || r === 6) && (col === 0 || col === 6);
+      const isThrone = r === 3 && col === 3;
+      x.fillStyle = isCorner ? '#7a2c1e' : isThrone ? '#8f6c28' : ((r + col) % 2 ? '#5d3e22' : '#73502e');
+      x.fillRect(px, py, cell - 1, cell - 1);
+      if (isCorner || isThrone) { x.strokeStyle = '#e8c45a'; x.lineWidth = 1.5; x.strokeRect(px + 2, py + 2, cell - 5, cell - 5); }
+    }
+    // King (gold), defenders (ivory), raiders (forged iron)
+    dot(8 + 3 * cell + 8, 8 + 3 * cell + 8, '#f0c84b');
+    for (const [r, col] of [[2, 3], [4, 3], [3, 2], [3, 4]]) dot(8 + col * cell + 8, 8 + r * cell + 8, '#efe6cf');
+    for (const [r, col] of [[0, 3], [1, 3], [5, 3], [6, 3], [3, 0], [3, 1], [3, 5], [3, 6]]) dot(8 + col * cell + 8, 8 + r * cell + 8, '#1e2024');
   } else if (game === 'dominoes') {
     x.fillStyle = '#2f4a2f'; x.fillRect(8, 8, 112, 112); // green baize
     const tile = (px, py, w, h) => { x.fillStyle = '#efe6cf'; x.fillRect(px, py, w, h); x.strokeStyle = '#333'; x.lineWidth = 1; x.strokeRect(px, py, w, h); x.beginPath(); x.moveTo(px, py + h / 2); x.lineTo(px + w, py + h / 2); x.stroke(); };

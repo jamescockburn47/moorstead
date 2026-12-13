@@ -137,32 +137,46 @@ export function sketchFrameGeom(w, h) {
 // Composite the scene canvas into a period sketchbook plate: warm mount, gentle sepia
 // wash, vignette, thin double rule, serif small-caps caption. Returns a PNG data-URL.
 // DOM-only (needs a 2D canvas) — its maths live in sketchFrameGeom, verified headless.
-export function composeSketch(src, place, day) {
+export function composeSketch(src, place, day, era = '1900') {
   const g = sketchFrameGeom(src.width, src.height);
   const c = document.createElement('canvas');
   c.width = g.W; c.height = g.H;
   const x = c.getContext('2d');
-  x.fillStyle = '#ece0c4';                                        // sepia-cream mount
+  const vk = era === 'viking';
+  x.fillStyle = vk ? '#1d150f' : '#ece0c4';                       // charred oak (900 AD) vs sepia-cream (1900)
   x.fillRect(0, 0, g.W, g.H);
   x.drawImage(src, g.photo.x, g.photo.y);
-  x.fillStyle = 'rgba(90,62,24,0.12)';                            // warm wash ower t' plate
+  x.fillStyle = vk ? 'rgba(22,30,44,0.10)' : 'rgba(90,62,24,0.12)';
   x.fillRect(g.photo.x, g.photo.y, g.photo.w, g.photo.h);
   const cx = g.W / 2, cy = g.photo.y + g.photo.h / 2;             // tasteful vignette
   const v = x.createRadialGradient(cx, cy, Math.min(g.photo.w, g.photo.h) * 0.45,
     cx, cy, Math.hypot(g.photo.w, g.photo.h) / 2);
-  v.addColorStop(0, 'rgba(30,18,6,0)');
-  v.addColorStop(1, 'rgba(30,18,6,0.34)');
+  v.addColorStop(0, vk ? 'rgba(10,14,22,0)' : 'rgba(30,18,6,0)');
+  v.addColorStop(1, vk ? 'rgba(10,14,22,0.42)' : 'rgba(30,18,6,0.34)');
   x.fillStyle = v;
   x.fillRect(g.photo.x, g.photo.y, g.photo.w, g.photo.h);
-  x.strokeStyle = '#6b5233';                                      // thin double rule
-  x.lineWidth = 1.5;
+  x.strokeStyle = vk ? '#c99b42' : '#6b5233';                     // rune-gold vs sepia double rule
+  x.lineWidth = vk ? 2 : 1.5;
   x.strokeRect(g.ruleOuter.x + 0.5, g.ruleOuter.y + 0.5, g.ruleOuter.w - 1, g.ruleOuter.h - 1);
   x.lineWidth = 1;
   x.strokeRect(g.ruleInner.x + 0.5, g.ruleInner.y + 0.5, g.ruleInner.w - 1, g.ruleInner.h - 1);
-  x.fillStyle = '#5a4632';
+  if (vk) {
+    // Carved geometric Norse diamond knot accents on the 4 frame corners
+    x.fillStyle = '#d4a94e';
+    const ro = g.ruleOuter;
+    for (const [kx, ky] of [[ro.x, ro.y], [ro.x + ro.w, ro.y], [ro.x, ro.y + ro.h], [ro.x + ro.w, ro.y + ro.h]]) {
+      x.beginPath();
+      x.moveTo(kx, ky - 5); x.lineTo(kx + 5, ky); x.lineTo(kx, ky + 5); x.lineTo(kx - 5, ky);
+      x.closePath(); x.fill();
+    }
+  }
+  x.fillStyle = vk ? '#e5c67a' : '#5a4632';
   x.textAlign = 'center';
   x.font = `small-caps 600 ${g.fontPx}px Georgia, 'Times New Roman', serif`;
-  x.fillText(sketchCaption(place, day), g.caption.x, g.caption.y);
+  const cap = vk
+    ? `${(place && String(place).trim()) || 'Hvítrbýr'} · c. 900 AD · Day ${Math.max(1, Math.round(Number(day) || 1))} · MOORSTEAD`
+    : sketchCaption(place, day);
+  x.fillText(cap, g.caption.x, g.caption.y);
   return c.toDataURL('image/png');
 }
 
@@ -1736,11 +1750,14 @@ export class UI {
 
     this.el('pre', 'game-board', this.gamePanel, escHtml(renderBoard(session)));
 
+    const vk = g.era === 'viking';
     if (session.over) {
-      const resultText = session.result === 'w' ? "Tha's won!" : session.result === 'd' ? "A draw." : "Tha's lost.";
+      const resultText = session.result === 'w' ? (vk ? 'Victory is yours!' : "Tha's won!")
+        : session.result === 'd' ? 'A draw.'
+        : (vk ? 'Defeated.' : "Tha's lost.");
       this.el('div', 'r-needs', this.gamePanel, `<b>${resultText}</b>`);
       const actionRow = this.el('div', 'recipe quest-row', this.gamePanel);
-      const sitBack = this.el('button', 'mc', actionRow, 'Sit back');
+      const sitBack = this.el('button', 'mc', actionRow, vk ? 'Play again' : 'Sit back');
       sitBack.addEventListener('click', () => g.rematchGame());
       const standUp = this.el('button', 'mc', actionRow, 'Stand up');
       standUp.addEventListener('click', () => g.endGameSession('stand-up'));
@@ -1752,7 +1769,7 @@ export class UI {
     // buttons on their go; the NPC's go is a 500ms wait (main.js:applyPlayerMove
     // schedules sessionNpcReply) with nothing to click.
     const playersGo = ENGINES[session.gameId].currentPlayer(session.state) === 0;
-    this.el('div', 'r-needs', this.gamePanel, playersGo ? "Thi go." : "Their go &mdash; wait a moment.");
+    this.el('div', 'r-needs', this.gamePanel, playersGo ? (vk ? 'Your move.' : "Thi go.") : (vk ? 'Opponent is thinking&hellip;' : "Their go &mdash; wait a moment."));
 
     if (playersGo) {
       const moves = ENGINES[session.gameId].legalMoves(session.state);
@@ -1777,7 +1794,7 @@ export class UI {
     const g = this.game;
     const play = (move) => g.applyPlayerMove(move);
 
-    if (session.gameId === 'merrils' || session.gameId === 'draughts') {
+    if (session.gameId === 'merrils' || session.gameId === 'draughts' || session.gameId === 'hnefatafl') {
       // Reset the panel-local from-pick the instant the underlying position
       // changes (keyed on plies, not just gameId) — a stale pick from the
       // PREVIOUS move must never survive into this one, but the picker's own

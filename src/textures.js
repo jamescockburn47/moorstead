@@ -172,16 +172,16 @@ const TILE_PAINTERS = {
   },
   [TILE.HEATHER](p) {
     p.clear();
-    for (let i = 0; i < 7; i++) {
+    for (let i = 0; i < 8; i++) {
       const x = 1 + ((p.rng() * 14) | 0);
-      const h = 6 + ((p.rng() * 7) | 0);
-      for (let y = T - 1; y > T - 1 - h; y--) p.px(x, y, shade(0x4a5530, 0.9 + p.rng() * 0.2));
-      // purple bells up the stem
+      const h = 6 + ((p.rng() * 8) | 0);
+      for (let y = T - 1; y > T - 1 - h; y--) p.px(x, y, shade(0x454f2b, 0.88 + p.rng() * 0.24));
+      // rich multi-tone amethyst, lilac & deep ling bells up the woody stem
       for (let y = T - h; y < T - 2; y += 2) {
-        p.px(x - 1, y, shade(0x9a5f9e, 0.9 + p.rng() * 0.3));
-        p.px(x + 1, y + 1, shade(0xa86fb0, 0.9 + p.rng() * 0.3));
+        p.px(x - 1, y, shade(p.rng() < 0.4 ? 0x86478c : 0xa35fa8, 0.88 + p.rng() * 0.28));
+        p.px(x + 1, y + 1, shade(p.rng() < 0.35 ? 0xb876c4 : 0x9b5498, 0.88 + p.rng() * 0.28));
       }
-      p.px(x, T - 1 - h, shade(0xb87fc0, 1));
+      p.px(x, T - 1 - h, shade(0xc68ad0, 0.96 + p.rng() * 0.1));
     }
   },
   [TILE.BRACKEN](p) {
@@ -224,22 +224,34 @@ const TILE_PAINTERS = {
     }
   },
   [TILE.GRAVEL](p) {
-    p.speckle(0x8a8278, 0.2);
-    p.dots(0x6e675c, 26); p.dots(0xa09888, 20); p.dots(0x5a544a, 12);
+    // River-worn Yorkshire shingle & cobble pebbles with sunlit crowns and shaded crevices
+    p.speckle(0x847c72, 0.14);
+    for (let i = 0; i < 16; i++) {
+      const x = ((p.rng() * 14) | 0), y = ((p.rng() * 14) | 0);
+      const w = p.rng() < 0.5 ? 2 : 3, h = p.rng() < 0.6 ? 2 : 1;
+      const base = p.rng() < 0.35 ? 0x9c9282 : p.rng() < 0.7 ? 0x76726c : 0x8b7e6d;
+      p.rect(x, y, w, h, shade(base, 0.9 + p.rng() * 0.2));
+      p.px(x, y, shade(0xb4aa98, 0.92 + p.rng() * 0.14));
+      if (y + h < T) p.px(x + 1, y + h, shade(0x4e4840, 1));
+    }
+    p.dots(0x635c52, 16); p.dots(0xa9a090, 12);
   },
   [TILE.BEDROCK](p) {
     p.speckle(0x3a3a3a, 0.3);
     p.dots(0x202020, 36); p.dots(0x555555, 20);
   },
   [TILE.THATCH](p) {
-    p.speckle(0xa6863d, 0.12);
-    for (let y = 0; y < T; y += 2) {
+    // Deep layered golden-reed courses with eave under-shadows and silvered weathered stalks
+    p.speckle(0x9e7d36, 0.10);
+    for (let y = 0; y < T; y++) {
       for (let x = 0; x < T; x++) {
-        if (y % 4 === 0 && p.rng() < 0.72) p.px(x, y, shade(0xc2a252, 0.94 + p.rng() * 0.14)); // sunlit reed ridge
-        else if (p.rng() < 0.68) p.px(x, y, shade(0x7c6126, 0.90 + p.rng() * 0.20));           // shadow tuck
+        const course = y % 4;
+        if (course === 0 && p.rng() < 0.80) p.px(x, y, shade(0xc9a854, 0.92 + p.rng() * 0.16));      // sunlit reed ridge
+        else if (course === 1 && p.rng() < 0.55) p.px(x, y, shade(0xb28f40, 0.92 + p.rng() * 0.16)); // mid straw
+        else if (course === 3 && p.rng() < 0.78) p.px(x, y, shade(0x6c521e, 0.88 + p.rng() * 0.20)); // tucked course shadow
       }
     }
-    p.dots(0xb89644, 14);
+    p.dots(0xd4b96c, 12); p.dots(0x85754e, 8);
   },
   [TILE.STONEBRICK](p) {
     // Dressed Yorkshire sandstone ashlar: varied warm/cool block tints, sunlit top bevel, recessed mortar
@@ -397,24 +409,34 @@ const TILE_PAINTERS = {
   },
   [TILE.GORSE](p) {
     p.clear();
-    // a spiky dark bush ablaze wi' yellow flower
-    for (let i = 0; i < 9; i++) {
+    // dense dark evergreen spines crowned with glowing buttercup-gold blossoms
+    for (let i = 0; i < 10; i++) {
       const x = 1 + ((p.rng() * 14) | 0);
       const h = 5 + ((p.rng() * 9) | 0);
       for (let y = T - 1; y > T - 1 - h; y--) {
-        p.px(x, y, shade(0x2e4424, 0.85 + p.rng() * 0.3));
-        if (p.rng() < 0.25) p.px(x + (p.rng() < 0.5 ? -1 : 1), y, shade(0x3a5028, 1));
+        p.px(x, y, shade(0x283e20, 0.85 + p.rng() * 0.3));
+        if (p.rng() < 0.32) p.px(x + (p.rng() < 0.5 ? -1 : 1), y, shade(0x364d26, 1));
       }
-      if (p.rng() < 0.85) {
-        p.px(x, T - h, '#e8c61e');
-        p.px(x + (p.rng() < 0.5 ? -1 : 1), T - h + 1, '#f2d63a');
-        if (p.rng() < 0.5) p.px(x, T - h + 2, '#d4b414');
+      if (p.rng() < 0.9) {
+        p.px(x, T - h, '#f0cc22');
+        p.px(x + (p.rng() < 0.5 ? -1 : 1), T - h + 1, '#fce048');
+        if (p.rng() < 0.6) p.px(x, T - h + 2, '#d6af12');
       }
     }
   },
   [TILE.SAND](p) {
-    p.speckle(0xd2bc8a, 0.12);
-    p.dots(0xbfa770, 22); p.dots(0xe2d0a2, 18); p.dots(0x9a8a5e, 8);
+    // Wind-rippled North Sea beach sand with sunlit wave crests and tiny quartz/shell flecks
+    p.speckle(0xcfb884, 0.08);
+    for (let y = 0; y < T; y++) {
+      const ripple = Math.sin(y * 1.15);
+      for (let x = 0; x < T; x++) {
+        const w = Math.sin((y + Math.sin(x * 0.4) * 0.8) * 1.15);
+        if (w > 0.55 && p.rng() < 0.65) p.px(x, y, shade(0xe4d2a4, 0.95 + p.rng() * 0.08));
+        else if (w < -0.55 && p.rng() < 0.6) p.px(x, y, shade(0xb99f6a, 0.94 + p.rng() * 0.1));
+      }
+      if (ripple > 0.8 && p.rng() < 0.25) p.px((p.rng() * 16) | 0, y, '#efe2be');
+    }
+    p.dots(0x9a885c, 10); p.dots(0xe8d9b2, 10);
   },
   [TILE.WINDOW](p) {
     // four-pane Yorkshire cottage window: dressed stone surround + sill, dark-oak mullions, reflective slate glass

@@ -17,6 +17,7 @@ import * as merrils from './games/merrils.js';
 import * as draughts from './games/draughts.js';
 import * as dominoes from './games/dominoes.js';
 import * as shoveha from './games/shoveha.js';
+import * as hnefatafl from './games/hnefatafl.js';
 import { strSeed } from './noise.js';
 import { relCell } from './innplan.js';
 
@@ -25,6 +26,7 @@ export const ENGINES = {
   [draughts.GAME_ID]: draughts,
   [dominoes.GAME_ID]: dominoes,
   [shoveha.GAME_ID]: shoveha,
+  [hnefatafl.GAME_ID]: hnefatafl,
 };
 
 export function gameLabel(gameId) {
@@ -238,11 +240,33 @@ function renderShoveha(state) {
   return rows.join('\n');
 }
 
+function renderHnefatafl(state) {
+  const rows = ['    a b c d e f g'];
+  for (let r = 0; r < 7; r++) {
+    let line = ` ${7 - r}  `;
+    for (let c = 0; c < 7; c++) {
+      const idx = r * 7 + c;
+      const p = state.board[idx];
+      let ch = '·';
+      if (p === 'K') ch = '♔';
+      else if (p === 'D') ch = '○';
+      else if (p === 'A') ch = '●';
+      else if ((r === 0 || r === 6) && (c === 0 || c === 6)) ch = '❖';
+      else if (r === 3 && c === 3) ch = '┼';
+      line += ch + ' ';
+    }
+    rows.push(line.trimEnd());
+  }
+  rows.push('♔ King + ○ Housecarls (thee) → escape to ❖ corner · ● Raiders');
+  return rows.join('\n');
+}
+
 const RENDERERS = {
   [merrils.GAME_ID]: renderMerrils,
   [draughts.GAME_ID]: renderDraughts,
   [dominoes.GAME_ID]: renderDominoes,
   [shoveha.GAME_ID]: renderShoveha,
+  [hnefatafl.GAME_ID]: renderHnefatafl,
 };
 
 // renderBoard(session) -> non-empty string, the board for the panel's <pre>.

@@ -12,8 +12,9 @@ import {
 } from '../src/era.js';
 import { Gen, MOORS_SEED, isMoorsSeed } from '../src/worldgen.js';
 import { B, WATER_LEVEL } from '../src/defs.js';
-import { buildCoastalRoute, longshipSchedule, whitbyAnchorSpot } from '../src/longship.js';
-import { WARDROBE, OUTFIT_BOXES, canonicalRole } from '../src/entities.js';
+import { buildCoastalRoute, longshipSchedule, whitbyAnchorSpot, longshipCamPose, nearestDryShore } from '../src/longship.js';
+import { WARDROBE, OUTFIT_BOXES, canonicalRole, MOB_TYPES, makeRedDeer } from '../src/entities.js';
+import * as hnefatafl from '../src/games/hnefatafl.js';
 import { isBairnsRoom, isChildrensWorld, isVikingRoom, baseRoom } from '../src/rooms.js';
 import { NPC_CATALOGUE } from '../src/freeplay/npc-catalogue.js';
 
@@ -142,5 +143,40 @@ for (let x = 1200; x < 1600; x += 4) {
   }
 }
 ok(wallsV === 0 && walls19 > 0, `Zero enclosure drystone walls in 900 AD (Viking=${wallsV}, 1900=${walls19})`);
+
+// 10. Rideable Longship Voyage Mode: 3 camera poses & safe dry-shore disembark
+for (const mode of ['helm', 'prow', 'chase']) {
+  const pose = longshipCamPose({ x: s0.x, y: WATER_LEVEL + 0.14, z: s0.z, yaw: s0.yaw }, mode);
+  ok(Number.isFinite(pose.cam.x) && Number.isFinite(pose.lookAt.z) && pose.cam.y > WATER_LEVEL + 2, `longshipCamPose(${mode}) valid`);
+}
+const shore = nearestDryShore(genV.geo, anchor.x, anchor.z);
+ok(shore && genV.geo.height(Math.floor(shore.x), Math.floor(shore.z)) >= WATER_LEVEL + 1, `nearestDryShore finds solid land (${Math.round(shore.x)},${Math.round(shore.z)})`);
+
+// 11. Authentic Hnefatafl (7x7 Viking Chess): rules, custodian capture, corner win & Mead Hall tables
+{
+  const st0 = hnefatafl.initState(42);
+  const m0 = hnefatafl.legalMoves(st0);
+  ok(m0.length > 0 && st0.board[24] === 'K', `Hnefatafl initialises King on throne with ${m0.length} legal moves`);
+  // Corner escape win
+  const escBoard = new Array(49).fill(null);
+  escBoard[1] = 'K'; escBoard[45] = 'A';
+  const escSt = hnefatafl.applyMove({ board: escBoard, turn: 0, pliesSinceCapture: 0 }, { from: 'b7', to: 'a7' });
+  ok(hnefatafl.winner(escSt) === 0, 'Hnefatafl King reaching corner a7 wins for Defenders');
+  // Custodian capture: Defender moves to sandwich an Attacker against another Defender
+  const capBoard = new Array(49).fill(null);
+  capBoard[24] = 'K'; capBoard[16] = 'D'; capBoard[15] = 'A'; capBoard[7] = 'D';
+  const capSt = hnefatafl.applyMove({ board: capBoard, turn: 0, pliesSinceCapture: 0 }, { from: 'a6', to: 'a5' });
+  ok(capSt.board[15] === null, 'Hnefatafl custodian capture removes sandwiched Raider');
+  // Mead Hall tables carry Hnefatafl in Viking mode
+  const vkHall = genV.inns.get('Grosmont');
+  ok(vkHall && vkHall.parlour.tables.some(t => t.game === 'hnefatafl'), 'Viking Mead Hall tables include playable Hnefatafl');
+}
+
+// 12. Antlered Red Deer model & spawn registration
+{
+  ok(!!MOB_TYPES.deer && MOB_TYPES.deer.cap === 4 && MOB_TYPES.deer.name === 'Red Deer Stag', 'Red Deer Stag registered in MOB_TYPES');
+  const dm = makeRedDeer();
+  ok(dm && dm.group && dm.group.children.length >= 12 && dm.legs.length === 4, `makeRedDeer builds antlered stag mesh (${dm?.group?.children?.length} parts)`);
+}
 
 console.log(`verify-viking: ${pass} passed, 0 failed`);

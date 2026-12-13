@@ -372,7 +372,7 @@ export class LongshipFleet {
       if (s.underway && emitWake && rippleLayer && typeof rippleLayer.spawn === 'function') {
         const backX = s.x - Math.sin(s.yaw) * 6.5;
         const backZ = s.z - Math.cos(s.yaw) * 6.5;
-        rippleLayer.spawn(backX, backZ, 1.35);
+        rippleLayer.spawn(backX, WATER_LEVEL + 0.89, backZ, 2.2);
       }
       if (s.underway && playerPos && audio && typeof audio.lurHorn === 'function' && this._hornCooldown <= 0) {
         const d = Math.hypot(playerPos.x - s.x, playerPos.z - s.z);
@@ -416,4 +416,52 @@ export class LongshipFleet {
     }
     this.ships.length = 0;
   }
+}
+
+// Pure camera pose calculator for Rideable Coastal Longship Voyage Mode (3 views).
+// Node-safe for verify scripts; main.js applies exponential damping on top.
+export function longshipCamPose(ship, viewMode = 'helm', yaw = ship.yaw) {
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  const sy = ship.y != null ? ship.y : WATER_LEVEL + 0.14;
+  const playerPos = { x: ship.x - fx * 3.4, y: sy + 1.5, z: ship.z - fz * 3.4 };
+  if (viewMode === 'prow') {
+    return {
+      playerPos,
+      cam: { x: ship.x + fx * 5.2, y: sy + 3.4, z: ship.z + fz * 5.2 },
+      lookAt: { x: ship.x + fx * 28, y: sy + 2.2, z: ship.z + fz * 28 },
+    };
+  }
+  if (viewMode === 'chase') {
+    return {
+      playerPos,
+      cam: { x: ship.x - fx * 14.5 + rx * 9.5, y: sy + 8.2, z: ship.z - fz * 14.5 + rz * 9.5 },
+      lookAt: { x: ship.x + fx * 2.5, y: sy + 3.1, z: ship.z + fz * 2.5 },
+    };
+  }
+  // default 'helm': standing by the steering oar looking past oarsmen, sail & dragon figurehead
+  return {
+    playerPos,
+    cam: { x: ship.x - fx * 5.6 + rx * 1.15, y: sy + 3.9, z: ship.z - fz * 5.6 + rz * 1.15 },
+    lookAt: { x: ship.x + fx * 18, y: sy + 2.9, z: ship.z + fz * 18 },
+  };
+}
+
+// Find the closest dry walkable coastal land so disembarking a longship never drops the player in deep sea.
+export function nearestDryShore(geo, x, z) {
+  if (!geo || typeof geo.height !== 'function') return { x: Math.round(x), y: WATER_LEVEL + 3, z: Math.round(z) };
+  for (let r = 6; r <= 120; r += 4) {
+    for (let a = 0; a < 360; a += 20) {
+      const rad = a * Math.PI / 180;
+      const px = Math.round(x + Math.cos(rad) * r);
+      const pz = Math.round(z + Math.sin(rad) * r);
+      const h = geo.height(px, pz);
+      if (h >= WATER_LEVEL + 1 && (typeof geo.coastT !== 'function' || geo.coastT(px, pz) < 0.65)) {
+        return { x: px + 0.5, y: h + 1.5, z: pz + 0.5 };
+      }
+    }
+  }
+  const w = (geo.villages || []).find(v => v.name === 'Whitby') || geo.village || { x: 0, z: 0 };
+  const h = geo.height(Math.floor(w.x), Math.floor(w.z));
+  return { x: w.x + 0.5, y: h + 2, z: w.z + 0.5 };
 }

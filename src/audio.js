@@ -45,14 +45,18 @@ export class AudioEngine {
     this.windSrc.start();
     this.windFilter = windFilter;
 
-    // ---- rain: noise -> highpass ----
+    // ---- rain: noise -> highpass -> indoor-muffling lowpass ----
     this.rainSrc = this.ctx.createBufferSource();
     this.rainSrc.buffer = this.noiseBuf; this.rainSrc.loop = true;
     const rainFilter = this.ctx.createBiquadFilter();
     rainFilter.type = 'highpass'; rainFilter.frequency.value = 2600;
+    const rainLP = this.ctx.createBiquadFilter();
+    rainLP.type = 'lowpass'; rainLP.frequency.value = 14000;
     this.rainGain = this.ctx.createGain(); this.rainGain.gain.value = 0;
-    this.rainSrc.connect(rainFilter).connect(this.rainGain).connect(this.master);
+    this.rainSrc.connect(rainFilter).connect(rainLP).connect(this.rainGain).connect(this.master);
     this.rainSrc.start();
+    this.rainFilter = rainFilter;
+    this.rainLP = rainLP;
 
     // ---- beck: a brighter, babblin' watter ----
     this.beckSrc = this.ctx.createBufferSource();
@@ -108,16 +112,19 @@ export class AudioEngine {
   // call each frame
   update(dt, { rain = 0, windiness = 0.5, isNight = false, nearSheep = false, dread = 0,
                season = null, nearWater = 0, onCoast = 0, nearInn = 0, trainDist = null,
-               fireCrackle = 0, viking = false }) {
+               fireCrackle = 0, viking = false, covered = false }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.dread = dread;
     this._wintry = season ? season.warmth < -0.35 : false; // curlews/lambs/frogs fall silent in deep winter
-    // gusts — dread stills t' wind a touch
-    const gust = (0.045 + windiness * 0.06 + Math.sin(t * 0.37) * 0.02 + Math.sin(t * 0.13 + 2) * 0.018) * (1 - dread * 0.35);
-    this.windGain.gain.setTargetAtTime(Math.max(0.02, gust), t, 0.5);
-    this.windFilter.frequency.setTargetAtTime(280 + Math.sin(t * 0.21) * 120, t, 0.8);
-    this.rainGain.gain.setTargetAtTime(rain * 0.10, t, 1.0);
+    // Spatial indoor muffling: under a thatch/slate roof, rain drops to a cosy warm patter and wind softens
+    const indoorWindMul = covered ? 0.42 : 1.0;
+    const gust = (0.045 + windiness * 0.06 + Math.sin(t * 0.37) * 0.02 + Math.sin(t * 0.13 + 2) * 0.018) * (1 - dread * 0.35) * indoorWindMul;
+    this.windGain.gain.setTargetAtTime(Math.max(0.012, gust), t, 0.5);
+    this.windFilter.frequency.setTargetAtTime((covered ? 185 : 280) + Math.sin(t * 0.21) * (covered ? 55 : 120), t, 0.8);
+    this.rainGain.gain.setTargetAtTime(rain * (covered ? 0.048 : 0.10), t, 0.65);
+    if (this.rainFilter) this.rainFilter.frequency.setTargetAtTime(covered ? 420 : 2600, t, 0.5);
+    if (this.rainLP) this.rainLP.frequency.setTargetAtTime(covered ? 850 : 14000, t, 0.5);
 
     // continuous beds: t' beck, t' sea swell, an' t' tap-room murmur
     this.beckGain.gain.setTargetAtTime(nearWater * 0.075, t, 0.6);
@@ -785,5 +792,32 @@ export class AudioEngine {
       o.connect(g).connect(lp);
       o.start(t0); o.stop(t0 + 2.55);
     }
+  }
+  // Procedural oak-hull timber groan when sailing a Viking longship
+  shipCreak(vol = 0.14) {
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    const dur = 0.55 + Math.random() * 0.35;
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    const base = 95 + Math.random() * 45;
+    o.frequency.setValueAtTime(base, t0);
+    o.frequency.linearRampToValueAtTime(base * 1.28, t0 + dur * 0.45);
+    o.frequency.exponentialRampToValueAtTime(base * 0.78, t0 + dur);
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 220 + Math.random() * 80; bp.Q.value = 5;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.14);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(bp).connect(g).connect(this.master);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  // Procedural rhythmic oar-dip & saltwater foam splash
+  oarSplash(vol = 0.12) {
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    this.noiseBurst(t0, 0.22, vol, 850 + Math.random() * 250, 'bandpass');
+    this.noiseBurst(t0 + 0.08, 0.18, vol * 0.65, 1600, 'highpass');
   }
 }

@@ -44,6 +44,8 @@ const INN_NAMES = {
   Egton: 'Postgate',
 };
 const GAMES = ['merrils', 'draughts', 'dominoes', 'shoveha'];
+// Authentic 9th-10th century Danelaw board games: Hnefatafl (King's Table) & Nine Men's Morris (Gokstad ship)
+const VIKING_GAMES = ['hnefatafl', 'merrils', 'hnefatafl', 'merrils'];
 
 const RAIL_CLEAR = 13;     // centre-to-nearest-rail: the whole footprint + forecourt clears the line
 const STATION_CLEAR = 26;  // centre-to-station: well clear of the platform/station building
@@ -125,7 +127,7 @@ export function innPlan(geo, villageName, seed) {
     { f: 5, l: -1 }, { f: 8, l: 2 },   // tap room
     { f: 4, l: -7 }, { f: 6, l: -6 },  // games room
   ];
-  const games = [...GAMES];
+  const games = [...(geo.era === 'viking' ? VIKING_GAMES : GAMES)];
   const tables = slots.map(s => ({ ...s, game: games.splice(Math.floor(rng() * games.length), 1)[0] }));
 
   // furnish: parlour furniture + seasonal mounts, all in (f,l). No RNG draws here

@@ -1730,6 +1730,17 @@ export class Quests {
       if (g.player && g.player.name) parts.push(`The stranger speaking to you is named ${g.player.name}.`);
       if (g.season && g.season.season) parts.push(`Season: ${g.season.season}.`);
       if (villager.activity) parts.push(`Right now you are ${vikingActivityText(villager.activity)}.`);
+      // Live 4B AI Skald Saga Composer: inject real player exploits so the Skald sings a bespoke stanza!
+      if ((villager.role || '').toLowerCase() === 'skald') {
+        const pname = (g.player && g.player.name) || 'the Wanderer';
+        const silver = g.player ? Math.floor((g.player.pence || 0) / 2) : 0;
+        const sailed = g.hasSailedLongship ? 'has sailed the North Sea aboard a dragon-prowed Drakkar' : 'has not yet sailed a coastal Drakkar';
+        const tafl = g.player && g.player.gameRecord && g.player.gameRecord.games && g.player.gameRecord.games.hnefatafl
+          ? `has played Hnefatafl at the Mead Hall (${g.player.gameRecord.games.hnefatafl.w || 0} wins)`
+          : 'has yet to test their wits at Hnefatafl in the Mead Hall';
+        const built = g.world && g.world.edits ? g.world.edits.size : 0;
+        parts.push(`SKALD SAGA BRIEF: You are a Norse Skald. Live deeds of ${pname}: Day ${g.sky ? g.sky.day : 1} in ${town}, carries ${silver} øre of hacksilver, placed/shaped ${built} blocks of timber & stone, ${sailed}, and ${tafl}. If ${pname} asks for a song, poem, or saga — or on a grand greeting — weave a vivid, original 4-line alliterative Viking saga stanza celebrating their real deeds above.`);
+      }
       const lore = loreFor(who, 2, { day: g.sky.day, nearTags: this.nearTags(), seed: g.seed & 0xff, era: ERA_VIKING });
       if (lore.length) {
         parts.push('Local Danelaw knowledge (mention at most one naturally if relevant):\n- ' + lore.map(l => l.text).join('\n- '));
@@ -1960,6 +1971,35 @@ export class Quests {
   trackerLines() {
     const p = this.game.player.pos;
     const v = this.geo.village;
+    // Authentic c. 900 AD Viking Age questline: "The Silver of Jórvík"
+    if (this.game && this.game.era === ERA_VIKING) {
+      const pl = this.game.player;
+      const hasTimber = (pl.countItem(B.LOG) + pl.countItem(B.PLANKS) + (this.game.world?.edits?.size || 0)) >= 4;
+      const hasIron = (pl.countItem(I.IRON_INGOT) + pl.countItem(I.I_PICK) + pl.countItem(I.I_AXE) + pl.countItem(I.I_SWORD)) >= 1;
+      const sailed = !!this.game.hasSailedLongship;
+      const taflRec = pl.gameRecord && pl.gameRecord.games && pl.gameRecord.games.hnefatafl;
+      const playedTafl = !!(taflRec && ((taflRec.w || 0) + (taflRec.l || 0) + (taflRec.d || 0) > 0));
+      const whitby = (this.geo.villages || []).find(t => t.name === 'Whitby') || v;
+      const hall = (this.geo.villages || []).find(t => t.name === 'Danby' || t.name === 'Grosmont') || v;
+      const bearingTo = (tx, tz) => {
+        const dx = tx - p.x, dz = tz - p.z;
+        const d = Math.hypot(dx, dz) | 0;
+        return d > 28 ? ` — ${compassDir(dx, dz)} · ${d}m` : '';
+      };
+      if (!hasTimber) {
+        return [{ title: 'The Silver of Jórvík · I', text: 'Fell oak or build your timber shelter (gather/place 4 timber)', arc: true }];
+      }
+      if (!sailed) {
+        return [{ title: 'The Silver of Jórvík · II', text: `Journey to Hvítrbýr shore & press F to board a Drakkar longship${bearingTo(whitby.x, whitby.z)}`, arc: true }];
+      }
+      if (!playedTafl) {
+        return [{ title: 'The Silver of Jórvík · III', text: `Enter a Mead Hall & play a match of Hnefatafl${bearingTo(hall.x, hall.z)}`, arc: true }];
+      }
+      if (!hasIron) {
+        return [{ title: 'The Silver of Jórvík · IV', text: 'Smelt bog-iron at a hearth firepit into an iron ingot or blade', arc: true }];
+      }
+      return [{ title: 'The Silver of Jórvík · V', text: `Seek Skald Gunnar at Hvítrbýr (T) to hear your deeds sung in verse${bearingTo(whitby.x, whitby.z)}`, arc: true }];
+    }
     return this.active.map(inst => {
       let s = inst.state === 'return'
         ? { objective: `Back to ${this.dispName(inst.turnIn)} in Moorstead`, x: v.x, z: v.z, r: 10 }
