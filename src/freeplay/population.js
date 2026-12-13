@@ -1,10 +1,14 @@
-// Living village & player-spawned town life: realistic obstacle-aware strolling,
-// mounted horse riders, neighbour socializing, blast recovery, and AI speech hooks.
+// Living village & player-spawned town life: uses the centralized mobMotion navigation
+// engine (shared with Victorian 1900, Viking 900 AD & Multiplayer), mounted horse riders,
+// neighbour socializing, blast recovery, and AI speech hooks.
 import * as THREE from 'three';
 import { mulberry32, strSeed } from '../noise.js';
+import { unstick } from '../physics.js';
+import { steerAroundObstacles, stepGroundedMob } from '../mobMotion.js';
 import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
+import { pickNpc, findNearestTalkable } from './npc-pick.js';
 
 const CAPACITY = 56, RANGE = 130;
 const KINDS = ['villager', 'villager', 'villager', 'villager', 'sheep', 'sheep', 'sheep', 'sheep', 'cow', 'dog'];
@@ -15,6 +19,14 @@ function angleLerp(cur, target, t) {
   while (d > Math.PI) d -= Math.PI * 2;
   while (d < -Math.PI) d += Math.PI * 2;
   return cur + d * Math.min(1, t);
+}
+
+function bodyDims(spec) {
+  return {
+    hw: spec?.mounted ? 0.46 : spec?.animal ? 0.4 : 0.3,
+    h: spec?.mounted ? 2.3 : spec?.animal ? 1.1 : 1.7,
+    vel: { x: 0, y: 0, z: 0 }, onGround: true, passGate: !spec?.animal,
+  };
 }
 
 export class FreeplayPopulation {
@@ -37,7 +49,7 @@ export class FreeplayPopulation {
           animal: !!spec?.animal, name: defaultNpcName(role, `${village.name}:${i}`),
           home, pos: null, rig: null, phase: random() * Math.PI * 2, yaw: random() * Math.PI * 2,
           state: 'stroll', timer: 1 + random() * 4, goal: null, partner: null, socialCool: 0,
-          launch: null, recovery: 0, moved: 0, talking: false,
+          launch: null, recovery: 0, moved: 0, talking: false, ...bodyDims(spec),
         });
       }
     }
@@ -69,7 +81,7 @@ export class FreeplayPopulation {
         home: { x: data.home[0] + 0.5, y: data.home[1], z: data.home[2] + 0.5 },
         pos: null, rig: null, phase: rng() * Math.PI * 2, yaw: rng() * Math.PI * 2,
         state: 'pause', timer: 1.5 + rng() * 2, goal: null, partner: null, socialCool: 0,
-        launch: null, recovery: 0, moved: 0, talking: false,
+        launch: null, recovery: 0, moved: 0, talking: false, ...bodyDims(spec),
       });
     }
     this.refresh = 0;
@@ -93,8 +105,11 @@ export class FreeplayPopulation {
       const ground = nearbySurface(this.world, site.x, site.z);
       if (!ground) continue;
       m.pos = new THREE.Vector3(ground.x, ground.y, ground.z);
+      m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true;
       const spec = npcRoleById(m.role);
-      m.rig = this.models.acquire(m.custom ? m.role : m.kind, m.variant, m.custom ? m.name : '', m.custom ? (spec?.name || m.role) : '');
+      const label = m.animal ? '' : m.name;
+      const roleLabel = m.animal ? '' : (spec?.name || m.role);
+      m.rig = this.models.acquire(m.custom ? m.role : m.kind, m.variant, label, roleLabel);
       m.rig.group.name = `freeplay:${m.id}`;
       m.rig.group.position.copy(m.pos);
       m.rig.group.rotation.y = m.yaw;
@@ -142,11 +157,11 @@ export class FreeplayPopulation {
 
   _steer(m, dt, playerPos) {
     if (m.socialCool > 0) m.socialCool -= dt;
+    const settle = () => stepGroundedMob(this.world, m, 0, 0, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
     if (m.talking) {
       if (playerPos) m.yaw = angleLerp(m.yaw, Math.atan2(playerPos.x - m.pos.x, playerPos.z - m.pos.z), dt * 6);
-      return;
+      settle(); return;
     }
-    // Socialize pause with another townsperson
     if (m.state === 'social') {
       const p = m.partner;
       m.timer -= dt;
@@ -155,9 +170,8 @@ export class FreeplayPopulation {
       } else {
         m.yaw = angleLerp(m.yaw, Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z), dt * 5);
       }
-      return;
+      settle(); return;
     }
-    // Pause and look around / glance at a nearby player
     if (m.state === 'pause') {
       m.timer -= dt;
       if (!m.animal && playerPos && Math.hypot(playerPos.x - m.pos.x, playerPos.z - m.pos.z) < 6) {
@@ -166,34 +180,30 @@ export class FreeplayPopulation {
       if (m.timer <= 0) {
         m.state = 'stroll'; m.goal = this._pickGoal(m); m.timer = 7 + (m.phase % 6);
       }
-      return;
+      settle(); return;
     }
-    // Strolling toward a walkable waypoint with obstacle steering
+    // Strolling via the centralized mobMotion 3D steering + smooth 1-block climbing engine
     const spec = npcRoleById(m.role);
     const speed = spec?.speed || 1.45;
     m.timer -= dt;
     if (!m.goal || m.timer <= 0 || Math.hypot(m.goal.x - m.pos.x, m.goal.z - m.pos.z) < 1.35) {
       m.state = 'pause'; m.goal = null; m.timer = 2.2 + (m.phase % 4.5);
-      return;
+      settle(); return;
     }
     const baseAng = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z);
-    let chosen = null, nextY = null;
-    for (const off of [0, 0.5, -0.5, 1.0, -1.0, 1.6, -1.6]) {
-      const a = baseAng + off;
-      const nx = m.pos.x + Math.sin(a) * dt * speed;
-      const nz = m.pos.z + Math.cos(a) * dt * speed;
-      const lookX = m.pos.x + Math.sin(a) * 0.65, lookZ = m.pos.z + Math.cos(a) * 0.65;
-      const gAhead = safeSurface(this.world, lookX, lookZ);
-      const gStep = safeSurface(this.world, nx, nz);
-      if (gAhead != null && gStep != null && Math.abs(gAhead - m.pos.y) <= 1.15 && Math.abs(gStep - m.pos.y) <= 1.15) {
-        chosen = a; nextY = gStep; break;
-      }
+    const steered = steerAroundObstacles(this.world, m, baseAng, {
+      isAnimal: m.animal, climbBuilt: !m.animal, ford: false, dt,
+    });
+    if (steered.blocked || steered.heading == null) {
+      m.goal = null; m.state = 'pause'; m.timer = 1.5; settle(); return;
     }
-    if (chosen == null) { m.goal = null; m.state = 'pause'; m.timer = 1.5; return; }
-    const dx = Math.sin(chosen) * dt * speed, dz = Math.cos(chosen) * dt * speed;
-    m.pos.x += dx; m.pos.z += dz; m.pos.y = nextY;
-    m.moved += Math.hypot(dx, dz);
-    m.yaw = angleLerp(m.yaw, chosen, dt * 8);
+    const vx = Math.sin(steered.heading) * speed, vz = Math.cos(steered.heading) * speed;
+    const res = stepGroundedMob(this.world, m, vx, vz, dt, {
+      isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false,
+    });
+    m.moved += res.moved;
+    m.yaw = angleLerp(m.yaw, steered.heading, dt * 8);
+    if (m._stuckT > 2.0) { m.goal = null; m.state = 'pause'; m.timer = 1.2; m._stuckT = 0; }
   }
 
   _scanSocial() {
@@ -226,19 +236,18 @@ export class FreeplayPopulation {
       rig.group.rotation.z = Math.sin(t * Math.PI) * Math.PI * 2 * launch.spin;
       if (t === 1) {
         const landing = nearbySurface(this.world, pos.x, pos.z);
-        if (landing) { pos.set(landing.x, landing.y, landing.z); m.recovery = 1.5; m.launch = null; }
+        if (landing) { pos.set(landing.x, landing.y, landing.z); m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true; m.recovery = 1.5; m.launch = null; }
       }
     } else {
-      const ground = safeSurface(this.world, pos.x, pos.z);
-      if (ground == null) {
+      unstick(this.world, m);
+      if (pos.y < 1) {
         const nearby = nearbySurface(this.world, pos.x, pos.z);
-        if (nearby) pos.set(nearby.x, nearby.y, nearby.z);
+        if (nearby) { pos.set(nearby.x, nearby.y, nearby.z); m.vel.y = 0; m.onGround = true; }
         else rig.group.visible = false;
       } else {
-        pos.y = Math.max(ground, pos.y - dt * 18);
-        if (pos.y < ground) pos.y = ground;
         m.recovery = Math.max(0, m.recovery - dt);
-        if (!m.recovery) this._steer(m, dt, playerPos);
+        if (m.recovery) stepGroundedMob(this.world, m, 0, 0, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
+        else this._steer(m, dt, playerPos);
       }
       rig.group.rotation.z = m.recovery ? Math.sin(m.recovery * 10) * .1 : 0;
     }
@@ -250,23 +259,8 @@ export class FreeplayPopulation {
     rig.group.position.copy(pos);
   }
 
-  nearestTalkable(playerPos, camDir = null, maxDist = 9) {
-    if (!playerPos) return null;
-    let best = null, bestScore = Infinity;
-    for (const m of this.allMembers()) {
-      if (!m.rig || !m.pos || m.animal || m.launch) continue;
-      const dx = m.pos.x - playerPos.x, dy = m.pos.y + 1.2 - (playerPos.y + 1.6), dz = m.pos.z - playerPos.z;
-      const dist = Math.hypot(dx, dz);
-      if (dist > maxDist || Math.abs(dy) > 5) continue;
-      let score = dist;
-      if (camDir) {
-        const dot = (dx * camDir.x + dz * camDir.z) / Math.max(0.01, dist);
-        if (dot > 0.45) score *= (1.1 - dot * 0.5); // favour NPCs the player is facing
-      }
-      if (score < bestScore) { bestScore = score; best = m; }
-    }
-    return best;
-  }
+  pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers(), origin, dir, maxDist); }
+  nearestTalkable(playerPos, camDir = null, maxDist = 16) { return findNearestTalkable(this.allMembers(), playerPos, camDir, maxDist); }
 
   update(dt, playerPos) {
     if (this.disposed || !playerPos || !Number.isFinite(dt) || dt < 0) return;

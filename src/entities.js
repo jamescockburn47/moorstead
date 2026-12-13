@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { B, I, BLOCKS, isSolid } from './defs.js';
 import { FARM_THRESHOLD } from './economy.js';
 import { moveEntity, boxCollides } from './physics.js';
+import { stepUpOneBlock, steerAroundObstacles, stepGroundedMob } from './mobMotion.js';
 import { getIconURL, tileColor } from './textures.js';
 import { hash2i } from './noise.js';
 import { TAME_GOAL, FOLLOW_RANGE, feedTrust, chooseName } from './pets.js';
@@ -2894,6 +2895,25 @@ export class Entities {
         }
       }
 
+      // Centralized 3D obstacle avoidance for land animals: curve smoothly around cottage walls,
+      // fences, and drystone barriers while walking straight up 1-block climbable terrain steps.
+      if (!t.fly && mob.type !== 'coble' && speed > 0.05 && (Math.abs(wishX) > 0.1 || Math.abs(wishZ) > 0.1)) {
+        const steered = steerAroundObstacles(this.world, mob, Math.atan2(wishX, wishZ), {
+          isAnimal: isAnimal(mob),
+          climbBuilt: false,
+          ford: false,
+          dt,
+        });
+        if (!steered.blocked && steered.heading != null) {
+          wishX = Math.sin(steered.heading);
+          wishZ = Math.cos(steered.heading);
+          if (mob.state === 'wander' && steered.detour) mob.wanderYaw = Math.atan2(wishZ, wishX);
+        } else {
+          wishX = 0; wishZ = 0; speed = 0;
+          if (mob.state === 'wander') mob.stateTimer = Math.min(mob.stateTimer, 0.35);
+        }
+      }
+
       mob.vel.x += (wishX * speed - mob.vel.x) * Math.min(1, 10 * dt);
       mob.vel.z += (wishZ * speed - mob.vel.z) * Math.min(1, 10 * dt);
 
@@ -2947,21 +2967,18 @@ export class Entities {
         mob.vel.y -= GRAVITY * dt;
       }
       const preX = mob.pos.x, preZ = mob.pos.z;
+      const preVx = mob.vel.x, preVz = mob.vel.z;
       moveEntity(this.world, mob, dt);
-      // SMOOTH step-up a single block — glide onto the step, never a ballistic hop, so beasts
-      // don't bounce their way over the moor's uneven ground. A penned beast still won't step a
-      // built barrier (wall/hurdle/gate), so walls and folds hold stock; terrain steps, people
-      // cross open ground freely.
+      // Centralized smooth 1-block step-up (src/mobMotion.js): climbs single blocks cleanly in
+      // all 4 directions + diagonals without bouncing or slipping off, while stock barriers
+      // (fences, gates, drystone cobble walls) still hold penned livestock.
       if (mob.hitWall && mob.onGround && (Math.abs(wishX) > 0.1 || Math.abs(wishZ) > 0.1)) {
-        const ax = Math.floor(mob.pos.x + wishX * 0.6), az = Math.floor(mob.pos.z + wishZ * 0.6);
-        const ahead = this.world.getBlock(ax, Math.floor(mob.pos.y) + 1, az);
-        if (!(isAnimal(mob) && isBarrier(ahead))) {
-          const tx = preX + wishX * dt, tz = preZ + wishZ * dt, ty = mob.pos.y + 1.0, pg = mob.passGate;
-          if (!boxCollides(this.world, mob.pos.x, ty, mob.pos.z, mob.hw, mob.h, pg) &&
-              !boxCollides(this.world, tx, ty, tz, mob.hw, mob.h, pg)) {
-            mob.pos.x = tx; mob.pos.z = tz; mob.pos.y = ty; mob.vel.y = 0; mob.onGround = true;
-          }
-        }
+        const svx = speed > 0.05 ? wishX * speed : preVx;
+        const svz = speed > 0.05 ? wishZ * speed : preVz;
+        stepUpOneBlock(this.world, mob, preX, preZ, svx, svz, dt, {
+          isAnimal: isAnimal(mob),
+          climbBuilt: false,
+        });
       }
       // open water is a WALL for land beasts. The sea sits LOWER than the shore, so scan
       // the column below her feet for the first solid/liquid.
@@ -3435,11 +3452,31 @@ export class Entities {
         }
     }
 
-    mob.vel.x += (wishX * speed - mob.vel.x) * Math.min(1, 10 * dt);
-    mob.vel.z += (wishZ * speed - mob.vel.z) * Math.min(1, 10 * dt);
-    mob.vel.y -= GRAVITY * dt;
-    moveEntity(this.world, mob, dt);
-    if (mob.hitWall && mob.onGround && speed > 0) mob.vel.y = 7;
+    // Centralized 3D obstacle avoidance + smooth grounded movement (src/mobMotion.js)
+    // so local villagers skirt cottages/longhouses instead of walking or jumping into walls.
+    if (speed > 0.05 && (Math.abs(wishX) > 0.05 || Math.abs(wishZ) > 0.05)) {
+      const steered = steerAroundObstacles(this.world, mob, Math.atan2(wishX, wishZ), {
+        isAnimal: false,
+        climbBuilt: false,
+        ford: false,
+        dt,
+      });
+      if (!steered.blocked && steered.heading != null) {
+        wishX = Math.sin(steered.heading);
+        wishZ = Math.cos(steered.heading);
+      } else {
+        wishX = 0; wishZ = 0; speed = 0;
+      }
+    }
+    const tvx = mob.vel.x + (wishX * speed - mob.vel.x) * Math.min(1, 10 * dt);
+    const tvz = mob.vel.z + (wishZ * speed - mob.vel.z) * Math.min(1, 10 * dt);
+    stepGroundedMob(this.world, mob, tvx, tvz, dt, {
+      isAnimal: false,
+      climbBuilt: false,
+      waterWading: true,
+      allowWaterExit: true,
+      updateYaw: false,
+    });
 
     const sp = Math.hypot(mob.vel.x, mob.vel.z);
     if (sp > 0.3 && mob.state !== 'greet') mob.yaw = Math.atan2(mob.vel.x, mob.vel.z);

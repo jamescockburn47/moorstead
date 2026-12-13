@@ -47,15 +47,32 @@ export function renderPeoplePanel(parent, game) {
       const row = element('div', 'fp-npc-row', null, list);
       const spec = npcRoleById(npc.role);
       const info = element('div', 'fp-npc-info', null, row);
+      const hx = Math.floor(npc.home?.x ?? npc.home?.[0] ?? 0);
+      const hz = Math.floor(npc.home?.z ?? npc.home?.[2] ?? 0);
       element('strong', '', npc.name || spec?.name || npc.role, info);
-      element('span', '', `${spec?.name || npc.role} · (${npc.home[0]}, ${npc.home[2]})`, info);
+      element('span', '', `${spec?.name || npc.role} · (${hx}, ${hz})`, info);
       const btns = element('div', 'fp-npc-row-btns', null, row);
-      if (!spec?.animal && npc.rig) {
-        button(btns, 'Talk', () => { game.ui.panel.close(); game.openNpcChat(npc); });
+      if (!spec?.animal) {
+        button(btns, 'Talk', () => game.openNpcChat(npc));
       }
       button(btns, 'Remove', () => {
         if (game.send('npc-remove', { npcId: npc.id })) game.ui.panel.close();
       }, 'fp-danger');
+    }
+  }
+
+  const nearbyFolk = (game.population?.members || []).filter(m => m.rig && !m.animal).slice(0, 6);
+  if (nearbyFolk.length) {
+    element('h3', '', `Nearby village folk (${nearbyFolk.length})`, parent);
+    const list = element('div', 'fp-npc-list', null, parent);
+    for (const npc of nearbyFolk) {
+      const row = element('div', 'fp-npc-row', null, list);
+      const spec = npcRoleById(npc.role);
+      const info = element('div', 'fp-npc-info', null, row);
+      element('strong', '', npc.name || spec?.name || npc.role, info);
+      element('span', '', spec?.name || npc.role, info);
+      const btns = element('div', 'fp-npc-row-btns', null, row);
+      button(btns, 'Talk', () => game.openNpcChat(npc));
     }
   }
 }
@@ -75,6 +92,15 @@ export function renderTalkPanel(parent, game, member) {
   const spec = npcRoleById(member.role);
   const npcName = member.name || spec?.name || 'Villager';
   const roleLabel = spec?.name || member.role || 'Villager';
+  if (game.npcChat.activeMember && game.npcChat.activeMember !== member) {
+    game.npcChat.activeMember.talking = false;
+  }
+  game.npcChat.activeMember = member;
+  member.talking = true;
+  game.ui.panel.addEventListener('close', () => {
+    member.talking = false;
+    if (game.npcChat.activeMember === member) game.npcChat.activeMember = null;
+  }, { once: true });
   element('p', 'fp-chat-sub', `${npcName} · ${roleLabel} (powered by local AI)`, parent);
 
   const log = element('div', 'fp-chat-log', null, parent);
@@ -110,15 +136,20 @@ export function renderTalkPanel(parent, game, member) {
     busy = true;
     input.disabled = true; sendBtn.disabled = true;
     member.talking = true;
+    const speaker = game.player?.name || 'Visitor';
+    let hist = game.npcChat.histories.get(member.id);
+    if (!hist) { hist = []; game.npcChat.histories.set(member.id, hist); }
+    hist.push({ who: speaker, text: msg });
+    if (hist.length > 8) hist.splice(0, hist.length - 8);
     renderLog(true);
     try {
-      await game.npcChat.reply(member, msg, game.player?.name || 'Visitor');
+      await game.npcChat.reply(member, msg, speaker);
     } finally {
       busy = false;
       input.disabled = false; sendBtn.disabled = false;
-      member.talking = false;
+      if (!game.ui.panel.open) member.talking = false;
       renderLog(false);
-      input.focus();
+      if (game.ui.panel.open) input.focus();
     }
   };
 
@@ -131,5 +162,5 @@ export function renderTalkPanel(parent, game, member) {
     input.value = '';
     send(text);
   });
-  queueMicrotask(() => input.focus());
+  requestAnimationFrame(() => { if (game.ui.panel.open) input.focus(); });
 }

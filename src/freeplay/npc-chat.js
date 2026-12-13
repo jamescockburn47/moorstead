@@ -101,8 +101,12 @@ export class FreeplayNpcChat {
     const role = member.role || 'villager';
     const spec = npcRoleById(role);
     const name = member.name || spec?.name || 'Villager';
+    const speaker = playerName || 'Visitor';
     const hist = this.histories.get(member.id) || [];
-    const recent = hist.slice(-4).map(h => `${h.who}: ${h.text}`).join('\n');
+    const last = hist[hist.length - 1];
+    const alreadyLogged = last && last.who === speaker && last.text === message;
+    const prior = alreadyLogged ? hist.slice(0, -1) : hist;
+    const recent = prior.slice(-4).map(h => `${h.who}: ${h.text}`).join('\n');
     const stateDesc = member.recovery > 0 ? 'just recovered from a big cartoon blast'
       : spec?.mounted ? 'riding a moorland pony down the town lanes'
       : member.state === 'social' ? 'chatting with a neighbour in town'
@@ -122,14 +126,15 @@ export class FreeplayNpcChat {
     const canTryBrain = Date.now() > this.brainFailedUntil;
     if (canTryBrain) {
       try {
-        const res = await talkGeneric({ name, role, village: 'our town', mood: 'cheerful', era }, message, playerName, ctx, era);
+        const res = await talkGeneric({ name, role, village: 'our town', mood: 'cheerful', era }, message, speaker, ctx, era);
         if (res && typeof res.reply === 'string' && res.reply.trim()) text = res.reply.trim();
       } catch {
         this.brainFailedUntil = Date.now() + 15000;
       }
     }
     if (!text) text = fallbackRemark(role, Math.random, member.recovery > 0);
-    hist.push({ who: playerName || 'Visitor', text: message }, { who: name, text });
+    if (!alreadyLogged) hist.push({ who: speaker, text: message });
+    hist.push({ who: name, text });
     if (hist.length > 8) hist.splice(0, hist.length - 8);
     this.histories.set(member.id, hist);
     this.speak(member, text, 6.5);

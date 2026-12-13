@@ -46,7 +46,7 @@ export class FreeplayGame {
     this.homeBase=new FreeplayHomeBase(this);
     this.horizon=new HorizonSkirt(this.scene,this.world.gen.geo);
     this.underwater=new UnderwaterLayer(this.scene,this.world);
-    this._uwBlend=0;this._uwCol=new THREE.Color();
+    this._uwBlend=0;this._uwCol=new THREE.Color();this._talkDir=new THREE.Vector3();
     this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);
     this.npcChat=new FreeplayNpcChat(this);
     this.peers=new FreeplayPeers(this.scene,'a'+connection.auth.acct);
@@ -142,9 +142,9 @@ export class FreeplayGame {
   talkPanel(parent,member){renderTalkPanel(parent,this,member);}
   openNpcChat(member){if(member)this.ui.open('talk',member);}
   talkNearest(){
-    const dir=new THREE.Vector3();this.camera.getWorldDirection(dir);
-    const m=this.population.nearestTalkable(this.player.pos,dir,10);
-    if(m)this.openNpcChat(m); else this.ui.message('Walk closer to a townsperson to talk (or place some from People).');
+    this.camera.getWorldDirection(this._talkDir);
+    const m=this.actions?.aimedNpc?.(20)||this.population.nearestTalkable(this.player.pos,this._talkDir,18);
+    if(m)this.openNpcChat(m); else this.ui.message('Move closer to a townsperson to talk, or open People to chat or place folk.');
   }
   use(){this.actions.use();}break(){this.actions.break();}primary(){this.actions.primary();}
   fly(){if(this.vehicles?.driving||this.battle?.me)return;this.player.flying=!this.player.flying;this.player.vel.y=0;this.ui.fly.textContent=this.player.flying?'Fly: on':'Fly';this.ui.fly.setAttribute('aria-pressed',String(this.player.flying));}
@@ -215,10 +215,13 @@ export class FreeplayGame {
       if(this.population?.group)this.population.group.visible=centerReady;
       if(!this.applying){this.scenery.update(dt);this.underwater.update(dt,p.pos,cpos,this.sky,this._uwBlend,camInWater);this.population.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
       if(this.ui.talk&&!this.paused){
-        const near=this.population.nearestTalkable(p.pos,null,8);
+        this.camera.getWorldDirection(this._talkDir);
+        const aimed=this.actions?.aimedNpc?.(18);
+        const near=aimed||this.population.nearestTalkable(p.pos,this._talkDir,16);
         this.ui.talk.hidden=!near;
-        if(near)this.ui.talk.textContent='Talk: '+(near.name||'Folk');
-      }
+        if(near)this.ui.talk.textContent='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';
+        if(this.ui.talkHint)this.ui.talkHint.textContent=aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
+      }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
       setWaterTime(this.elapsed);setCamPos(p.pos.x,p.pos.y+p.eye,p.pos.z);
       this.renderer.render(this.scene,this.camera);

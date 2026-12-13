@@ -24,7 +24,7 @@ export class FreeplayInput {
         if (e.code==='KeyH') game.home?.();
         if (e.code==='KeyT') game.talkNearest?.();
         if (e.code==='KeyR') game.ui.rotateBuild();
-        if (e.code==='KeyE') game.vehicles?.interact(game.actions.target());
+        if (e.code==='KeyE') { if(!game.vehicles?.interact(game.actions.target())) game.talkNearest?.(); }
         if (e.code==='KeyV') game.vehicles?.toggleView();
         if (e.code==='Escape') game.ui.open('menu');
       }
@@ -52,8 +52,11 @@ export class FreeplayInput {
       this.firing=false;
       const drag=this.drag;if(!drag||drag.id!==e.pointerId)return;this.drag=null;
       if(drag.type==='mouse'&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5){
-        if(drag.button===2)game.use();
+        if(drag.button===2){ if(!game.actions.talkAtScreen?.(e.clientX,e.clientY))game.use(); }
+        else if(game.actions.talkAtScreen?.(e.clientX,e.clientY)) return;
         else captureMouse(canvas,()=>game.ui.message('Drag to look. Use Place or Break to build.'));
+      }else if(drag.type!=='mouse'&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<8){
+        game.actions.talkAtScreen?.(e.clientX,e.clientY);
       }
     });
     listen(canvas,'pointercancel',()=>{this.drag=null;this.firing=false;});

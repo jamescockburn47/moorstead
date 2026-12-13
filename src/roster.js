@@ -5,6 +5,7 @@ import { B, CHUNK, WATER_LEVEL, isNaturalGround } from './defs.js';
 import { reportQuiet } from './feedback.js';
 import { idHash, innOpen, eveningAtInn, parlourCrowd, parlourSeatFor } from './parlour.js';
 import { moveEntity, boxCollides } from './physics.js';
+import { stepGroundedMob, steerAroundObstacles } from './mobMotion.js';
 import { ERA_VIKING, eraTownName, vikingPersonaFor, vikingActivityText } from './era.js';
 
 // re-exported so existing callers of roster.js's idHash keep working — the
@@ -365,96 +366,43 @@ export function walkableStep(world, geo, x, z, fromY, ford = false) {
 // up a step, not a ballistic jump, so they don't bounce over the moor's uneven ground).
 const NPC_GRAVITY = 26;
 
-// Drive a streamed NPC one physics step through the SAME gate the player uses
-// (physics.moveEntity: per-axis AABB collision + ground detection), given a wish
-// velocity (vx,vz). Adds gravity so it can never float onto a roof, and an AUTO-HOP
-// over a single-block rise (a person on foot steps up; an NPC can't press Space, so
-// we hop it for them when it bumps a climbable step). Replaces the old direct
-// pos-write + surfaceHeight-snap that let NPCs clip walls, stand on roofs and teleport.
+// Drive a streamed NPC one physics step through the centralized mobMotion engine
+// (real AABB collision, gravity, smooth 1-block step-up, water haul-out, stuck watchdog).
 // Cosmetic (the brain owns logical state), so it needn't be deterministic run-to-run.
 export function npcMove(mob, vx, vz, world, dt, climbBuilt = false) {
-  // an unloaded chunk reads as solid stone everywhere (world.js getBlock) — running
-  // collision there would wedge the body; hold position until it streams in.
-  if (typeof world.isLoaded === 'function' && !world.isLoaded(mob.pos.x, mob.pos.z)) {
-    if (vx || vz) mob.yaw = Math.atan2(vx, vz);
-    return;
-  }
-  if (!mob.vel) mob.vel = { x: 0, y: 0, z: 0 };
-  if (mob.passGate === undefined) mob.passGate = true; // folk pass field gates, like the farmer
-  const px = mob.pos.x, pz = mob.pos.z;   // pre-move, for the step-up retry
-  mob.vel.x = vx; mob.vel.z = vz;
-  // in a beck this frame? drives the haul-out hop; the grace persists a moment after exit
-  const inWater = world.getBlock(Math.round(mob.pos.x), Math.floor(mob.pos.y), Math.round(mob.pos.z)) === B.WATER;
-  if (inWater) mob._waterGrace = 0.35; else mob._waterGrace = Math.max(0, (mob._waterGrace || 0) - dt);
-  // WATER haul-out ONLY: hold a strong upward velocity EVERY frame while pressed to a bank
-  // (mirrors the player's swimGrace, player.js:272) so folk rise out of a beck continuously.
-  // Dry-land steps are handled AFTER the move by a SMOOTH glide (below), never a jump.
-  if ((vx || vz) && mob.hitWall && mob._waterGrace > 0) { mob.vel.y = Math.max(mob.vel.y, 7.8); mob.onGround = false; }
-  mob.vel.y -= NPC_GRAVITY * dt;
-  mob.vel.y = Math.max(mob.vel.y, -50);
-  moveEntity(world, mob, dt);
-  // SMOOTH 1-block step-up (no ballistic jump -> NO BOUNCING, James 2026-07-04): if we bumped
-  // a wall while walking on the ground, retry the blocked move lifted one block; if that
-  // clears (a step, not a taller wall) with headroom, GLIDE straight up onto it, like walking
-  // up a stair. The old auto-JUMP sprang folk into the air at every terrain undulation.
-  if ((vx || vz) && mob.hitWall && mob.onGround && mob._waterGrace <= 0) {
-    const tx = px + vx * dt, tz = pz + vz * dt, ty = mob.pos.y + 1.0;
-    // Only climb the moor's OWN ground (a bank, a moor step, a rock) — never a building. The
-    // block we'd bump into and mount is the one dead ahead at foot height; if it's built
-    // (wall/planks/cobble/bench/platform/tree) we treat it as a wall and DON'T step up, so folk
-    // skirt cottages instead of scaling them. `climbBuilt` (road/rail travel) lifts this so they
-    // still mount bridge decks, embankments and platform planks. James 2026-07-04.
-    const stepBlk = world.getBlock(Math.round(tx), Math.floor(mob.pos.y + 0.05), Math.round(tz));
-    if ((climbBuilt || isNaturalGround(stepBlk)) &&
-        !boxCollides(world, mob.pos.x, ty, mob.pos.z, mob.hw, mob.h, mob.passGate) &&   // headroom to rise
-        !boxCollides(world, tx, ty, tz, mob.hw, mob.h, mob.passGate)) {                  // one block up ahead is clear (a step, not a 2-block wall)
-      mob.pos.x = tx; mob.pos.z = tz; mob.pos.y = ty; mob.vel.y = 0; mob.onGround = true;
-    }
-  }
-  // wade on the surface, don't crawl the bed (lanes are bridgeless fords, roads.js) — but
-  // only while NOT rising out (vel.y<=0), so the haul-out hop above isn't cancelled.
-  if (mob.vel.y <= 0 && world.getBlock(Math.round(mob.pos.x), Math.floor(mob.pos.y), Math.round(mob.pos.z)) === B.WATER) {
-    const rx = Math.round(mob.pos.x), rz = Math.round(mob.pos.z);
-    let top = Math.floor(mob.pos.y); while (world.getBlock(rx, top + 1, rz) === B.WATER) top++;
-    const surf = top + 1;                                // world y of the water surface
-    if (mob.pos.y < surf - 0.35) { mob.pos.y = surf - 0.35; mob.vel.y = 0; mob.onGround = true; }
-  }
-  if (vx || vz) mob.yaw = Math.atan2(vx, vz);
-  // stuck watchdog: with hard collision a walker can wedge against a collider with no
-  // clip-through escape (rail travellers have a timeout rescue; walkers/potterers didn't).
-  // Accrue no-progress time here; the caller (_unstickDriven) snaps it free on threshold.
-  if ((vx || vz) && Math.hypot(mob.pos.x - px, mob.pos.z - pz) < 0.02) mob._stuckT = (mob._stuckT || 0) + dt;
-  else mob._stuckT = 0;
+  stepGroundedMob(world, mob, vx, vz, dt, {
+    isAnimal: false,
+    climbBuilt,
+    waterWading: true,
+    allowWaterExit: true,
+    updateYaw: true,
+  });
 }
 
 // Steer a walking mob toward its destination anchor, skirting buildings/walls/trees and
-// following the ground, paced to arrive by `eta`. Mutates mob.pos/yaw. The streamed mob's
-// own wander AI is off (it's driven here, like a ridden pony / remote player), so this owns
-// its locomotion. Server keeps the LOGICAL leg + eta; the client owns HOW it walks there.
-// `pace` (blocks/sec), when given, overrides the eta-paced speed. It now drives the mob
-// through npcMove (real collision + gravity + step-up), not a direct pos write.
+// following the ground, paced to arrive by `eta`. Mutates mob.pos/yaw. Uses the centralized
+// multi-probe 3D obstacle avoidance + persistent wall-hug skirting in src/mobMotion.js so
+// folk glide smoothly around cottages and longhouses instead of walking into walls.
 export function steerWalk(mob, from, to, started, eta, now, world, geo, dt, pace, ford = false) {
   const dx = to.x - mob.pos.x, dz = to.z - mob.pos.z;
   const dist = Math.hypot(dx, dz);
   const remain = Math.max(1, eta - now);
   const speed = pace != null ? pace : Math.max(1.2, Math.min(3.0, dist / remain));  // fixed ride pace, or eta-paced
   const goal = Math.atan2(dx, dz);
-  // context steering: take the most direct heading (fanned out from the goal) that looks
-  // walkable ahead, so folk skirt obstacles BEFORE bumping; collision is the hard backstop.
-  const fromY = Math.round(mob.pos.y);
-  let best = null;
-  for (const off of [0, 0.45, -0.45, 0.9, -0.9, 1.4, -1.4]) {
-    const h = goal + off;
-    const lx = mob.pos.x + Math.sin(h) * 1.6, lz = mob.pos.z + Math.cos(h) * 1.6;  // look-ahead
-    if (walkableStep(world, geo, lx, lz, fromY, ford)) { best = h; break; }
-  }
-  if (best == null) best = goal;          // boxed in -> head at the goal; collision + rescue recover
-  // ease off near the anchor so we settle on it rather than shoving through it
-  const v = dist >= 0.8 ? speed : 0;
+  const steered = steerAroundObstacles(world, mob, goal, {
+    isAnimal: false,
+    climbBuilt: ford,
+    ford,
+    dt,
+  });
+  // Ease off near the anchor, and if boxed in stop ramming the wall so stuck rescue recovers cleanly.
+  const v = (dist >= 0.8 && !steered.blocked) ? speed : 0;
+  const heading = steered.heading != null ? steered.heading : goal;
   // A road/rail leg (`ford`) may mount built infrastructure — bridge decks, embankments, platform
   // planks — so its step-up climbs built blocks too. An idle potterer (ford=false) only steps the
   // moor's own ground, so it skirts cottages rather than climbing them.
-  npcMove(mob, Math.sin(best) * v, Math.cos(best) * v, world, dt, ford);
+  npcMove(mob, Math.sin(heading) * v, Math.cos(heading) * v, world, dt, ford);
+  if (steered.blocked && dist >= 0.8) mob._stuckT = (mob._stuckT || 0) + dt;
 }
 
 // Polls the brain's roster, holds logical state, and drives one villager mob per NPC.

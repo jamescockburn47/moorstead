@@ -50,6 +50,7 @@ export class FreeplayUI {
     button(top, 'Menu', () => this.open('menu'));
     this.resetButton=button(top,'Full reset',()=>this.open(this.resetKind||'reset'),'fp-danger');
     this.crosshair = element('div', 'fp-crosshair', '+', this.hud);
+    this.talkHint = element('div', 'fp-talk-hint', '', this.hud);
     const bottom = element('div', 'fp-bottom', null, this.hud);
     this.selection = element('div', 'fp-selection', 'Planks · ∞', bottom);
     const tools = this.tools = element('nav', 'fp-tools', null, bottom); tools.setAttribute('aria-label', 'Free-play tools');
@@ -78,7 +79,7 @@ export class FreeplayUI {
     this.vehicleDrive=element('div','fp-vehicle-drive',null,bottom);this.vehicleDrive.hidden=true;
     button(this.vehicleDrive,'Park',()=>actions.park());button(this.vehicleDrive,'Change view',()=>actions.vehicleView());
     this.panel = element('dialog', 'fp-panel', null, root);
-    this.panel.addEventListener('close', () => { this.actions.pause(false); this.canvas.focus(); });
+    this.panel.addEventListener('close', () => { if (!this.panel.open) { this.actions.pause(false); this.canvas.focus(); } });
     this.panelTitle = element('h2', '', '', this.panel);
     button(this.panel, 'Back to play', () => this.panel.close(), 'fp-close');
     this.panelContent = element('div', 'fp-panel-content', null, this.panel);
@@ -132,7 +133,7 @@ export class FreeplayUI {
     }
     if (kind === 'menu') this.menu();
     if (kind === 'reset'||kind==='restore') this.confirm(kind);
-    this.panel.showModal();
+    if (!this.panel.open) this.panel.showModal();
   }
   buildCatalogue() { renderBuildCatalogue(this, this.panelContent); }
   menu() {

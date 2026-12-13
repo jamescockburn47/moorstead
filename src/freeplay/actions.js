@@ -10,6 +10,7 @@ export class FreeplayActions {
   constructor(game) {
     this.game = game; this.selected = { type: 'block', id: DEFAULT_BLOCK }; this.fuse = null;
     this.direction = new THREE.Vector3();
+    this.raycaster = new THREE.Raycaster();
     this.builder=new BuildPreview(game);this.weapons=new WeaponController(game);
     const outline = new THREE.BoxGeometry(1.015,1.015,1.015);
     this.box = new THREE.LineSegments(new THREE.EdgesGeometry(outline),
@@ -55,12 +56,32 @@ export class FreeplayActions {
       else g.ui.message(f.bomb.name+' queued · waiting for the shared world…');
     }
   }
+  aimedNpc(maxDist = 18) {
+    const g = this.game;
+    if (!g.population?.pickNpc || g.vehicles?.driving) return null;
+    g.camera.getWorldDirection(this.direction);
+    return g.population.pickNpc(g.camera.position, this.direction, maxDist);
+  }
+  talkAtScreen(clientX, clientY) {
+    const g = this.game;
+    if (g.paused || g.vehicles?.driving || this.selected.type !== 'block' || !g.population?.pickNpc) return false;
+    const rect = g.ui.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return false;
+    const x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera({ x, y }, g.camera);
+    const npc = g.population.pickNpc(this.raycaster.ray.origin, this.raycaster.ray.direction, 22);
+    if (!npc) return false;
+    g.openNpcChat(npc);
+    return true;
+  }
   use() {
     const g=this.game,hit=this.target();
     if(this.selected.type==='bomb'&&g.battle&&!g.battle.bombAllowed(this.selected.id))return g.ui.message('Mega and atom bombs are unavailable in war mode.');
     if(['weapon','bomb'].includes(this.selected.type)&&g.battle&&!g.battle.combatReady())return;
     if(this.selected.type==='weapon'&&g.battle?.fire(weaponById(this.selected.id)))return;
     if((g.vehicles?.driving||g.vehicles?.selection||this.selected.type==='block')&&g.vehicles?.interact(hit))return;
+    if(!g.vehicles?.driving&&this.selected.type==='block'){const npc=this.aimedNpc(18);if(npc){g.openNpcChat(npc);return;}}
     if(!g.canEdit()||!hit)return;
     if(this.selected.type==='build'){this.builder.use(this.selected,hit);return;}
     if(this.selected.type==='npc'){
