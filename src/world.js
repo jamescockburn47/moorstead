@@ -6,6 +6,7 @@ import { snowmanMelted } from './festive.js';
 import { Gen } from './worldgen.js';
 import { buildChunkMeshes, disposeChunkMeshes } from './mesher.js';
 import { tileColor } from './textures.js';
+import { WaterFlowController } from './waterFlow.js';
 
 const IDX = (x, y, z) => x + z * CHUNK + y * CHUNK * CHUNK;
 const key = (cx, cz) => cx + ',' + cz;
@@ -17,6 +18,8 @@ export class World {
     this.chunks = new Map();
     this.savedChunks = savedChunks || new Map(); // "cx,cz" -> Uint8Array
     this.onBlockSet = null;      // optional callback(x, y, z, id) — wired by main.js to invalidate surface caches
+    this.onWaterFill = null;     // optional callback(x, y, z, prevId, sync) — wired by main.js for net sync + ledger
+    this.waterFlow = new WaterFlowController(this);
     this.editLedger = new Map(); // "x,y,z" -> { cat, day, by, was } — harvest edits awaiting regrowth
     this.forageLedger = new Map(); // "x,y,z" -> pickedDay — picked forage cells awaiting regrowth
     this.snowmanLedger = new Map(); // "x,y,z" -> { cfg, day } — player-built snowmen; melt in the spring thaw
@@ -148,7 +151,7 @@ export class World {
     return false;
   }
 
-  setBlock(x, y, z, id) {
+  setBlock(x, y, z, id, opts = null) {
     if (y < 0 || y >= HEIGHT) return;
     if (this.isProtected(x, z)) return;
     const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
@@ -170,7 +173,10 @@ export class World {
     // plant on top falls off when its block is dug out
     const above = this.getBlock(x, y + 1, z);
     if (id === B.AIR && BLOCKS[above] && BLOCKS[above].kind === 'cutout') {
-      this.setBlock(x, y + 1, z, B.AIR);
+      this.setBlock(x, y + 1, z, B.AIR, opts);
+    }
+    if (this.waterFlow && opts?.waterFlow !== false) {
+      this.waterFlow.notifyChange(x, y, z, old, id, opts?.sync !== false);
     }
     const edge = lightChanged ? 7 : 1;
     if (lx < edge) this.queueRemesh(cx - 1, cz);
@@ -186,6 +192,12 @@ export class World {
       else this.remeshQueue.add(key(cx, cz));
     }
     if (this.onBlockSet) this.onBlockSet(x, y, z, id);
+  }
+
+  // Advance centralized naturalistic water-fill waves (src/waterFlow.js).
+  stepWater(dt) {
+    if (!this.waterFlow) return 0;
+    return this.waterFlow.step(dt, this.onWaterFill);
   }
 
   markDirty(cx, cz) {

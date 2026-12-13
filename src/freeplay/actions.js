@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { B, isSolid, isCutout } from '../defs.js';
 import { raycast } from '../physics.js';
+import { planWaterFillAfterEdits } from '../waterFlow.js';
 import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
 import { WeaponController } from './weapon-effects.js';
@@ -110,9 +111,13 @@ export class FreeplayActions {
     const id=this.game.world.getBlock(hit.x,hit.y,hit.z);
     if(id===213&&this.game.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
     if(id===217)for(let i=0;i<3;i++)this.game.activeBlocks?.launchFirework(hit.x,hit.y,hit.z);
-    if(this.game.send('edit',{edits:[[hit.x,hit.y,hit.z,B.AIR]]})&&id===B.HOME_FLAG){
-      const hb=this.game.homeBase?.pos;
-      if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)this.game.homeBase.clear(true);
+    const edits=planWaterFillAfterEdits(this.game.world,[[hit.x,hit.y,hit.z,B.AIR]],{maxEdits:64});
+    if(this.game.send('edit',{edits})){
+      if(edits.length>=64)this.game.waterSync?.queue(edits.map(([x,y,z])=>[x,y,z]),3);
+      if(id===B.HOME_FLAG){
+        const hb=this.game.homeBase?.pos;
+        if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)this.game.homeBase.clear(true);
+      }
     }
   }
   primary(){if(this.game.vehicles?.selection){this.use();return;}if(this.selected.type!=='block')this.use();else if(!this.game.vehicles?.interact(this.target()))this.break();}

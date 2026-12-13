@@ -1054,6 +1054,19 @@ class Game {
     // Whenever a block changes, invalidate the roster surface-height cache for that column
     // so NPC standing heights update within a frame or two of a platform rebuild.
     this.world.onBlockSet = (x, _y, z) => invalidateSurfCache(x, z);
+    // Naturalistic water-fill sync & sound (centralized in src/waterFlow.js)
+    this._waterSplashAt = 0;
+    this.world.onWaterFill = (x, y, z, prevId, sync) => {
+      const day = this.sky ? this.sky.day : 1;
+      const by = this.player ? (this.player.name || '') : '';
+      this.world.recordEdit(x, y, z, prevId, B.WATER, day, by);
+      if (this.net && sync) this.net.sendEdit(x, y, z, B.WATER, prevId, 'build', day, by);
+      const now = performance.now();
+      if (this.audio && now - this._waterSplashAt > 260) {
+        this._waterSplashAt = now;
+        this.audio.splash?.();
+      }
+    };
     this.sky = new Sky(this.scene, this.camera);
     this.sky.era = this.era;
     this.applyQuality(this.gfxUltra ? 'ultra' : (this.gfxQuality || 'plain')); // fresh sky each world: re-rig shadows + light curves
@@ -6787,6 +6800,7 @@ class Game {
       if (this.ui.lockHint) this.ui.lockHint.classList.toggle('show', this._unlockT > 0.5);
       this.updateMining(dt);
       this.updateLeafDecay(dt);
+      if (this.world) this.world.stepWater(dt);
       this.updateFishing(dt);
       const repHeld = this.player.heldItem();
       if (this.holdToPlace && this.mouseDown[2] && playing && !(repHeld && repHeld.id === I.FISHING_ROD)) {

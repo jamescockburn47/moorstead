@@ -19,6 +19,7 @@ import { FreeplayMap } from './map.js';
 import { paintFutureAtlas } from './future-blocks.js';
 import { paintSandboxAtlas, registerSandboxBlocks } from './sandbox-blocks.js';
 import { ActiveBlocksController } from './active-blocks.js';
+import { FreeplayWaterSync } from './water-sync.js';
 import { FreeplayHomeBase } from './home-base.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
@@ -43,6 +44,7 @@ export class FreeplayGame {
     this.season=seasonStateAtPhase(.37);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
     this.activeBlocks=new ActiveBlocksController(this);
+    this.waterSync=new FreeplayWaterSync(this);
     this.homeBase=new FreeplayHomeBase(this);
     this.horizon=new HorizonSkirt(this.scene,this.world.gen.geo);
     this.underwater=new UnderwaterLayer(this.scene,this.world);
@@ -78,7 +80,7 @@ export class FreeplayGame {
   transaction(value){
     if(value.snapshot||value.replace){
       // A complete authoritative state already contains all earlier operations.
-      this.transactions.length=0;this.applying=null;this.resyncPending=false;this.actions.cancel();
+      this.transactions.length=0;this.applying=null;this.resyncPending=false;this.actions.cancel();this.waterSync?.cancel();
     }else if(this.resyncPending)return;
     const retained=[...this.transactions,value];
     if(this.applying)retained.push(this.applying.transfer);
@@ -117,10 +119,17 @@ export class FreeplayGame {
     if(transfer.replace)this.battle?.disconnected();
     this.homeBase?.syncEpoch(transfer.epoch,!!transfer.replace);
     this.vehicles?.apply(transfer);
-    if(!transfer.snapshot&&transfer.kind==='weapon')this.actions.weapons.impact(transfer);
+    if(!transfer.snapshot&&transfer.kind==='weapon'){
+      this.actions.weapons.impact(transfer);
+      if(transfer.actor===this.player.name&&transfer.center)this.waterSync?.seedFromBlast(transfer.center,7,5);
+    }
     if(!transfer.snapshot&&transfer.kind==='blast'){
       const bomb=bombById(transfer.bomb),[x,y,z]=transfer.center;
-      if(bomb){const event={x,y,z,kind:bomb.id,radius:bomb.radius,depth:bomb.depth,id:String(transfer.revision)};this.effects.detonate(event);this.population.blast(event,this.npcChat);}
+      if(bomb){
+        const event={x,y,z,kind:bomb.id,radius:bomb.radius,depth:bomb.depth,id:String(transfer.revision)};
+        this.effects.detonate(event);this.population.blast(event,this.npcChat);
+        if(transfer.actor===this.player.name)this.waterSync?.seedFromBlast(transfer.center,bomb.radius,bomb.depth);
+      }
     }
     if(transfer.replace){this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
     else{
@@ -168,6 +177,7 @@ export class FreeplayGame {
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
       if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving)p.update(dt,this.input,null,this.season);}
       this.activeBlocks.update(dt);
+      this.waterSync.update(dt);
       this.homeBase.update(dt,p.pos);
       this.vehicles.update(dt);
       this.battle.update(dt);
@@ -237,7 +247,7 @@ export class FreeplayGame {
     effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
-    this.transactions.length=0;this.applying=null;this.resyncPending=false;
+    this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
     this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

@@ -217,7 +217,7 @@ export class Net {
     g.world.netEdits = g.world.netEdits || new Map();
     for (const [x, y, z, id] of m.edits) {
       g.world.netEdits.set(`${x},${y},${z}`, id);
-      g.world.setBlock(x, y, z, id); // applies now if t' chunk's loaded
+      g.world.setBlock(x, y, z, id, { waterFlow: false }); // replay saved state without re-flowing
     }
     if (m.deeds) {
       g.world.deeds = m.deeds;
@@ -249,7 +249,7 @@ export class Net {
       if (g.world.isProtected(m.x, m.z)) return; // an inn's shell — never mutable, ours or another player's
       g.world.netEdits = g.world.netEdits || new Map();
       g.world.netEdits.set(`${m.x},${m.y},${m.z}`, m.id);
-      g.world.setBlock(m.x, m.y, m.z, m.id);
+      g.world.setBlock(m.x, m.y, m.z, m.id, { sync: false });
     } else if (m.type === 'deeds') {
       g.world.deeds = m.deeds;
       if (g.state === 'board' || g.ui.boardScreen.className.indexOf('hidden') === -1) {
