@@ -229,6 +229,7 @@ export class World {
       if (!this.isLoaded(x, z)) continue;          // grows back next time its chunk is loaded
       
       const cur = this.getBlock(x, y, z);
+      if (cur === B.HOME_FLAG) continue;           // a planted Base Flag never crumbles away
       if (e.cat === 'harvest' || e.cat === 'dig') {
         if (cur !== B.AIR) { this.editLedger.delete(k); continue; } // summat's built there now
       }

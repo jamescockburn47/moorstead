@@ -18,6 +18,7 @@ import { FreeplayMap } from './map.js';
 import { paintFutureAtlas } from './future-blocks.js';
 import { paintSandboxAtlas, registerSandboxBlocks } from './sandbox-blocks.js';
 import { ActiveBlocksController } from './active-blocks.js';
+import { FreeplayHomeBase } from './home-base.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
@@ -41,6 +42,7 @@ export class FreeplayGame {
     this.season=seasonStateAtPhase(.37);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
     this.activeBlocks=new ActiveBlocksController(this);
+    this.homeBase=new FreeplayHomeBase(this);
     this.underwater=new UnderwaterLayer(this.scene,this.world);
     this._uwBlend=0;this._uwCol=new THREE.Color();
     this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);
@@ -57,9 +59,16 @@ export class FreeplayGame {
     this.previous=performance.now();this.frameId=requestAnimationFrame(now=>this.frame(now));
   }
   home(){
-    if(this.battle?.locked()){this.ui.message('Finish the battle or forfeit in Army before returning to the village.');this.ui.open('battle');return;}
+    if(this.battle?.locked()){this.ui.message('Finish the battle or forfeit in Army before returning to your base.');this.ui.open('battle');return;}
     if(this.battle?.me){this.battle.wantHome=true;this.battle.leave();return;}
     if(this.vehicles?.driving){this.vehicles.afterPark=()=>this.home();this.vehicles.park();return;}
+    const base=this.homeBase?.spawnPoint?.();
+    if(base){
+      Object.assign(this.player.pos,base);this.player.flying=false;this.player.vel={x:0,y:0,z:0};this.player.pitch=-.18;
+      if(this.ui.fly){this.ui.fly.textContent='Fly';this.ui.fly.setAttribute('aria-pressed','false');}
+      this.ui.message('🚩 Returned to your flagged base.');
+      return;
+    }
     const spawn=this.world.gen.findSpawn();Object.assign(this.player.pos,spawn);this.player.pos.y=Math.max(spawn.y,45);
     this.player.flying=true;this.player.vel={x:0,y:0,z:0};this.player.yaw=Math.PI;this.player.pitch=-.35;
     if(this.ui.fly){this.ui.fly.textContent='Fly: on';this.ui.fly.setAttribute('aria-pressed','true');}
@@ -102,6 +111,7 @@ export class FreeplayGame {
   complete(transfer){
     this.ready=true;
     if(transfer.replace)this.battle?.disconnected();
+    this.homeBase?.syncEpoch(transfer.epoch,!!transfer.replace);
     this.vehicles?.apply(transfer);
     if(!transfer.snapshot&&transfer.kind==='weapon')this.actions.weapons.impact(transfer);
     if(!transfer.snapshot&&transfer.kind==='blast'){
@@ -154,6 +164,7 @@ export class FreeplayGame {
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
       if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving)p.update(dt,this.input,null,this.season);}
       this.activeBlocks.update(dt);
+      this.homeBase.update(dt,p.pos);
       this.vehicles.update(dt);
       this.battle.update(dt);
       p.pos.y=Math.min(180,Math.max(1,p.pos.y));
@@ -205,6 +216,6 @@ export class FreeplayGame {
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;
-    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.underwater.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.underwater.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

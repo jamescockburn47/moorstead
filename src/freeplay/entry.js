@@ -33,7 +33,7 @@ const ui=new FreeplayUI(root,{
   fly:()=>game?.fly(),use:()=>game?.use(),break:()=>game?.break(),
   select:value=>game?.actions.choose(value),
   undo:()=>game?.send('undo'),reset:()=>game?.send('reset',{confirm:true}),restore:()=>game?.send('restore',{confirm:true}),
-  home:()=>game?.home(),history:()=>connection?.history||[],checkpoint:()=>connection?.checkpoint||false,
+  home:()=>game?.home(),setBase:()=>game?.homeBase?.plantHere(),hasBase:()=>!!game?.homeBase?.pos,history:()=>connection?.history||[],checkpoint:()=>connection?.checkpoint||false,
   reconnect:()=>connection?.reconnect(),settings:()=>settings,
   setting:(key,value)=>{
     game?.setting(key,value);settings[key]=value;

@@ -621,6 +621,8 @@ export class UI {
     const pp = this.el('div', 'panel', this.pauseScreen);
     this.el('div', 'inv-title', pp, 'Hod On a Minute (Paused)');
     this.btnResume = this.el('button', 'mc', pp, 'Back to t&rsquo; Moor');
+    this.btnSetBase = this.el('button', 'mc mc-base-btn', pp, '&#x1F6A9; Set Base Flag Here (B)');
+    this.btnGoBase = this.el('button', 'mc hidden', pp, '&#x1F3E0; Return to Flagged Base');
     this.btnSave = this.el('button', 'mc', pp, 'Save T&rsquo; World');
     this.btnCreative = this.el('button', 'mc', pp, 'Toggle Creative Mode');
     this.btnWardrobe = this.el('button', 'mc', pp, 'Dress Thissen'); // player customisation
@@ -670,13 +672,12 @@ export class UI {
 
     // ---------- death ----------
     this.deathScreen = this.el('div', 'overlay hidden', body); this.deathScreen.id = 'death-screen';
-    this.el('h1', '', this.deathScreen, 'Tha&rsquo;s Deead!');
+    this.deathTitle = this.el('h1', '', this.deathScreen, 'Tha&rsquo;s Deead!');
     this.deathCause = this.el('div', '', this.deathScreen); this.deathCause.id = 'death-cause';
     this.deathLossNote = this.el('div', 'muted-note death-loss hidden', this.deathScreen);
-    this.el('div', 'muted-note', this.deathScreen,
-      'Tip: <b>Moorstead is safe ground</b> &mdash; nowt dark follows thee onto t&rsquo; green,<br>' +
-      'an&rsquo; a gritstone sword (bench: 2 cobble + 1 stick) evens t&rsquo; odds out on t&rsquo; moor at neet.');
-    this.btnRespawn = this.el('button', 'mc', this.deathScreen, 'Si Thee Agean (Respawn)');
+    this.deathBaseTip = this.el('div', 'muted-note death-base-tip', this.deathScreen,
+      'Tip: Press <b>B</b> anywhere (or place a <b>Base Flag</b>) to mark your own base &mdash; you&rsquo;ll always respawn right beside your flag.');
+    this.btnRespawn = this.el('button', 'mc', this.deathScreen, 'Wake on the Moor (Respawn)');
     this.btnDeathQuit = this.el('button', 'mc', this.deathScreen, 'Quit to Title');
 
     // ---------- inventory ----------
@@ -760,7 +761,8 @@ export class UI {
     <div class="guide-row"><div><kbd>Z</kbd></div><span>Sprint</span></div>
     <div class="guide-row"><div><kbd>Space</kbd></div><span>Jump / Swim up</span></div>
     <div class="guide-row"><div><kbd>Shift</kbd></div><span>Sneak / Dive underwater</span></div>
-    <div class="guide-row"><div><kbd>Tab</kbd></div><span>Hold for full map</span></div>
+    <div class="guide-row"><div><kbd>B</kbd></div><span>Plant / move Base Flag (Respawn)</span></div>
+    <div class="guide-row"><div><kbd>Tab</kbd></div><span>Hold for full map &amp; Base Flag</span></div>
     <div class="guide-row"><div><kbd>1</kbd>&ndash;<kbd>9</kbd></div><span>Select hotbar item</span></div>
   </div>
   <div class="guide-card">
@@ -781,6 +783,7 @@ export class UI {
       <li>Trade in <b>&#9878; øre</b> &amp; explore wild dales, coastal kelp beds, and rivers.</li>`
         : `<li>Check a <b>Parish Notice Board</b> (or press <kbd>Q</kbd> empty-handed) for jobs &amp; deeds.</li>
       <li>Catch the <b>NYMR Steam Train</b> at any station along the dale.</li>`}
+      <li>Press <kbd>B</kbd> anywhere (or place your <b>Base Flag</b>) to set your personal <b>respawn point</b> &amp; light up a golden home beacon!</li>
       <li>Press <kbd>H</kbd> or <kbd>?</kbd> anytime to reopen this Field Guide; <kbd>&#96;</kbd> / <kbd>Esc</kbd> for Pause &amp; Settings.</li>
     </ol>
   </div>
@@ -813,6 +816,7 @@ ${vk
 <b>Shift</b> Sneak (edge-safe) / Dive underwater<br>
 <b>1&ndash;9 / wheel</b> Select hotbar slot<br>
 <b>E</b> Open Pack &amp; Crafting (filter by Tools, Building, Camp &amp; Gear)<br>
+<b>B</b> Plant or move your Base Flag right where you stand (sets Respawn Point &amp; golden sky beacon)<br>
 <b>T</b> Talk to villager in view / Village chat<br>
 <b>Tab</b> Hold to view full map of the Moors &amp; coast<br>
 <b>F</b> ${vk ? 'Board / disembark Viking Longship · Mount / dismount pony' : 'Mount / dismount pony · Shovel coal on train'}<br>
@@ -2088,19 +2092,21 @@ ${vk
     const hasLog = doneSet.has('first_log') || p.countItem(B.LOG) > 0 || p.countItem(B.PLANKS) > 0;
     const hasBench = doneSet.has('first_bench') || p.countItem(B.BENCH) > 0 || (g.nearBench && g.nearBench());
     const hasTool = p.slots && p.slots.some(s => s && TOOLS[s.id]);
+    const hasBase = !!(p.home && Number.isFinite(p.home.x));
     const hasTalked = !!this._playerSpokeOnce || doneSet.has('first_pick') || doneSet.has('stone_tools');
-    if (hasLog && hasBench && hasTool && hasTalked) return '';
+    if (hasLog && hasBench && hasTool && hasBase && hasTalked) return '';
     const vk = g.era === ERA_VIKING;
     const benchLbl = vk ? 'Timber Workbench' : 'Joiner’s Bench';
     const steps = [
       { ok: hasLog, title: 'Fell a tree for timber', sub: 'Hold Left-Click on a trunk' },
       { ok: hasBench, title: `Craft a ${benchLbl}`, sub: 'Press <kbd>E</kbd> → Planks, Sticks &amp; Bench' },
       { ok: hasTool, title: 'Craft your first tool', sub: `Place ${benchLbl} (Right-Click) → <kbd>E</kbd> Tools tab` },
+      { ok: hasBase, title: 'Plant your Base Flag', sub: 'Press <kbd>B</kbd> anywhere (or place flag) to set respawn' },
       { ok: hasTalked, title: vk ? 'Explore &amp; meet settlers' : 'Talk or check the board', sub: vk ? '<kbd>T</kbd> Speak · <kbd>F</kbd> Board Longship' : '<kbd>T</kbd> Talk · <kbd>Q</kbd> Notice Board' },
     ];
     const doneN = steps.filter(s => s.ok).length;
     return `<div class="starter-card">`
-      + `<div class="starter-head"><span>${vk ? '⚔ First Steps' : '✦ First Steps'} (${doneN}/4)</span>`
+      + `<div class="starter-head"><span>${vk ? '⚔ First Steps' : '✦ First Steps'} (${doneN}/${steps.length})</span>`
       + `<button class="starter-close" data-starter-close="1" title="Dismiss checklist">&times;</button></div>`
       + steps.map((s, i) => `<div class="starter-step${s.ok ? ' done' : ''}">`
         + `<span class="starter-dot">${s.ok ? '✓' : (i + 1)}</span>`
@@ -2127,18 +2133,30 @@ ${vk
       const btn = this.tracker.querySelector && this.tracker.querySelector('[data-starter-close]');
       if (btn) btn.addEventListener('click', () => { this._starterDismissed = true; this._trackerNextAt = 0; this.updateTracker(); });
     }
-    // Keep bottom-right glanceable keycap strip era-accurate
+    // Keep bottom-right glanceable keycap strip era-accurate + live Base Flag bearing chip
     if (this.keyHints) {
       const era = (g && g.era) || '1900';
-      if (this._keyHintsEra !== era) {
-        this._keyHintsEra = era;
+      const p = g && g.player;
+      const h = p && p.home && Number.isFinite(p.home.x) ? p.home : null;
+      let baseChip = '<span class="kh-item kh-btn kh-base-unset" data-set-base="1"><kbd>B</kbd> &#x1F6A9; Set Base</span>';
+      if (h && p && p.pos) {
+        const d = Math.hypot(h.x - p.pos.x, h.z - p.pos.z) | 0;
+        const lbl = d <= 12 ? 'At Base' : `Base &middot; ${bearingLabel(p.pos.x, p.pos.z, h.x, h.z)}`;
+        baseChip = `<span class="kh-item kh-btn kh-base-set" data-set-base="1" title="Press B to move your Base Flag here"><kbd>B</kbd> &#x1F6A9; ${lbl}</span>`;
+      }
+      const keySig = `${era}|${baseChip}`;
+      if (this._keyHintsSig !== keySig) {
+        this._keyHintsSig = keySig;
         const vk = era === ERA_VIKING;
         this.keyHints.innerHTML =
+          baseChip +
           `<span class="kh-item"><kbd>E</kbd> Pack &amp; Tools</span>` +
           `<span class="kh-item"><kbd>T</kbd> Talk</span>` +
           `<span class="kh-item"><kbd>Tab</kbd> Map</span>` +
           (vk ? `<span class="kh-item"><kbd>F</kbd> Longship</span>` : `<span class="kh-item"><kbd>Q</kbd> Board</span>`) +
           `<span class="kh-item kh-btn" data-open-guide="1"><kbd>H</kbd> Guide</span>`;
+        const bBtn = this.keyHints.querySelector('[data-set-base]');
+        if (bBtn) bBtn.addEventListener('click', () => g && g.plantBaseFlagHere && g.plantBaseFlagHere());
         const gBtn = this.keyHints.querySelector('[data-open-guide]');
         if (gBtn) gBtn.addEventListener('click', () => this.openHow('Quick Start', '__play__'));
       }
@@ -2416,15 +2434,31 @@ ${vk
     ctx.moveTo(0, -7); ctx.lineTo(5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5, 6); ctx.closePath();
     ctx.fill(); ctx.stroke();
     ctx.restore();
-    // thi home base flag, if planted an' within t' window — so tha can find thi way back
+    // thi home base flag — unmistakable marker inside minimap + edge-clamped compass arrow when afar!
     if (player.home && Number.isFinite(player.home.x)) {
       const hx = (player.home.z - player.pos.z) * scale + size / 2;
       const hy = -(player.home.x - player.pos.x) * scale + size / 2;
-      if (hx > 2 && hx < size - 2 && hy > 8 && hy < size - 2) {
-        ctx.fillStyle = '#5a452c'; ctx.fillRect(hx - 0.5, hy - 8, 1.4, 9);        // pole
-        ctx.fillStyle = '#c0392b'; ctx.strokeStyle = '#000'; ctx.lineWidth = 0.6;
-        ctx.beginPath(); ctx.moveTo(hx + 1, hy - 8); ctx.lineTo(hx + 7, hy - 6); ctx.lineTo(hx + 1, hy - 4); ctx.closePath();
-        ctx.fill(); ctx.stroke();                                                  // red pennant
+      const inView = hx > 8 && hx < size - 8 && hy > 14 && hy < size - 8;
+      if (inView) {
+        ctx.fillStyle = 'rgba(255, 212, 92, 0.34)';
+        ctx.beginPath(); ctx.arc(hx + 1, hy - 3, 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ffe596'; ctx.fillRect(hx - 1, hy - 11, 2, 12);          // pole
+        ctx.fillStyle = '#e0312b'; ctx.strokeStyle = '#1a0a08'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(hx + 1, hy - 11); ctx.lineTo(hx + 10, hy - 8); ctx.lineTo(hx + 1, hy - 5); ctx.closePath();
+        ctx.fill(); ctx.stroke();                                                  // crimson pennant
+      } else {
+        // Edge-clamped directional beacon arrow pointing home when outside minimap range
+        const dx = hx - size / 2, dy = hy - size / 2;
+        const ang = Math.atan2(dy, dx);
+        const rad = size / 2 - 10;
+        const ex = size / 2 + Math.cos(ang) * rad, ey = size / 2 + Math.sin(ang) * rad;
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.rotate(ang);
+        ctx.fillStyle = '#e8382c'; ctx.strokeStyle = '#ffdf78'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -5); ctx.lineTo(-2.5, 0); ctx.lineTo(-5, 5); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.restore();
       }
     }
     // north marker
@@ -2596,6 +2630,25 @@ ${vk
         ctx.strokeStyle = '#000'; ctx.lineWidth = 3; ctx.strokeText(t.name, TX + 10, TY + 4);
         ctx.fillStyle = '#ffd98a'; ctx.fillText(t.name, TX + 10, TY + 4);
       }
+    }
+    // Prominent pulsing Base Flag marker on the full world map (Tab + Warden map)
+    if (player && player.home && Number.isFinite(player.home.x)) {
+      const BX = w2x(player.home.x, player.home.z), BY = w2y(player.home.x, player.home.z);
+      const pulse = (8 + Math.sin(performance.now() / 320) * 2.5) * dotScale;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 222, 110, 0.85)'; ctx.lineWidth = 2 * dotScale;
+      ctx.beginPath(); ctx.arc(BX, BY, pulse, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#ffe596'; ctx.fillRect(BX - 1.2 * dotScale, BY - 14 * dotScale, 2.4 * dotScale, 15 * dotScale);
+      ctx.fillStyle = '#e0312b'; ctx.strokeStyle = '#180806'; ctx.lineWidth = 1.4 * dotScale;
+      ctx.beginPath();
+      ctx.moveTo(BX + 1.2 * dotScale, BY - 14 * dotScale);
+      ctx.lineTo(BX + 13 * dotScale, BY - 10 * dotScale);
+      ctx.lineTo(BX + 1.2 * dotScale, BY - 6 * dotScale);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.font = `bold ${Math.round(12 * dotScale)}px sans-serif`; ctx.textAlign = 'left';
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 3.2; ctx.strokeText('YOUR BASE', BX + 15 * dotScale, BY - 5 * dotScale);
+      ctx.fillStyle = '#ffdf78'; ctx.fillText('YOUR BASE', BX + 15 * dotScale, BY - 5 * dotScale);
+      ctx.restore();
     }
     const X = w2x(player.pos.x, player.pos.z), Y = w2y(player.pos.x, player.pos.z);  // thee
     ctx.save(); ctx.translate(X, Y); ctx.rotate(-player.yaw - Math.PI / 2); ctx.scale(dotScale, dotScale);
@@ -3148,13 +3201,42 @@ ${vk
     this.show('rangeScreen');
   }
 
-  showDeath(cause, lossNote = '') {
+  syncPauseBase(home, era = '1900') {
+    const hasHome = !!(home && Number.isFinite(home.x));
+    if (this.btnSetBase) {
+      this.btnSetBase.innerHTML = hasHome
+        ? '&#x1F6A9; Move Base Flag Here (B)'
+        : '&#x1F6A9; Set Base Flag Here (B)';
+    }
+    if (this.btnGoBase) {
+      this.btnGoBase.classList.toggle('hidden', !hasHome);
+      if (hasHome) {
+        const p = this.game && this.game.player;
+        const dist = p && p.pos ? ` (${bearingLabel(p.pos.x, p.pos.z, home.x, home.z)})` : '';
+        this.btnGoBase.innerHTML = `&#x1F3E0; Return to Flagged Base${dist}`;
+      }
+    }
+  }
+
+  showDeath(cause, lossNote = '', home = null, era = '1900') {
+    if (this.deathTitle) this.deathTitle.innerHTML = era === ERA_VIKING ? 'You Have Fallen!' : 'Tha&rsquo;s Deead!';
     this.deathCause.textContent = cause;
     if (lossNote) {
       this.deathLossNote.textContent = lossNote;
       this.deathLossNote.classList.remove('hidden');
     } else {
       this.deathLossNote.classList.add('hidden');
+    }
+    const hasHome = !!(home && Number.isFinite(home.x));
+    if (this.btnRespawn) {
+      this.btnRespawn.innerHTML = hasHome
+        ? '&#x1F6A9; Wake at Your Base (Respawn)'
+        : 'Wake on the Moor (Respawn)';
+    }
+    if (this.deathBaseTip) {
+      this.deathBaseTip.innerHTML = hasHome
+        ? `Your <b>Base Flag</b> is planted at (${Math.floor(home.x)}, ${Math.floor(home.z)}) &mdash; you will respawn safely right beside your banner.`
+        : 'No Base Flag set yet! Press <b>B</b> anywhere (or place your <b>Base Flag</b>) to claim your base and set your respawn point.';
     }
     this.show('deathScreen');
   }

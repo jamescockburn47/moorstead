@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
-import { B, I, BLOCKS, TOOLS, FOODS, isSolid, isCutout, isPlaceable, itemName, HEIGHT, WATER_LEVEL, ADMIN_HASHES } from './defs.js';
+import { B, I, BLOCKS, TOOLS, FOODS, isSolid, isCutout, isPlaceable, itemName, CHUNK, HEIGHT, WATER_LEVEL, ADMIN_HASHES } from './defs.js';
 import { strSeed } from './noise.js';
 import { protectedAt } from './landmarks.js';
 import { runShowreel, stopShowreel } from './showreel.js';
@@ -46,6 +46,7 @@ import { InnDecorLayer } from './innDecor.js';
 import { DripLayer } from './dripLayer.js';
 import { RippleLayer } from './ripples.js';
 import { UnderwaterLayer } from './underwater.js';
+import { BaseFlagBeacon } from './baseFlagBeacon.js';
 import { SeasonalLayer } from './seasonalLayer.js';
 import { FireLayer } from './fireLayer.js';
 import { MurmurationLayer } from './birds.js';
@@ -1109,6 +1110,8 @@ class Game {
     this.rippleLayer = new RippleLayer(this.scene);
     if (this.underwater) this.underwater.dispose();
     this.underwater = new UnderwaterLayer(this.scene, this.world, this.world.gen.geo, { plain: this.gfxQuality !== 'fine' });
+    if (this.baseBeacon) { this.baseBeacon.dispose(); this.baseBeacon = null; }
+    this.baseBeacon = new BaseFlagBeacon(this.scene, this.era);
     this._uwBlend = 0;
     this._uwFogCol = new THREE.Color(0x0f566b);
     this._uwDiveHintShown = false;
@@ -1200,6 +1203,7 @@ class Game {
     if (this.dripLayer) { this.dripLayer.dispose(); this.dripLayer = null; }
     if (this.rippleLayer) { this.rippleLayer.dispose(); this.rippleLayer = null; }
     if (this.underwater) { this.underwater.dispose(); this.underwater = null; }
+    if (this.baseBeacon) { this.baseBeacon.dispose(); this.baseBeacon = null; }
     this._uwBlend = 0;
     if (this.ui && this.ui.uwOverlay) this.ui.uwOverlay.style.opacity = '0';
     if (this.scene) this.scene.background = null;
@@ -1482,6 +1486,13 @@ class Game {
       else ui.show(this.howReturn || 'titleScreen');
     });
     ui.btnResume.addEventListener('click', () => this.resume());
+    if (ui.btnSetBase) ui.btnSetBase.addEventListener('click', () => {
+      this.resume();
+      this.plantBaseFlagHere();
+    });
+    if (ui.btnGoBase) ui.btnGoBase.addEventListener('click', () => {
+      this.returnToBase();
+    });
     ui.btnSave.addEventListener('click', () => this.saveNow());
     // "Dress thissen" — the wardrobe. Preview re-dresses a mini avatar; Done saves +
     // tells peers. Returns to the pause menu it was opened from (or the title).
@@ -1518,8 +1529,13 @@ class Game {
     ui.btnQuit.addEventListener('click', () => this.quitToTitle());
     ui.btnRespawn.addEventListener('click', () => {
       const atHome = !!(this.player.home);
-      this.player.respawn(this.homeSpawn());
-      ui.toast(atHome ? 'Tha wakes at thi base. Welcome home.' : 'Tha wakes somewhere fresh on t&rsquo; moor.', 5000);
+      const dest = this.homeSpawn();
+      this.player.respawn(dest);
+      this.ensureBaseFlagInPack();
+      this.baseBeacon?.setHome(this.player.home);
+      ui.toast(atHome
+        ? (this.era === ERA_VIKING ? '🚩 You wake beside your settlement banner.' : '🚩 You wake safely at your flagged base. Welcome home.')
+        : 'You wake out on the moor. Press B anywhere to plant your Base Flag!', 5500, 'info');
       this.state = 'playing';
       ui.show(null);
       this.lockPointer();
@@ -1560,10 +1576,19 @@ class Game {
           if (ship) { this.boardLongship(ship); return; }
         }
         if (e.code === 'KeyE') this.openInventory();
+        if (e.code === 'KeyB') {
+          e.preventDefault();
+          this.plantBaseFlagHere();
+          return;
+        }
         if (e.code === 'KeyQ') {
           if (!this.player.dead) {
             const held = this.player.heldItem();
             if (held) {
+              if (held.id === B.HOME_FLAG) {
+                this.ui.toast('🚩 Your Base Flag stays safe in your pack — press <b>B</b> or right-click ground to plant it!', 4200, 'info');
+                return;
+              }
               this.dropAtPlayer(held.id, held.n);
               this.player.slots[this.player.hotbar] = null;
               this.ui.invDirty = true;
@@ -1745,6 +1770,7 @@ class Game {
     this.mouseDown = [false, false, false];
     this.clearKeys();
     this.renderAdminPanel();
+    if (this.ui.syncPauseBase) this.ui.syncPauseBase(this.player && this.player.home, this.era);
     this.ui.show('pauseScreen');
   }
 
@@ -1807,6 +1833,7 @@ class Game {
       this.player.bairnFresh = true;
       this.player.slots = new Array(36).fill(null);
       this.player.hotbar = 0;
+      this.ensureBaseFlagInPack();
       this.ui.invDirty = true;
       if (this.saveNow) this.saveNow(false);
       this.ui.toast('A fresh start on t’ bairns’ world — bare hands, like everyone. Time to earn thi keep!', 6000);
@@ -4062,12 +4089,14 @@ class Game {
     p.brass = Math.floor((p.brass || 0) / 2);
     for (let i = 0; i < p.slots.length; i++) {
       const s = p.slots[i];
-      if (!s || TOOLS[s.id]) continue;       // keep tools
+      if (!s || TOOLS[s.id] || s.id === B.HOME_FLAG) continue; // keep tools & Base Flag
       const keep = Math.floor(s.n / 2);
       if (keep <= 0) p.slots[i] = null; else s.n = keep;
     }
     this.ui.invDirty = true;
-    this.ui.toast('Tha kept thi tools an’ beasts — but half thi materials an’ brass are gone.', 6000, 'warn');
+    this.ui.toast(this.era === ERA_VIKING
+      ? 'Your tools, Base Flag, and beasts are safe — half your carried materials and øre were lost.'
+      : 'Tha kept thi tools, Base Flag an’ beasts — half thi carried materials an’ brass are gone.', 6000, 'warn');
   }
 
   // Respawn somewhere fresh, not where tha fell.
@@ -4084,18 +4113,129 @@ class Game {
     return { ...s, x: s.x + (Math.random() * 24 - 12), z: s.z + (Math.random() * 24 - 12) };
   }
 
+  // Guarantee every player has a Base Flag ready in their hotbar when they don't have a base yet.
+  ensureBaseFlagInPack() {
+    const p = this.player;
+    if (!p || p.home || p.countItem(B.HOME_FLAG) > 0) return;
+    if (!p.slots[8]) p.slots[8] = { id: B.HOME_FLAG, n: 1 };
+    else p.addItem(B.HOME_FLAG, 1);
+    this.ui.invDirty = true;
+  }
+
+  // Plant or move the player's Base Flag right where they stand (or at aimed ground within 6m).
+  plantBaseFlagHere() {
+    if (!this.world || !this.player || this.player.dead) return false;
+    if (this.state !== 'playing') return false;
+    const p = this.player;
+    const hit = this.targetBlock ? this.targetBlock() : null;
+    const candidates = [];
+    if (hit && hit.dist <= 6) {
+      if (isCutout(this.world.getBlock(hit.x, hit.y, hit.z))) candidates.push([hit.x, hit.y, hit.z]);
+      else candidates.push([hit.x + hit.face[0], hit.y + hit.face[1], hit.z + hit.face[2]]);
+    }
+    const bx = Math.floor(p.pos.x), by = Math.floor(p.pos.y), bz = Math.floor(p.pos.z);
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (const dy of [0, 1, -1]) candidates.push([bx + dx, by + dy, bz + dz]);
+    }
+    let spot = null;
+    for (const [x, y, z] of candidates) {
+      if (y < 2 || y >= HEIGHT - 2 || !this.world.isLoaded(x, z)) continue;
+      if (this.world.isProtected && this.world.isProtected(x, y, z)) continue;
+      const cur = this.world.getBlock(x, y, z);
+      const below = this.world.getBlock(x, y - 1, z);
+      if (!isSolid(cur) && cur !== B.WATER && isSolid(below)) { spot = [x, y, z]; break; }
+    }
+    if (!spot) {
+      this.ui.toast('Stand on solid dry ground outside protected buildings to plant your Base Flag.', 4500, 'warn');
+      return false;
+    }
+    const [fx, fy, fz] = spot;
+    // Remove previous planted Base Flag block cleanly when moving bases so no ghost flags linger
+    const old = p.home;
+    if (old && (old.x !== fx || old.y !== fy || old.z !== fz) && this.world.isLoaded(old.x, old.z)) {
+      if (this.world.getBlock(old.x, old.y, old.z) === B.HOME_FLAG) {
+        this.world.setBlock(old.x, old.y, old.z, B.AIR);
+        if (this.net) this.net.sendEdit(old.x, old.y, old.z, B.AIR, B.HOME_FLAG, 'build', this.sky.day, p.name || '');
+      }
+    }
+    const prev = this.world.getBlock(fx, fy, fz);
+    this.world.setBlock(fx, fy, fz, B.HOME_FLAG);
+    this.world.recordEdit(fx, fy, fz, prev, B.HOME_FLAG, this.sky.day, p.name || '');
+    if (this.net) this.net.sendEdit(fx, fy, fz, B.HOME_FLAG, prev, 'build', this.sky.day, p.name || '');
+    if (!p.creative && p.countItem(B.HOME_FLAG) > 0) p.removeItem(B.HOME_FLAG, 1);
+    this.audio.place();
+    this.setHomeBase(fx, fy, fz);
+    this.ui.invDirty = true;
+    return true;
+  }
+
+  // Safely travel back to your planted Base Flag from Pause Menu.
+  returnToBase() {
+    if (!this.player || !this.player.home) {
+      this.ui.toast('No base flagged yet — press <b>B</b> anywhere to plant your Base Flag!', 4500, 'info');
+      return;
+    }
+    if (this.storm && this.storm.active) {
+      this.ui.toast('Cannot fast-travel to base during a storm encounter!', 4000, 'warn');
+      return;
+    }
+    const dest = this.homeSpawn();
+    this.player.pos = { ...dest };
+    this.player.vel = { x: 0, y: 0, z: 0 };
+    this.player.fallStart = null;
+    this.resume();
+    this.ui.toast(this.era === ERA_VIKING ? '🚩 Returned to your settlement banner.' : '🚩 Returned to your flagged base.', 4000, 'info');
+  }
+
   // Plant a base flag → this becomes thi home; tha respawns here if tha falls.
   setHomeBase(x, y, z) {
-    this.player.home = { x, y, z };
-    this.ui.toast('🚩 <b>Base flagged!</b> If tha falls, tha&rsquo;ll wake right here at thi base.', 6000);
+    const old = this.player.home;
+    if (old && (old.x !== x || old.y !== y || old.z !== z) && this.world && this.world.isLoaded(old.x, old.z)) {
+      if (this.world.getBlock(old.x, old.y, old.z) === B.HOME_FLAG) {
+        this.world.setBlock(old.x, old.y, old.z, B.AIR);
+        if (this.net) this.net.sendEdit(old.x, old.y, old.z, B.AIR, B.HOME_FLAG, 'build', this.sky.day, this.player.name || '');
+      }
+    }
+    this.player.home = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
+    if (this.baseBeacon) this.baseBeacon.setHome(this.player.home);
+    if (this.ui) { this.ui._trackerNextAt = 0; this.ui.updateTracker(); }
+    const vk = this.era === ERA_VIKING;
+    this.ui.toast(vk
+      ? '🚩 <b>Base Flag raised!</b> This is now your respawn point — follow the golden beacon or map flag home.'
+      : '🚩 <b>Base Flag planted!</b> This is now your respawn point — follow the golden beacon or map flag home.', 6500, 'milestone');
     if (this.saveNow) this.saveNow(false);
   }
 
-  // Where to wake after death: thi flagged base if tha has one, else somewhere fresh.
+  // Where to wake after death or Return to Base: ensure chunk is loaded + safe headroom above floor.
   homeSpawn() {
     const h = this.player.home;
     if (h && Number.isFinite(h.x) && Number.isFinite(h.y) && Number.isFinite(h.z)) {
-      return { x: h.x + 0.5, y: h.y + 1, z: h.z + 0.5 };
+      const hx = Math.floor(h.x), hy = Math.floor(h.y), hz = Math.floor(h.z);
+      // Pre-generate 3x3 chunks around base so the player never drops through unloaded terrain
+      if (this.world && this.world.ensureChunk) {
+        const cx = Math.floor(hx / CHUNK), cz = Math.floor(hz / CHUNK);
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) this.world.ensureChunk(cx + dx, cz + dz);
+      }
+      // Find safe 2-block-tall open headroom beside/at the flag so ceilings never suffocate
+      const offsets = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
+      for (const [dx, dz] of offsets) {
+        const tx = hx + dx, tz = hz + dz;
+        for (const dy of [0, 1, -1]) {
+          const ty = hy + dy;
+          if (ty < 2 || ty >= HEIGHT - 2) continue;
+          const b0 = this.world.getBlock(tx, ty, tz);
+          const b1 = this.world.getBlock(tx, ty + 1, tz);
+          const below = this.world.getBlock(tx, ty - 1, tz);
+          if (!isSolid(b0) && !isSolid(b1) && isSolid(below)) {
+            return { x: tx + 0.5, y: ty + 0.05, z: tz + 0.5 };
+          }
+        }
+      }
+      // Fallback: stand safely on top of the highest solid block at the flag column
+      for (let y = HEIGHT - 3; y >= 1; y--) {
+        if (isSolid(this.world.getBlock(hx, y, hz))) return { x: hx + 0.5, y: y + 1.05, z: hz + 0.5 };
+      }
+      return { x: hx + 0.5, y: hy + 1.05, z: hz + 0.5 };
     }
     return this.pickRespawn();
   }
@@ -5240,7 +5380,9 @@ class Game {
     if (hit.id === B.HOME_FLAG && this.player.home &&
         this.player.home.x === hit.x && this.player.home.y === hit.y && this.player.home.z === hit.z) {
       this.player.home = null;
-      this.ui.toast('Thi base flag&rsquo;s down &mdash; plant a new un to set thi home.', 5000);
+      if (this.baseBeacon) this.baseBeacon.setHome(null);
+      if (this.ui) { this.ui._trackerNextAt = 0; this.ui.updateTracker(); }
+      this.ui.toast('🚩 Base Flag lifted — press <b>B</b> anywhere or place it to mark your new base.', 5500, 'info');
       if (this.saveNow) this.saveNow(false);
     }
     // breaking a strongbox spills its contents as drops — never vaporises 'em.
@@ -5426,6 +5568,7 @@ class Game {
         if (t && playerInParlour(this.player.pos, t.plan)) { this.openGameChallenge(t); return; }
       }
       if (hit.id === B.SIGNPOST) { this.readSignpost(); return; }
+      if (hit.id === B.HOME_FLAG) { this.setHomeBase(hit.x, hit.y, hit.z); return; }
       if (hit.id === B.RANGE) {
         this.state = 'range';
         this.clearKeys();
@@ -5912,6 +6055,8 @@ class Game {
       this.state = 'playing';
       this.ui.show(null);
       this.spawnVillagers();
+      this.ensureBaseFlagInPack();
+      if (this.baseBeacon) this.baseBeacon.setHome(this.player.home);
       if (this.netActive) this.connectNet();
       // Situate the player briefly in time & place with a self-fading era card on EVERY entry
       const loc = this.world.gen && this.world.gen.geo && this.world.gen.geo.locationName
@@ -6662,8 +6807,8 @@ class Game {
         document.exitPointerLock?.();
         this.audio.hurt();
         this.applyDeathPenalty();
-        const lossNote = this.freeWorld() ? '' : 'Tha lost half thi materials an’ half thi brass — but thi tools an’ thi animals are safe.';
-        this.ui.showDeath(this.player.deathCause, lossNote);
+        const lossNote = this.freeWorld() ? '' : 'Your tools, Base Flag, and tamed animals are safe — half your carried materials and coin were lost.';
+        this.ui.showDeath(this.player.deathCause, lossNote, this.player.home, this.era);
       }
     }
 
@@ -6778,6 +6923,9 @@ class Game {
     if (this.underwater) {
       this.underwater.update(dt, this.player.pos, this.camera.position, this.sky, this._uwBlend, playerSwimming);
     }
+    if (this.baseBeacon) {
+      this.baseBeacon.update(dt, this.player.pos);
+    }
 
     const baseFov = this.player.sprinting ? 82 : 75;
     const targetFov = baseFov - (this._uwBlend || 0) * 5.5;
@@ -6847,6 +6995,12 @@ class Game {
           }
         }
         else if (hit.id === B.SIGNPOST) hint = this.era === ERA_VIKING ? 'Right-click: read carved waymark' : 'Right-click: read t\u2019 waymark';
+        else if (hit.id === B.HOME_FLAG) {
+          const isMine = this.player.home && this.player.home.x === hit.x && this.player.home.y === hit.y && this.player.home.z === hit.z;
+          hint = isMine
+            ? '🚩 Your Base Flag (Active Respawn Point) — Press B elsewhere to move'
+            : '🚩 Base Flag — Right-click to set as your Respawn Point';
+        }
         else if (hit.id === B.BENCH) hint = this.era === ERA_VIKING ? 'Right-click: timber workbench (crafting)' : 'Right-click: joiner\u2019s bench (craftin\u2019)';
         else if (hit.id === B.RANGE) hint = this.era === ERA_VIKING ? 'Right-click: hearth firepit (cooking & smelting)' : 'Right-click: t\u2019 range (cookin\u2019 an\u2019 smeltin\u2019)';
         else if (hit.id === B.STRONGBOX) hint = this.era === ERA_VIKING ? 'Right-click: oak chest (stash goods & hacksilver)' : 'Right-click: oak strongbox (stash thi goods an\u2019 brass)';

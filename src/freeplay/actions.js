@@ -80,7 +80,7 @@ export class FreeplayActions {
     if(y<1||y>63)return g.ui.message('Build between the bedrock and the sky.');
     if(!g.world.isLoaded(x,z))return g.ui.message('Wait for that part of the moor to load.');
     if(Math.abs(x+.5-p.x)<.8&&Math.abs(z+.5-p.z)<.8&&y+1>p.y&&y<p.y+1.8)return g.ui.message('Take a step back to place that block.');
-    g.send('edit',{edits:[[x,y,z,this.selected.id]]});
+    if(g.send('edit',{edits:[[x,y,z,this.selected.id]]})&&this.selected.id===B.HOME_FLAG)g.homeBase?.set(x,y,z,true);
   }
   break(){
     if(this.game.vehicles?.driving)return;
@@ -89,7 +89,10 @@ export class FreeplayActions {
     const id=this.game.world.getBlock(hit.x,hit.y,hit.z);
     if(id===213&&this.game.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
     if(id===217)for(let i=0;i<3;i++)this.game.activeBlocks?.launchFirework(hit.x,hit.y,hit.z);
-    this.game.send('edit',{edits:[[hit.x,hit.y,hit.z,B.AIR]]});
+    if(this.game.send('edit',{edits:[[hit.x,hit.y,hit.z,B.AIR]]})&&id===B.HOME_FLAG){
+      const hb=this.game.homeBase?.pos;
+      if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)this.game.homeBase.clear(true);
+    }
   }
   primary(){if(this.game.vehicles?.selection){this.use();return;}if(this.selected.type!=='block')this.use();else if(!this.game.vehicles?.interact(this.target()))this.break();}
   cancel(){this.fuse=null;this.projectile.visible=false;this.weapons.cancel();}

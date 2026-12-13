@@ -150,7 +150,7 @@ D[B.WINDOW] = { name: 'Cottage Window', kind: 'solid', tex: { t: TILE.WINDOW, s:
 D[B.BOARD] = { name: 'Notice Board', kind: 'solid', tex: { t: TILE.PLANKS, s: TILE.BOARD, b: TILE.PLANKS }, hard: Infinity, drop: null };
 D[B.TORCH] = { name: 'Torch', kind: 'cutout', tex: { t: TILE.TORCH, s: TILE.TORCH, b: TILE.TORCH }, hard: 0.05, tool: null, drop: B.TORCH, light: true };
 D[B.SIGNPOST] = { name: 'Waymark Signpost', kind: 'cutout', tex: { t: TILE.SIGNPOST, s: TILE.SIGNPOST, b: TILE.SIGNPOST }, hard: 1.0, tool: 'axe', drop: B.SIGNPOST };
-D[B.HOME_FLAG] = { name: 'Base Flag', kind: 'cutout', tex: { t: TILE.HOME_FLAG, s: TILE.HOME_FLAG, b: TILE.HOME_FLAG }, hard: 0.6, tool: null, drop: B.HOME_FLAG };
+D[B.HOME_FLAG] = { name: 'Base Flag', kind: 'cutout', tex: { t: TILE.HOME_FLAG, s: TILE.HOME_FLAG, b: TILE.HOME_FLAG }, hard: 0.6, tool: null, drop: B.HOME_FLAG, light: true };
 // The oak strongbox: home storage wi' counterplay against the death penalty — stashed goods
 // an' banked brass are NOT carried, so they don't halve when tha falls. Breaking it spills
 // its contents as drops (main.finishBreak), never vaporises 'em.
@@ -328,7 +328,7 @@ export const RECIPES = [
   { out: B.STONEBRICK, n: 4, needs: [[B.STONE, 4]], bench: true },
   { out: B.TORCH, n: 4, needs: [[I.STICK, 1], [I.COAL_LUMP, 1]] },
   { out: B.SIGNPOST, n: 1, needs: [[B.PLANKS, 3], [I.STICK, 1]] },
-  { out: B.HOME_FLAG, n: 1, needs: [[B.PLANKS, 2], [B.WOOL, 1]] }, // plant it to mark thi home base
+  { out: B.HOME_FLAG, n: 1, needs: [[B.PLANKS, 2], [I.STICK, 1]] }, // plant it to mark thi home base
 
   { out: B.LANTERN, n: 1, needs: [[I.IRON_INGOT, 1], [I.COAL_LUMP, 1]], bench: true },
   // t' hand lamp: tinned iron body an' bail, coal-oil for t' wick — a proper hurricane

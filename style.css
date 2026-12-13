@@ -1186,3 +1186,21 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 .wardrobe-swatch.sel { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), inset 0 2px 0 rgba(255,255,255,0.12); }
 .wardrobe-panel .btn-wardrobe-done, .wardrobe-panel button.mc:last-of-type { margin-top: 16px; width: 100%; }
 .wardrobe-preview { display: block; margin: 6px auto 4px; width: 220px; height: 260px; background: radial-gradient(ellipse at 50% 40%, rgba(120,130,110,0.18), rgba(0,0,0,0.15)); border: 2px solid var(--panel-border); border-radius: 8px; }
+
+/* ---------- Base Flag HUD chip & Pause buttons ---------- */
+.kh-base-unset {
+  background: rgba(204, 48, 38, 0.34); border: 1px solid rgba(255, 206, 96, 0.72);
+  color: #fff3c9; padding: 2px 8px; border-radius: 5px;
+}
+.kh-base-set {
+  background: rgba(168, 40, 32, 0.28); border: 1px solid rgba(232, 189, 76, 0.62);
+  color: #ffe89e; padding: 2px 8px; border-radius: 5px;
+}
+.kh-base-unset:hover, .kh-base-set:hover { background: rgba(224, 62, 46, 0.48); color: #fff; }
+.mc-base-btn {
+  border-color: rgba(232, 189, 76, 0.75) !important;
+  background: linear-gradient(180deg, #5c2a20, #3e1b14) !important;
+  color: #ffefc4 !important;
+}
+.mc-base-btn:hover { background: linear-gradient(180deg, #743528, #50231a) !important; }
+.death-base-tip { color: #f2dca0; margin-bottom: 10px; max-width: 440px; text-align: center; }

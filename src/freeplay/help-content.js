@@ -7,6 +7,7 @@ export const PLAY_GUIDE = [
     summary: 'This is your shared Free Play world. Buildings, craters and saved vehicles stay when you leave. Ordinary Moorstead is a separate world.',
     steps: ['Enter with your own name and Free-play code. Each player uses their own login.',
       'To build: open Build, choose a block or ready-made build, aim at the ground and press Place.',
+      'To set your base: press 🚩 Set Base on the toolbar (or press K, or place a Base Flag) to plant your fluttering flag beacon; press H or Menu → Return to flagged base anytime.',
       'To drive: open Vehicles, place a starter, use its Vehicle control block, then Convert and Enter.',
       'To battle: open Menu → Battlefield / armies. Choose opposite teams, prepare your bases, then both press Place flag & ready.',
       'Reopen Guide at the top of the screen whenever you need it. Choose a topic for the full instructions.'],
