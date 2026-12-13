@@ -1177,6 +1177,9 @@ class Game {
       this._titleSceneT = 0;
       this._titleRevealT = null;
       this._titleRideYaw = null;
+      this._heroYaw = null;
+      this._heroCamPos = null;
+      this._heroLookAt = null;
       this.titleCamY = null;
       this.sky.time = firstScene.skyTime;
       this.sky.forceClear = !firstScene.snowing;
@@ -1229,7 +1232,10 @@ class Game {
     this._titleRevealT = null;
     this.titleCamY = null;
     this._titleRideYaw = null;
-    this.rideSmoothYaw = undefined; this.rideYawSet = false;
+    this._heroYaw = null;
+    this._heroCamPos = null;
+    this._heroLookAt = null;
+    this.rideSmoothYaw = undefined; this.rideYawSet = false; this._rideChasePos = null;
     this._anchorTitlePreview(ns);
     if (this.sky) {
       this.sky.time = ns.skyTime;
@@ -4593,16 +4599,32 @@ class Game {
     // heading — so the ride runs continuous while the carriages still sit straight on the rail
     const target = (bt ? bt.camYaw : this.train.camYaw);
     if (target == null) return;
-    if (this.rideSmoothYaw === undefined) this.rideSmoothYaw = target;
-    let toY = target - this.rideSmoothYaw; while (toY > Math.PI) toY -= Math.PI * 2; while (toY < -Math.PI) toY += Math.PI * 2;
-    this.rideSmoothYaw += toY * Math.min(1, (dt || 0.016) * 5);
+    const stepDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+    if (this.rideSmoothYaw === undefined) {
+      this.rideSmoothYaw = target;
+      this._rideChasePos = null;
+    }
+    let toY = target - this.rideSmoothYaw;
+    while (toY > Math.PI) toY -= Math.PI * 2;
+    while (toY < -Math.PI) toY += Math.PI * 2;
+    // Frame-rate-independent exponential smoothing + angular velocity cap so tight curves
+    // and 180° terminus turnarounds sweep smoothly instead of jerking the camera.
+    const maxYawStep = 1.6 * stepDt;
+    const yawDelta = Math.max(-maxYawStep, Math.min(maxYawStep, toY * (1 - Math.exp(-2.4 * stepDt))));
+    this.rideSmoothYaw += yawDelta;
     const sy = this.rideSmoothYaw, fwd = { x: Math.sin(sy), z: Math.cos(sy) };
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, sy, 0, 'YXZ'));
     const view = this.rideView || 'seat';
 
     if (view === 'overhead') {
-      // a chase cam, up an' behind, pointing forrard an' down over the train
-      this.player.pos = { x: cg.position.x - fwd.x * 21, y: cg.position.y + 15, z: cg.position.z - fwd.z * 21 };
+      // a chase cam, up an' behind, smoothly position-damped so direction changes glide cleanly
+      const wantX = cg.position.x - fwd.x * 21, wantY = cg.position.y + 15, wantZ = cg.position.z - fwd.z * 21;
+      if (!this._rideChasePos) this._rideChasePos = { x: wantX, y: wantY, z: wantZ };
+      const pk = 1 - Math.exp(-3.5 * stepDt);
+      this._rideChasePos.x += (wantX - this._rideChasePos.x) * pk;
+      this._rideChasePos.y += (wantY - this._rideChasePos.y) * pk;
+      this._rideChasePos.z += (wantZ - this._rideChasePos.z) * pk;
+      this.player.pos = { x: this._rideChasePos.x, y: this._rideChasePos.y, z: this._rideChasePos.z };
       this.player.yaw = sy + Math.PI;     // face the way o' travel
       this.player.pitch = -0.52;          // ...an' down at her
     } else {
@@ -5796,7 +5818,19 @@ class Game {
         const heroCam = () => {
           const u = Math.max(0, Math.min(1, this._titleSceneT / SCENE_DUR));
           const ease = u * u * (3 - 2 * u);
-          const heading = (br && br.camYaw != null) ? br.camYaw : (this.train && this.train.camYaw != null ? this.train.camYaw : 0.4);
+          const rawHeading = (br && br.camYaw != null) ? br.camYaw : (this.train && this.train.camYaw != null ? this.train.camYaw : 0.4);
+          // Smooth + rate-limit camera heading so curves and 180° terminus turnarounds NEVER jerk!
+          if (this._heroYaw == null) {
+            this._heroYaw = rawHeading;
+          } else {
+            let dH = rawHeading - this._heroYaw;
+            while (dH > Math.PI) dH -= Math.PI * 2;
+            while (dH < -Math.PI) dH += Math.PI * 2;
+            const maxStep = 0.85 * dt;
+            const step = Math.max(-maxStep, Math.min(maxStep, dH * (1 - Math.exp(-1.4 * dt))));
+            this._heroYaw += step;
+          }
+          const heading = this._heroYaw;
           // Stay inside the tree-cleared railway corridor (+/- 6.5 blocks lateral, sweeping
           // smoothly forward-ahead of the brass NER locomotive) so trees never block the hero train!
           const fwdX = Math.sin(heading), fwdZ = Math.cos(heading);
@@ -5804,13 +5838,29 @@ class Game {
           const ahead = 11.5 - ease * 6.5;       // starts 11.5 blocks ahead of loco, glides alongside
           const lateral = 6.2 + ease * 1.6;      // safely inside the cleared rail corridor
           const elev = 4.6 + ease * 4.2;
-          const camX = ax + fwdX * ahead + sideX * lateral;
-          const camZ = az + fwdZ * ahead + sideZ * lateral;
-          const groundUnderCam = this.world.gen.height(Math.floor(camX), Math.floor(camZ));
-          const camY = Math.max(gy + elev, groundUnderCam + 3.2);
-          this.camera.position.set(camX, camY, camZ);
-          // Frame the gleaming loco + tender + coaches on the clear right side of the screen
-          this.camera.lookAt(ax - fwdX * 4.5 - sideX * 2.2, gy + 2.3, az - fwdZ * 4.5 - sideZ * 2.2);
+          const wantX = ax + fwdX * ahead + sideX * lateral;
+          const wantZ = az + fwdZ * ahead + sideZ * lateral;
+          const groundUnderCam = this.world.gen.height(Math.floor(wantX), Math.floor(wantZ));
+          const wantY = Math.max(gy + elev, groundUnderCam + 3.2);
+          const lookX = ax - fwdX * 4.5 - sideX * 2.2;
+          const lookY = gy + 2.3;
+          const lookZ = az - fwdZ * 4.5 - sideZ * 2.2;
+          // Critically damped dolly position + look target (kills integer ground-step pops & curve whip)
+          if (!this._heroCamPos) {
+            this._heroCamPos = { x: wantX, y: wantY, z: wantZ };
+            this._heroLookAt = { x: lookX, y: lookY, z: lookZ };
+          } else {
+            const pk = 1 - Math.exp(-2.6 * dt);
+            const lk = 1 - Math.exp(-3.4 * dt);
+            this._heroCamPos.x += (wantX - this._heroCamPos.x) * pk;
+            this._heroCamPos.y += (wantY - this._heroCamPos.y) * pk;
+            this._heroCamPos.z += (wantZ - this._heroCamPos.z) * pk;
+            this._heroLookAt.x += (lookX - this._heroLookAt.x) * lk;
+            this._heroLookAt.y += (lookY - this._heroLookAt.y) * lk;
+            this._heroLookAt.z += (lookZ - this._heroLookAt.z) * lk;
+          }
+          this.camera.position.set(this._heroCamPos.x, this._heroCamPos.y, this._heroCamPos.z);
+          this.camera.lookAt(this._heroLookAt.x, this._heroLookAt.y, this._heroLookAt.z);
         };
         const orbitCam = () => {
           const u = Math.max(0, Math.min(1, this._titleSceneT / SCENE_DUR));
