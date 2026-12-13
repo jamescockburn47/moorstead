@@ -108,7 +108,7 @@ export class AudioEngine {
   // call each frame
   update(dt, { rain = 0, windiness = 0.5, isNight = false, nearSheep = false, dread = 0,
                season = null, nearWater = 0, onCoast = 0, nearInn = 0, trainDist = null,
-               fireCrackle = 0 }) {
+               fireCrackle = 0, viking = false }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.dread = dread;
@@ -141,13 +141,15 @@ export class AudioEngine {
         else if (pr < 0.74) this.hearthCrackle(nearInn * 0.5);
         else if (pr < 0.84) this.dogWoof(nearInn * 0.4);
       }
-      // an' once in a long while, a brass band on t' evening air
-      this.brassTimer -= dt;
-      if (this.brassTimer <= 0) { this.brassTimer = 150 + Math.random() * 200; this.brassBand(nearInn * 0.06); }
+      // an' once in a long while, a brass band on t' evening air (1900 only — no Victorian brass band in 900 AD)
+      if (!viking) {
+        this.brassTimer -= dt;
+        if (this.brassTimer <= 0) { this.brassTimer = 150 + Math.random() * 200; this.brassBand(nearInn * 0.06); }
+      }
     }
 
-    // a distant steam whistle when t' train's abroad but not close
-    if (trainDist != null && trainDist > 35 && trainDist < 200) {
+    // a distant steam whistle when t' train's abroad but not close (1900 only)
+    if (!viking && trainDist != null && trainDist > 35 && trainDist < 200) {
       this.whistleTimer -= dt;
       if (this.whistleTimer <= 0) {
         this.whistleTimer = 18 + Math.random() * 24;

@@ -3553,13 +3553,18 @@ class Game {
     document.exitPointerLock?.();
     const ui = this.ui, p = this.player, eco = this.economy;
     ui.boardPanel.innerHTML = '';
-    ui.el('div', 'inv-title', ui.boardPanel, w.name);
-    const verb = { kiln: 'Calcine', furnace: 'Smelt', jetshop: 'Carve' }[w.kind] || 'Work';
-    ui.el('div', 'r-needs', ui.boardPanel, {
-      kiln: 'Roast raw ironstone in t’ kilns — she draws off lighter an’ worth more, ready for t’ furnace or t’ Teesside train.',
-      furnace: 'Smelt calcined ore in t’ blast furnace — she runs out as pig iron for t’ market towns.',
-      jetshop: 'Carve raw Whitby jet at t’ bench into mournin’ jewellery — worth a deal more than t’ rough stone.',
-    }[w.kind] || '');
+    const vk = this.era === ERA_VIKING;
+    ui.el('div', 'inv-title', ui.boardPanel, vk ? (w.kind === 'jetshop' ? 'Jet Amulet Carver' : 'Bog-Iron Bloomery') : w.name);
+    const verb = vk ? (w.kind === 'jetshop' ? 'Carve' : 'Smelt') : ({ kiln: 'Calcine', furnace: 'Smelt', jetshop: 'Carve' }[w.kind] || 'Work');
+    ui.el('div', 'r-needs', ui.boardPanel, vk
+      ? (w.kind === 'jetshop'
+          ? 'Carve dark Whitby jet into Thor’s-hammer amulets and rings to trade for hacksilver along the coast.'
+          : 'Roast and smelt bog-iron ore in the clay bloomery hearth with oak charcoal, ready for the forge and trade.')
+      : ({
+          kiln: 'Roast raw ironstone in t’ kilns — she draws off lighter an’ worth more, ready for t’ furnace or t’ Teesside train.',
+          furnace: 'Smelt calcined ore in t’ blast furnace — she runs out as pig iron for t’ market towns.',
+          jetshop: 'Carve raw Whitby jet at t’ bench into mournin’ jewellery — worth a deal more than t’ rough stone.',
+        }[w.kind] || ''));
     const list = ui.el('div', 'recipes board-list', ui.boardPanel);
     const r = convertAt(w, p.countItem(w.in), eco.balance);
     const crow = ui.el('div', 'recipe quest-row', list);
@@ -3996,7 +4001,7 @@ class Game {
         );
         const cap = Math.max(3, Math.floor(d.radius * d.radius / 12));
         if (mobsInDeed.length < cap) {
-          const speciesList = ['sheep', 'cow', 'llama', 'pony'];
+          const speciesList = this.era === ERA_VIKING ? ['sheep', 'cow', 'pony'] : ['sheep', 'cow', 'llama', 'pony'];
           for (const species of speciesList) {
             const count = mobsInDeed.filter(m => {
               if (species === 'sheep') return m.type === 'sheep' || m.type === 'lamb';
@@ -5580,8 +5585,8 @@ class Game {
     if (this._demeter && this._demeter.dead) this._demeter = null;
     if (this._hound && this._hound.dead) this._hound = null;
 
-    // -- the Demeter wreck: a static, listing prop seated on the strand --
-    const wantWk = wantWreck({ realWorld: geo.realWorld, onOpening }) && !!harbour;
+    // -- the Demeter wreck: a static, listing prop seated on the strand (1900 only — Stoker was 1890) --
+    const wantWk = this.era !== ERA_VIKING && wantWreck({ realWorld: geo.realWorld, onOpening }) && !!harbour;
     if (wantWk && !this._demeter) {
       // seat her just off the waterline, bow toward the shore, heeled over to port
       const wx = harbour.x - 6, wz = harbour.z + 2;
@@ -5600,8 +5605,8 @@ class Game {
       if (d < 6) this.quests.grantDraculaLog();
     }
 
-    // -- the black hound: bounds from the harbour up the East-Cliff line to the abbey, at neet --
-    const wantHd = wantHound({ realWorld: geo.realWorld, onOpening, night }) && !!harbour && !!abbeyLm;
+    // -- the black hound: bounds from the harbour up the East-Cliff line to the abbey, at neet (1900 only) --
+    const wantHd = this.era !== ERA_VIKING && wantHound({ realWorld: geo.realWorld, onOpening, night }) && !!harbour && !!abbeyLm;
     if (wantHd && !this._hound) {
       // a run from the strand (t=0) up toward the abbey on the East Cliff (t=1)
       const from = { x: harbour.x, z: harbour.z };
@@ -5648,28 +5653,38 @@ class Game {
     if (this.world.readyAround(this.player.pos.x, this.player.pos.z, 2)) {
       this.state = 'playing';
       this.ui.show(null);
-      this.ui.toast('Tha wakes on Moorstead green. Click to grab t&rsquo; mouse.', 6000);
-      this.ui.toast('Punch a tree for wood, or dig owt wi&rsquo; thi hands.', 6000);
+      const vk = this.era === ERA_VIKING;
+      if (vk) {
+        this.ui.toast('Thou wakest in Danelaw Northumbria (c. 900 AD). Click to look about.', 6000);
+        this.ui.toast('Fell oak for timber, or gather stone with thy hands.', 6000);
+      } else {
+        this.ui.toast('Tha wakes on Moorstead green. Click to grab t&rsquo; mouse.', 6000);
+        this.ui.toast('Punch a tree for wood, or dig owt wi&rsquo; thi hands.', 6000);
+      }
       this.spawnVillagers();
       if (this.netActive) this.connectNet();
-      // Remind every player of the controls on each entry into the world (James 2026-07-04).
-      // Safe here: the pointer isn't grabbed yet at the moment of entry, so the handbook is
-      // clickable; "Reet, Got It"/` close it and drop straight into the game.
       this.showEntryControls();
       if (!this.player.onboarded) {
         this.player.onboarded = true;
         if (this.saveNow) this.saveNow(false);
-        setTimeout(() => {
-          this.ui.toast('👋 <b>Welcome to Moorstead!</b> Punch a tree for wood — then press <b>E</b> to open thi pack.', 8000);
-        }, 2500);
-        setTimeout(() => {
-          this.ui.toast('📋 Find a <b>notice board</b> for jobs, or walk up to a villager an’ press <b>T</b> to talk.', 8500);
-        }, 7000);
-        // The full Controls handbook already popped on entry (showEntryControls above); this
-        // just points newcomers at the rest of the guide, reachable any time via the pause menu.
-        setTimeout(() => {
-          this.ui.toast('👉 New here? <b>Ow Ter Play</b> on the pause menu (<b>&#96;</b>) has the full guide.', 8000);
-        }, 11500);
+        if (vk) {
+          setTimeout(() => {
+            this.ui.toast('⚔️ <b>Welcome to Viking-Age Northumbria (c. 900 AD)!</b> Gather timber and press <b>E</b> to open your pack.', 8000);
+          }, 2500);
+          setTimeout(() => {
+            this.ui.toast('⛵ Sail to <b>Hvítrbýr</b> to see the coastal longships, or press <b>T</b> near any Norse settler to speak.', 8500);
+          }, 7000);
+        } else {
+          setTimeout(() => {
+            this.ui.toast('👋 <b>Welcome to Moorstead!</b> Punch a tree for wood — then press <b>E</b> to open thi pack.', 8000);
+          }, 2500);
+          setTimeout(() => {
+            this.ui.toast('📋 Find a <b>notice board</b> for jobs, or walk up to a villager an’ press <b>T</b> to talk.', 8500);
+          }, 7000);
+          setTimeout(() => {
+            this.ui.toast('👉 New here? <b>Ow Ter Play</b> on the pause menu (<b>&#96;</b>) has the full guide.', 8000);
+          }, 11500);
+        }
       }
     }
   }
@@ -6463,10 +6478,10 @@ class Game {
             }
           }
         }
-        else if (hit.id === B.SIGNPOST) hint = 'Right-click: read t\u2019 waymark';
-        else if (hit.id === B.BENCH) hint = 'Right-click: joiner\u2019s bench (craftin\u2019)';
-        else if (hit.id === B.RANGE) hint = 'Right-click: t\u2019 range (cookin\u2019 an\u2019 smeltin\u2019)';
-        else if (hit.id === B.STRONGBOX) hint = 'Right-click: oak strongbox (stash thi goods an\u2019 brass)';
+        else if (hit.id === B.SIGNPOST) hint = this.era === ERA_VIKING ? 'Right-click: read carved waymark' : 'Right-click: read t\u2019 waymark';
+        else if (hit.id === B.BENCH) hint = this.era === ERA_VIKING ? 'Right-click: timber workbench (crafting)' : 'Right-click: joiner\u2019s bench (craftin\u2019)';
+        else if (hit.id === B.RANGE) hint = this.era === ERA_VIKING ? 'Right-click: hearth firepit (cooking & smelting)' : 'Right-click: t\u2019 range (cookin\u2019 an\u2019 smeltin\u2019)';
+        else if (hit.id === B.STRONGBOX) hint = this.era === ERA_VIKING ? 'Right-click: oak chest (stash goods & hacksilver)' : 'Right-click: oak strongbox (stash thi goods an\u2019 brass)';
         this.ui.interactHint.textContent = hint;
       } else if (this.entities && this.entities.mobs.some(m => m && !m.dead && m.droving && m.type === 'sheep')) {
         // mid-drove — keep 'em bunched; the whistles still drive 'em
@@ -6611,7 +6626,7 @@ class Game {
       // audible only in Christmastide and near a village; the carol fades up as
       // you approach, full within ~village, silent beyond ~60 blocks. The day-seed
       // (the in-game day) makes the rotation order shared across clients + daily.
-      const audible = yuletide(this.season) && nearestVillageDist < 60;
+      const audible = this.era !== ERA_VIKING && yuletide(this.season) && nearestVillageDist < 60;
       this.carolBox.setActive(audible, nearestVillageDist, this.sky.day);
     }
 
@@ -6811,6 +6826,7 @@ class Game {
       nearInn: this._nearInn || 0,
       trainDist,
       fireCrackle: this._fireCrackle || 0,
+      viking: this.era === ERA_VIKING,
     });
 
     // HUD

@@ -62,6 +62,7 @@ export async function rosterState() {
 // -> {reply, character, trust, tier, events} (throws when offline)
 // context: optional situational knowledge (quests, clues) injected into t' prompt
 export function talk(characterId, message, playerName, playerId, context, era = '1900') {
+  const effEra = era || '1900';
   return req('/api/talk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -70,8 +71,8 @@ export function talk(characterId, message, playerName, playerId, context, era = 
       message,
       player_name: playerName || null,
       player_id: playerId || null,
-      context: withFacts(message, context),
-      era: era || '1900',
+      context: effEra === 'viking' ? (context || null) : withFacts(message, context),
+      era: effEra,
     }),
   });
 }
@@ -80,6 +81,7 @@ export function talk(characterId, message, playerName, playerId, context, era = 
 // villagers with no brain character of their own — full AI dialogue, but no
 // stored memory or trust. The persona (name/role/village/mood) is sent each call.
 export function talkGeneric(persona, message, playerName, context, era = null) {
+  const effEra = era || persona.era || '1900';
   return req('/api/talk/generic', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -90,8 +92,9 @@ export function talkGeneric(persona, message, playerName, context, era = null) {
       mood: persona.mood || null,
       message,
       player_name: playerName || null,
-      context: withFacts(message, context, villagerAffinity(persona.name, persona.village)),
-      era: era || persona.era || '1900',
+      // Skip 1900 Victorian game-facts.js injection in Viking mode (prevents trains/shillings/llamas leaking into 900 AD)
+      context: effEra === 'viking' ? (context || null) : withFacts(message, context, villagerAffinity(persona.name, persona.village)),
+      era: effEra,
     }),
   });
 }

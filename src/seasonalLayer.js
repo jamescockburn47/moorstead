@@ -170,8 +170,11 @@ export class SeasonalLayer {
     // -- Festival dressing: dispatch the active festival's builder. The builder
     // is only invoked inside its own calendar window, so e.g. the Christmas
     // dressing now shows across Christmastide rather than the whole winter. --
+    // -- Festival dressing: in c. 900 AD skip post-medieval/Victorian festivals (1605 Guy Fawkes
+    // fireworks, Victorian Christmas wreaths/bunting, Easter/May Day bunting) — keep ancient harvest & midsummer only.
     const fest = festivalState(season.yearPhase);
-    const b = FESTIVAL_BUILDERS[fest.active];
+    const vikingAllowed = fest.active === 'harvest' || fest.active === 'midsummer';
+    const b = (gen.era === 'viking' && !vikingAllowed) ? null : FESTIVAL_BUILDERS[fest.active];
     if (b) b({
       scene: this.scene,
       world: this.world,

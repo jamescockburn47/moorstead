@@ -133,4 +133,14 @@ ok(p3.role === 'weaver' && p3.village === 'Hvítrbýr' && !/Theaker|Briggs/i.tes
 const actV = vikingActivityText('waiting for the train at Whitby station');
 ok(!/train|station|Whitby/.test(actV) && actV.includes('Hvítrbýr'), `Viking activity sanitised (${actV})`);
 
+// 9. Anachronism sweep: zero 18th/19th-century enclosure drystone walls in 900 AD
+let wallsV = 0, walls19 = 0;
+for (let x = 1200; x < 1600; x += 4) {
+  for (let z = 2400; z < 2800; z += 4) {
+    if (genV.wallAt(x, z)) wallsV++;
+    if (gen19.wallAt(x, z)) walls19++;
+  }
+}
+ok(wallsV === 0 && walls19 > 0, `Zero enclosure drystone walls in 900 AD (Viking=${wallsV}, 1900=${walls19})`);
+
 console.log(`verify-viking: ${pass} passed, 0 failed`);

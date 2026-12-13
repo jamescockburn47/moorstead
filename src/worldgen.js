@@ -161,6 +161,9 @@ export class Gen {
 
   // drystone field walls: t' dale pastures are squared off; t' open moor in't
   wallAt(x, z) {
+    // c. 900 AD Danelaw: North York Moors enclosure drystone walls date to the 18th-19th c.
+    // Enclosure Acts — keep open dales & moors unenclosed in Viking mode (only timber farm folds remain).
+    if (this.era === ERA_VIKING) return false;
     const h = this.geo.height(x, z);
     if (h <= WATER_LEVEL || h > 34) return false;
     if (this.geo.bogginess(x, z) > 0.4 || this.geo.coastT(x, z) > 0) return false;
@@ -1158,12 +1161,20 @@ export class Gen {
         const lx = wx - x0, lz = wz - z0;
         if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK && wy > 0 && wy < HEIGHT) data[IDX(lx, wy, lz)] = id;
       };
-      put(cxw, g + 1, czw, B.STONE);
-      put(cxw, g + 2, czw, B.STONE);
-      put(cxw, g + 3, czw, B.STONE);
-      put(cxw + 1, g + 3, czw, B.STONE);
-      put(cxw - 1, g + 3, czw, B.STONE);
-      put(cxw, g + 4, czw, B.STONE);
+      if (this.era === ERA_VIKING) {
+        // Carved standing Runestone pillar (no medieval stone cross in 900 AD)
+        put(cxw, g + 1, czw, B.STONEBRICK);
+        put(cxw, g + 2, czw, B.STONEBRICK);
+        put(cxw, g + 3, czw, B.STONEBRICK);
+        put(cxw, g + 4, czw, B.STONE);
+      } else {
+        put(cxw, g + 1, czw, B.STONE);
+        put(cxw, g + 2, czw, B.STONE);
+        put(cxw, g + 3, czw, B.STONE);
+        put(cxw + 1, g + 3, czw, B.STONE);
+        put(cxw - 1, g + 3, czw, B.STONE);
+        put(cxw, g + 4, czw, B.STONE);
+      }
       // t' parish notice board by t' lane
       put(cxw - 3, g + 1, czw - 12, B.LOG);
       put(cxw - 3, g + 2, czw - 12, B.BOARD);

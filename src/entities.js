@@ -1640,6 +1640,7 @@ export class Entities {
 
   // dread 0..1: how close t' Count is when he walks (felt afore he's seen)
   draculaDread(player) {
+    if (this.world?.gen?.era === 'viking') return 0; // Bram Stoker (1890) — absent in 900 AD
     if (!this.game?.sky?.isNight() || this.draculaVanquished()) return 0;
     let best = 0;
     for (const m of this.mobs) {
@@ -1670,7 +1671,10 @@ export class Entities {
     // so little 'uns find their feet afore t' moor turns proper dark
     const day = this.day || 1;
     const geo = this.world.gen.geo;
+    const isViking = this.world?.gen?.era === 'viking';
     const types = Object.keys(MOB_TYPES).filter(k => {
+      // Anachronism guard for c. 900 AD Danelaw: no South American llamas, no post-1066 Norman pheasants
+      if (isViking && (k === 'llama' || k === 'pheasant')) return false;
       const t = MOB_TYPES[k];
       if (t.natural === false) return false;
       if (t.night && !isNight) return false;
@@ -2263,6 +2267,7 @@ export class Entities {
   // can't lunge for a beat (mob.lungeBlock, respected in the chase block). All v2-safe:
   // nothing here touches v2-only state, so the stylised fight gets the same elevation.
   updateDraculaBoss(dt, player, audio) {
+    if (this.world?.gen?.era === 'viking') return; // Bram Stoker (1890) — absent in 900 AD
     let count = null;
     for (const m of this.mobs) { if (m.type === 'dracula' && !m.dead) { count = m; break; } }
     if (!count) {
