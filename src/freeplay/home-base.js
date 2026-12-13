@@ -77,7 +77,8 @@ export class FreeplayHomeBase {
       candidates.push([hit.x + dx, hit.y + dy, hit.z + dz]);
     }
     const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const fx0 = Math.round(-Math.sin(g.player.yaw || 0) * 6), fz0 = Math.round(-Math.cos(g.player.yaw || 0) * 6);
+    for (const [dx, dz] of [[fx0, fz0], [0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const sy = g.world.surfaceY(bx + dx, bz + dz);
       if (sy != null && sy >= 1 && sy <= 62) candidates.push([bx + dx, sy, bz + dz]);
       for (const dy of [0, 1, -1]) candidates.push([bx + dx, by + dy, bz + dz]);

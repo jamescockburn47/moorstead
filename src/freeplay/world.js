@@ -139,24 +139,40 @@ export class FreeplayWorld extends World {
     return null;
   }
 
+  // Synchronously generate and mesh the player's immediate neighborhood so the first frame
+  // after joining, resetting, or warping to base already shows complete grounded terrain.
+  primeAround(px, pz, radius = 1) {
+    const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
+    for (let dx = -radius - 1; dx <= radius + 1; dx++) {
+      for (let dz = -radius - 1; dz <= radius + 1; dz++) this.ensureChunk(pcx + dx, pcz + dz);
+    }
+    for (let dx = -radius; dx <= radius; dx++) {
+      for (let dz = -radius; dz <= radius; dz++) {
+        const c = this.chunkAt(pcx + dx, pcz + dz);
+        if (c && c.dirty) { this.remesh(c); this.remeshQueue.delete(`${c.cx},${c.cz}`); }
+      }
+    }
+  }
+
   update(px, pz, { budgetMs = 7, maxGenerate = 1, maxMesh = 1 } = {}) {
     this.frame++;
     const start = clock();
     this.processEdits(Math.min(3, budgetMs / 2));
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), r = this.renderDist;
-    let generated = 0;
-    outer: for (let ring = 0; ring <= r + 1; ring++) for (let dx = -ring; dx <= ring; dx++) for (let dz = -ring; dz <= ring; dz++) {
-      if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring || this.chunkAt(pcx + dx, pcz + dz)) continue;
-      if (generated >= maxGenerate || clock() - start >= budgetMs) break outer;
-      this.ensureChunk(pcx + dx, pcz + dz); generated++;
-    }
+    // Mesh ready inner chunks FIRST so generation never starves visible terrain!
     const dirty = [...this.chunks.values()].filter(c => c.dirty && Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) <= r)
       .sort((a, b) => Math.hypot(a.cx - pcx, a.cz - pcz) - Math.hypot(b.cx - pcx, b.cz - pcz));
     let meshed = 0;
     for (const c of dirty) {
-      if (meshed >= maxMesh || clock() - start >= budgetMs) break;
+      if (meshed >= maxMesh || (meshed > 0 && clock() - start >= budgetMs)) break;
       if (!this.chunkAt(c.cx - 1, c.cz) || !this.chunkAt(c.cx + 1, c.cz) || !this.chunkAt(c.cx, c.cz - 1) || !this.chunkAt(c.cx, c.cz + 1)) continue;
       this.remesh(c); this.remeshQueue.delete(`${c.cx},${c.cz}`); meshed++;
+    }
+    let generated = 0;
+    outer: for (let ring = 0; ring <= r + 1; ring++) for (let dx = -ring; dx <= ring; dx++) for (let dz = -ring; dz <= ring; dz++) {
+      if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring || this.chunkAt(pcx + dx, pcz + dz)) continue;
+      if (generated >= maxGenerate || ((meshed > 0 || generated > 0) && clock() - start >= budgetMs)) break outer;
+      this.ensureChunk(pcx + dx, pcz + dz); generated++;
     }
     for (const [k, c] of this.chunks) if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > r + 3) {
       if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
