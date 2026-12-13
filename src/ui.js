@@ -440,50 +440,73 @@ export class UI {
 
     // ---------- title ----------
     this.titleScreen = this.el('div', 'overlay', body); this.titleScreen.id = 'title-screen';
-    this.el('h1', 'title', this.titleScreen, 'Moorstead 1900');
-    const freeplayEntry = this.el('a', 'freeplay-entry', this.titleScreen, 'Free Play &mdash; Henry &amp; James');
+    const titleCard = this.el('div', 'title-card', this.titleScreen);
+    this.el('div', 'title-crest', titleCard, 'NORTH YORK MOORS &middot; 1900 &middot; LIVE GRAPHICS &amp; AI EDITION');
+    this.el('h1', 'title', titleCard, 'Moorstead 1900');
+    this.el('div', 'title-rule', titleCard);
+    const freeplayEntry = this.el('a', 'freeplay-entry', titleCard, 'Free Play &mdash; Henry &amp; James');
     freeplayEntry.href = '/freeplay';
-    // the family landing pattern (shared with Saltstead & Marsstead):
-    // tagline, one concise summary, the doors — single screen, no scrolling
-    this.el('div', 'subtitle', this.titleScreen, 't&rsquo; moor knows thy name');
-    this.el('p', 'title-lede', this.titleScreen,
-      'The real North York Moors of 1900, rebuilt to scale from OS maps — crofts, ' +
-      'quarries, steam trains, and a hundred villagers with minds of their own ' +
-      '(a local AI gives every one a voice). Build, farm, ride to Whitby, bring ' +
-      'the family: kid-safe shared worlds by invite. Drawn entirely by code — ' +
-      'free, no downloads, no ads.');
-    // Co-developer credit — Henry &amp; James playtested the moor to bits and shaped it with detailed notes.
-    this.el('div', 'title-credit', this.titleScreen, '&#x1F6E0;&#xFE0F; Co-developed &amp; rigorously playtested by <b>Henry (8)</b> &amp; <b>James (12)</b>, whose detailed feedback shaped the game');
-    // "About" + "Feedback & bugs" pinned together to the top-right corner (see .title-links)
+    this.el('div', 'subtitle', titleCard, 't&rsquo; moor knows thy name');
+    this.el('p', 'title-lede', titleCard,
+      'The real North York Moors of 1900, rebuilt to scale from OS maps &mdash; crofts, ' +
+      'quarries, gleaming steam trains, and a hundred villagers with minds of their own ' +
+      '(a local AI gives every one a voice). Drawn entirely by code &mdash; free, no downloads.');
+    this.el('div', 'title-credit', titleCard, '&#x1F6E0;&#xFE0F; Co-developed &amp; playtested by <b>Henry (8)</b> &amp; <b>James (12)</b>');
+    // Top-right corner links including a clickable "What's New" visual guide
     const titleLinks = this.el('div', 'title-links', this.titleScreen);
+    this.whatsNewBtn = this.el('button', 'about-btn whatsnew-btn', titleLinks, '&#x2726; What&rsquo;s New');
     this.aboutBtn = this.el('a', 'about-btn', titleLinks, 'About');
     this.aboutBtn.href = '/about.html'; this.aboutBtn.rel = 'noopener';
     this.feedbackBtn = this.el('button', 'about-btn feedback-btn', titleLinks, 'Feedback &amp; bugs');
-    // Warden's fast route in — a plain, visually secondary link (not a player-facing CTA).
     this.btnAdminLink = this.el('button', 'about-btn', titleLinks, 'Admin');
-    this.adminLoginBox = this.el('div', 'admin-login-box hidden', this.titleScreen);
+
+    // "What's New" showcase modal (tells players exactly what changed and how to spot it)
+    this.whatsNewOverlay = this.el('div', 'overlay hidden', body);
+    const wnPanel = this.el('div', 'panel whatsnew-panel', this.whatsNewOverlay);
+    this.el('div', 'inv-title', wnPanel, '&#x2726; What&rsquo;s New in Moorstead');
+    this.el('div', 'muted-note', wnPanel, 'Every upgrade is 100% procedural &mdash; here is what changed and where to spot it:');
+    const wnGrid = this.el('div', 'whatsnew-grid', wnPanel);
+    for (const [tag, heading, bodyTxt] of [
+      ['Sky & Light', 'Golden Hour, Volumetric Clouds & Valley Mist',
+        'Watch the front-page sunset or dusk in-game: cumulus clouds now self-shadow in sunlight, copper god rays break through low sun, and luminous mist pools in low dales while moor tops stay crisp.'],
+      ['Night & Villages', 'Baked Amber Lantern Pools & Mullioned Windows',
+        'Walk any village at dusk or night (or switch the title vista to Lantern Dusk): torches and station lamps cast real warm amber pools onto stone and grass, and cottage windows glow with 4-pane candlelight mullions.'],
+      ['Living Water', 'Weirs, North Sea Surf, Rain-Rings & Wakes',
+        'Visit Whitby Sands for rolling shoreward sea swell and breaking surf foam; watch becks foam over weirs, darken in rain spate, and ripple when wading or rowing a coble.'],
+      ['Textures & Train', 'Yorkshire Ashlar, Wheel-Rut Lanes & Brass NER Loco',
+        'Look closely at village stonework, dappled tree foliage, textured packed-earth lanes, Swaledale sheep horns, grounded shadows, and the gleaming brass-banded NER steam locomotive with glowing headlamp & firebox.'],
+      ['Living Travel', 'Horses on the Lanes & Calm Stations',
+        'Villagers now split errands realistically between parish lanes (riding moorland ponies across multi-village roads) and longer train trips, with strict platform caps so stations stay natural instead of crowding.'],
+      ['Free Play Towns', 'Spawnable Town Folk & Live 4B AI Speech',
+        'In Free Play, press P (or click People) to populate towns you build with 15 roles & animals (including mounted Horse Riders, Constables, Blacksmiths & Guards), then press T near any townsperson to talk via the local 4B AI.'],
+    ]) {
+      const card = this.el('div', 'wn-card', wnGrid);
+      this.el('div', 'wn-tag', card, tag);
+      this.el('div', 'wn-head', card, heading);
+      this.el('p', 'wn-body', card, bodyTxt);
+    }
+    const wnClose = this.el('button', 'mc', wnPanel, 'Back to Moorstead');
+    wnClose.addEventListener('click', () => this.whatsNewOverlay.classList.add('hidden'));
+    this.whatsNewBtn.addEventListener('click', () => this.whatsNewOverlay.classList.remove('hidden'));
+    this.whatsNewOverlay.addEventListener('click', (e) => { if (e.target === this.whatsNewOverlay) this.whatsNewOverlay.classList.add('hidden'); });
+
+    this.adminLoginBox = this.el('div', 'admin-login-box hidden', titleCard);
     this.adminLoginKey = this.el('input', 'seed', this.adminLoginBox);
     this.adminLoginKey.placeholder = 'Warden key';
     this.adminLoginKey.type = 'password';
     this.btnAdminGo = this.el('button', 'mc', this.adminLoginBox, 'Enter as Warden');
     this.adminLoginErr = this.el('div', 'login-err', this.adminLoginBox, '');
-    // a LIVE moor fly-over behind it all — procedural, no asset files (see titlescene.js).
-    // A dark scrim over it keeps the text readable; falls back to the CSS gradient if WebGL won't start.
     const scene = this.el('div', 'title-scene', this.titleScreen);
     this.flyoverCanvas = this.el('canvas', 'title-flyover', scene);
     this.el('div', 'title-scrim', scene);
-    // (the old feature-card grid is gone — the summary above carries the pitch,
-    // and the flyover behind shows the world better than any card could)
-    // the sibling strip — one homestead, three worlds (the family landing pattern)
-    const steadsStrip = this.el('div', 'steads-strip', this.titleScreen);
+    const steadsStrip = this.el('div', 'steads-strip', titleCard);
     steadsStrip.innerHTML = 'part of THE STEADS &mdash; '
       + '<a href="https://www.saltstead.app" rel="noopener">saltstead.app</a> &middot; '
       + '<a href="https://www.marsstead.app" rel="noopener">marsstead.app</a> &middot; '
       + '<a href="https://www.steadgames.com" rel="noopener">steadgames.com</a>';
-    steadsStrip.style.cssText = 'font-size:11px;letter-spacing:2px;opacity:.7;margin:10px 0 2px;text-align:center;';
+    steadsStrip.style.cssText = 'font-size:10.5px;letter-spacing:1.6px;opacity:.75;margin:4px 0 2px;text-align:left;';
     for (const a of steadsStrip.querySelectorAll('a')) a.style.cssText = 'color:#e8c46a;text-decoration:none;';
-    // login (invite code) — shown till tha's claimed thi place in t' village
-    this.loginBox = this.el('div', 'login-box', this.titleScreen);
+    this.loginBox = this.el('div', 'login-box', titleCard);
     this.el('div', 'login-title', this.loginBox, 'Tha&rsquo;ll need thi invite to settle in Moorstead');
     this.loginCode = this.el('input', 'seed', this.loginBox);
     this.loginCode.placeholder = 'Invite code (like heather-yow-42)';
@@ -493,8 +516,6 @@ export class UI {
     this.btnLogin = this.el('button', 'mc', this.loginBox, 'Come On In');
     this.loginErr = this.el('div', 'login-err', this.loginBox, '');
     this.loginGuest = this.el('div', 'muted-note login-guest', this.loginBox, 'no invite? <u>play as a passing rambler</u> (villagers won&rsquo;t remember thee proper)');
-    // the warden pair stays wired but off the public landing — the Admin link
-    // (top-right) is the one warden door; visitors see only their own ways in
     this.wardenKey = this.el('input', 'seed hidden', this.loginBox);
     this.wardenKey.placeholder = 'Warden key';
     this.btnWarden = this.el('button', 'mc hidden', this.loginBox, 'Enter as Warden');
@@ -518,19 +539,31 @@ export class UI {
     this.requestErr = this.el('div', 'login-err', this.requestBox, '');
     this.requestOk = this.el('div', 'request-ok hidden', this.loginBox, '');
 
-    this.whoBox = this.el('div', 'login-who hidden', this.titleScreen, '');
+    this.whoBox = this.el('div', 'login-who hidden', titleCard, '');
 
-    // Three clearly-labelled ways in. MULTIPLAYER (shared moor) is the main, persistent world —
-    // thi real progress, folk an' beasts (an' thi daemon) live there — so it leads. The two
-    // SINGLE-PLAYER options are thi own private world: re-enter the saved one, or start fresh.
-    // (Button order here is the on-screen order; handlers are wired by variable name in main.js.)
-    this.btnShared = this.el('button', 'mc', this.titleScreen, '&#x1F310; Re-enter Multiplayer &mdash; T&rsquo; Shared Moor');
-    this.btnContinue = this.el('button', 'mc', this.titleScreen, '&#x1F3E1; Re-enter Single-Player');
-    this.btnNew = this.el('button', 'mc', this.titleScreen, '&#x2728; New Single-Player World');
-    this.btnHow = this.el('button', 'mc', this.titleScreen, 'Ow Ter Play');
-    this.el('div', 'moors-note', this.titleScreen, 'No levels to clear, no timer running: Moorstead is a <b>place to live in</b>, not a game to win &mdash; an&rsquo; watch thissen at neet, t&rsquo; barghest walks.');
-    this.titlePlateCaption = this.el('div', 'title-plate-caption', this.titleScreen, '');
-    this.el('div', 'title-foot', this.titleScreen, 'Created purely with AI by a non-coder &middot; procedurally generated, not a single asset file &middot; villagers, jobs an&rsquo; adventures run on large local AI models &middot; <a href="/about.html?tab=security" style="color:#d8b95a">Security &amp; privacy</a>');
+    this.btnShared = this.el('button', 'mc', titleCard, '&#x1F310; Re-enter Multiplayer &mdash; T&rsquo; Shared Moor');
+    this.btnContinue = this.el('button', 'mc', titleCard, '&#x1F3E1; Re-enter Single-Player');
+    this.btnNew = this.el('button', 'mc', titleCard, '&#x2728; New Single-Player World');
+    this.btnHow = this.el('button', 'mc', titleCard, 'Ow Ter Play');
+    this.el('div', 'moors-note', titleCard, 'No levels to clear, no timer running: Moorstead is a <b>place to live in</b>, not a game to win.');
+    // Bottom-right interactive Vista Switcher + Engraved Plate Caption
+    const plateDock = this.el('div', 'title-plate-dock', this.titleScreen);
+    this.titlePlateCaption = this.el('div', 'title-plate-caption', plateDock, '');
+    this.titlePlateBar = this.el('div', 'title-plate-bar', plateDock);
+    this._plateBtns = [];
+    this.setTitlePlates = (scenes, onPick) => {
+      this.titlePlateBar.innerHTML = '';
+      this._plateBtns = scenes.map((sc, i) => {
+        const b = this.el('button', 'title-plate-btn' + (i === 0 ? ' active' : ''), this.titlePlateBar, sc.label || sc.caption);
+        b.type = 'button';
+        b.addEventListener('click', () => onPick(i));
+        return b;
+      });
+    };
+    this.setActiveTitlePlate = (idx) => {
+      this._plateBtns.forEach((b, i) => b.classList.toggle('active', i === idx));
+    };
+    this.el('div', 'title-foot', this.titleScreen, 'Procedurally generated &middot; zero external asset files &middot; local 4B AI villagers &middot; <a href="/about.html?tab=security" style="color:#d8b95a">Security &amp; privacy</a>');
 
     // ---------- pause ----------
     this.pauseScreen = this.el('div', 'overlay hidden', body);

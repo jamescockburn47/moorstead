@@ -1114,24 +1114,26 @@ class Game {
       this.titleT = 0;
       // the backdrop flips between line+season vignettes, alternating an aerial ORBIT with a
       // FRONT-of-the-train view, so every line is shown both ways across the loop (driven in frame()).
-      const winter = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.42, plateTint: [0.95, 0.99, 1.06] };
-      const summer = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.44, plateTint: [1.04, 1.01, 0.96] };
-      const autumn = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.32, plateTint: [1.06, 0.98, 0.91] };
+      const golden  = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.705, lampGlow: 0.72, mist: 0.36, plateTint: [1.06, 1.00, 0.91] };
+      const dusk    = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.795, lampGlow: 1.0,  mist: 0.32, plateTint: [1.02, 0.96, 1.05] };
+      const summer  = { phase: 0.35,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.34,  lampGlow: 0.16, mist: 0.12, plateTint: [1.04, 1.01, 0.96] };
+      const winter  = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.42,  lampGlow: 0.82, mist: 0.20, plateTint: [0.96, 0.99, 1.05] };
       this._titleScenes = [
-        { line: 'Esk Valley', ...winter, cam: 'orbit',  caption: 'Eskdale · Deep Winter' },
-        { line: 'Coast Line', ...summer, cam: 'front',  caption: 'Whitby Coast · High Summer' },
-        { line: null,         ...autumn, cam: 'window', caption: 'The Moors Line · Autumn Dawn' },
-        { line: 'Esk Valley', ...winter, cam: 'front',  caption: 'Grosmont · Snow on the Line' },
-        { line: 'Coast Line', ...summer, cam: 'window', caption: 'Robin Hood’s Bay · Summer' },
-        { line: null,         ...autumn, cam: 'orbit',  caption: 'Goathland · Heather & Steam' },
+        { line: 'Esk Valley', ...golden, cam: 'hero',   label: 'Golden Hour',  caption: 'Eskdale · Golden Hour' },
+        { line: null,         ...dusk,   cam: 'hero',   label: 'Lantern Dusk', caption: 'Goathland · Lantern Dusk' },
+        { line: 'Coast Line', ...summer, cam: 'orbit',  label: 'Whitby Coast', caption: 'Whitby Coast · North Sea Swell' },
+        { line: 'Esk Valley', ...winter, cam: 'hero',   label: 'Deep Winter',  caption: 'Eskdale · Deep Winter' },
       ];
       this._titleSceneIdx = 0;
       this._titleSceneT = 0;
       this._titleRevealT = null;   // when the current scene finished streaming (gates the fade-in)
       this._titleRideYaw = null;   // smoothed, low-passed heading for the driver/passenger ride camera
       this.titleCamY = null;       // re-anchor the orbit height cleanly on (re)start
-      this.sky.time = 0.40;        // a low, flat winter daylight
-      this.sky.forceClear = false; // let the snow fall (don't force a clear sky)
+      this.sky.time = golden.skyTime;
+      this.sky.forceClear = true;  // keep golden hour & summer skies rich and crisp (winter overrides via stormPrecip)
+      if (this.ui && typeof this.ui.setTitlePlates === 'function') {
+        this.ui.setTitlePlates(this._titleScenes, (idx) => this.selectTitleScene(idx));
+      }
       const geo = this.world.gen.geo;
       // open down Eskdale (the Esk valley) — Grosmont, where the line drops into the dale
       const v = (geo.villages && (geo.villages.find(x => x.name === 'Grosmont') || geo.villages.find(x => x.name === 'Glaisdale'))) || geo.village || geo.railway()[0];
@@ -1139,6 +1141,24 @@ class Game {
     } catch (e) {
       this.titlePreview = false; this.titlePreviewFailed = true;
       reportQuiet('title-preview', e); // the whole title backdrop just silently degraded to the flat gradient
+    }
+  }
+
+  selectTitleScene(idx) {
+    if (!this._titleScenes || !this._titleScenes.length) return;
+    this._titleSceneIdx = ((idx % this._titleScenes.length) + this._titleScenes.length) % this._titleScenes.length;
+    this._titleSceneT = 0;
+    this._titleRevealT = null;
+    this.titleCamY = null;
+    this._titleRideYaw = null;
+    this.rideSmoothYaw = undefined; this.rideYawSet = false;
+    const ns = this._titleScenes[this._titleSceneIdx];
+    if (this.sky) {
+      this.sky.snowAmount = ns.snowing ? 1 : 0;
+      this.sky.forceClear = !ns.snowing;
+    }
+    if (this.ui && typeof this.ui.setActiveTitlePlate === 'function') {
+      this.ui.setActiveTitlePlate(this._titleSceneIdx);
     }
   }
 
@@ -5590,17 +5610,10 @@ class Game {
         this._titleSceneT += dt;
         this.updateTrainWorld(dt);   // keep the main-line train running on its schedule
         this.updateBranchTrains(dt); // …and a train on every branch — the whole network's alive
-        const SCENE_DUR = 30, FADE = 0.7;
+        const SCENE_DUR = 18, FADE = 0.65;
         // flip to the next vignette when this one's had its turn (it's faded out by now — see below)
         if (this._titleSceneT >= SCENE_DUR) {
-          this._titleSceneIdx = (this._titleSceneIdx + 1) % this._titleScenes.length;
-          this._titleSceneT = 0;
-          this._titleRevealT = null;  // the new region must stream before we fade it back in
-          this.titleCamY = null;      // re-anchor the orbit height onto the new line's train
-          this._titleRideYaw = null;  // re-anchor the ride-view heading onto the new line
-          this.rideSmoothYaw = undefined; this.rideYawSet = false; // re-seed the in-game ride camera for the new line
-          const ns = this._titleScenes[this._titleSceneIdx];
-          this.sky.snowAmount = ns.snowing ? 1 : 0;  // SNAP the falling snow so winter doesn't bleed into a summer scene
+          this.selectTitleScene((this._titleSceneIdx + 1) % this._titleScenes.length);
         }
         const scene = this._titleScenes[this._titleSceneIdx];
         // follow THIS scene's train: a named branch (Esk Valley / Coast Line), else the main line (the moors)
@@ -5620,35 +5633,80 @@ class Game {
         if (ready && this._titleRevealT == null) this._titleRevealT = this.titleT; // moment this scene finished streaming
         // force THIS scene's season: light of day, snow cover, and precipitation
         this.sky.time = scene.skyTime;
+        this.sky.forceClear = !scene.snowing;
         const lightSeason = seasonStateAtPhase(scene.phase);
         setSnowLevel(scene.snow);
-        // [6] warm station & village lantern glow reads beautifully against winter/autumn title plates
-        setLampGlow(scene.snowing ? 0.68 : 0.32);
+        // Drive ALL visual overhaul systems live on the title screen so the front page showcases them!
+        setLampGlow(scene.lampGlow ?? (scene.snowing ? 0.78 : 0.45));
+        setGlintTime(this.titleT);
+        setWaterTime(this.titleT);
+        if (this.gfxQuality === 'fine') {
+          setRippleAmp(0.05); setFlowAmp(0.05); setFresnel(0.35); setFallAmp(0.85);
+          setSeaState(0.55); setCamPos(this.camera.position.x, this.camera.position.y, this.camera.position.z);
+        }
         this.sky.stormPrecip = scene.precip; this.sky.stormIsSnow = scene.snowing;
         if (this._seasonBucket !== 90 + this._titleSceneIdx) { this._seasonBucket = 90 + this._titleSceneIdx; retintAtlasForSeason(lightSeason); }
         this.sky.update(dt, this.player.pos, lightSeason, false);
+        if (this.gfxQuality === 'fine') {
+          const fc = this.sky.scene.fog.color;
+          const goldM = Math.max(0, Math.min(1, this.sky.sol?.golden || 0));
+          _mistScratch.copy(fc).lerp(this.sky.sun.color, goldM * 0.45);
+          setValleyMist(scene.mist || 0, WATER_LEVEL + 12, _mistScratch.r, _mistScratch.g, _mistScratch.b);
+          const sd = this.sky.sol?.dir;
+          if (sd) {
+            const hl = Math.hypot(sd[0], sd[2]);
+            if (hl > 1e-4) setSunAzim(sd[0] / hl, sd[2] / hl);
+            setSunLow(Math.max(0, Math.min(1, 1 - Math.max(0, sd[1]) / 0.55)));
+          }
+          setGlitter(scene.snowing ? 0.15 : 0.85);
+          setCloudTime(this.sky.cloudT || this.titleT);
+          setCloudShadow(scene.snowing ? 0 : 0.22);
+        }
+        if (this.hearthLayer) this.hearthLayer.update(dt, this.player.pos, this.sky.time);
+        if (this.summerAir) this.summerAir.update(dt, this.player.pos, lightSeason, this.sky.sol?.dayness ?? 0.6, this.sky.sol?.golden ?? 0.6, scene.precip);
         if (this.rails) this.rails.update(dt, { x: ax, z: az });
         if (this.roads) this.roads.update(dt, { x: ax, z: az }, this.groundWet);
         if (this.rosterClient) { this.rosterClient.update(dt); this._titlePopulateTrain(br); } // drive the roster + keep the watched train busy with boarders
         this.entities.update(dt, this.player, false, this.audio, () => {});
-        // [37] Keyframed cinematic camera plates: sweeps smoothly from a dramatic low three-quarter
-        // tracking pass alongside the steam locomotive up into a sweeping dale crane vista.
+        // [37] Keyframed cinematic camera plates:
+        // 'hero': dramatic low three-quarter tracking sweep gliding alongside the brass-banded NER locomotive
+        // 'orbit': high sweeping coastal/dale vista overlooking sea swell, cliffs & railway
+        const heroCam = () => {
+          const u = Math.max(0, Math.min(1, this._titleSceneT / SCENE_DUR));
+          const ease = u * u * (3 - 2 * u);
+          const heading = (br && br.camYaw != null) ? br.camYaw : (this.train && this.train.camYaw != null ? this.train.camYaw : 0.4);
+          // Stay inside the tree-cleared railway corridor (+/- 6.5 blocks lateral, sweeping
+          // smoothly forward-ahead of the brass NER locomotive) so trees never block the hero train!
+          const fwdX = Math.sin(heading), fwdZ = Math.cos(heading);
+          const sideX = Math.cos(heading), sideZ = -Math.sin(heading);
+          const ahead = 11.5 - ease * 6.5;       // starts 11.5 blocks ahead of loco, glides alongside
+          const lateral = 6.2 + ease * 1.6;      // safely inside the cleared rail corridor
+          const elev = 4.6 + ease * 4.2;
+          const camX = ax + fwdX * ahead + sideX * lateral;
+          const camZ = az + fwdZ * ahead + sideZ * lateral;
+          const groundUnderCam = this.world.gen.height(Math.floor(camX), Math.floor(camZ));
+          const camY = Math.max(gy + elev, groundUnderCam + 3.2);
+          this.camera.position.set(camX, camY, camZ);
+          // Frame the gleaming loco + tender + coaches on the clear right side of the screen
+          this.camera.lookAt(ax - fwdX * 4.5 - sideX * 2.2, gy + 2.3, az - fwdZ * 4.5 - sideZ * 2.2);
+        };
         const orbitCam = () => {
           const u = Math.max(0, Math.min(1, this._titleSceneT / SCENE_DUR));
           const ease = u * u * (3 - 2 * u);
-          const a = 0.55 + ease * 1.65;
-          const rad = 24 + ease * 11;
-          const elev = 16 + ease * 8;
+          const a = 0.55 + ease * 1.45;
+          const rad = 22 + ease * 10;
+          const elev = 14 + ease * 7;
           const camX = ax + Math.cos(a) * rad, camZ = az + Math.sin(a) * rad;
           const groundUnderCam = this.world.gen.height(Math.floor(camX), Math.floor(camZ));
-          this.camera.position.set(camX, Math.max(gy + elev, groundUnderCam + 16), camZ);
-          // Offset lookAt slightly left of train so the locomotive sits in the clear right two-thirds
-          this.camera.lookAt(ax - Math.sin(a) * 4, gy + 3.2, az + Math.cos(a) * 4);
+          this.camera.position.set(camX, Math.max(gy + elev, groundUnderCam + 13), camZ);
+          this.camera.lookAt(ax - Math.sin(a) * 4.5, gy + 2.5, az + Math.cos(a) * 4.5);
         };
         const tm = br ? br.train : this.train;
         const carr = tm && tm.carriage && tm.carriage.group;
         const meshReady = carr && carr.parent;
-        if (scene.cam === 'front' && meshReady) {
+        if (scene.cam === 'hero') {
+          heroCam();
+        } else if (scene.cam === 'front' && meshReady) {
           // THE in-game driver camera (the one players choose riding a train) — it follows the loco
           // properly. updateRide sets player.pos/yaw/pitch; we then drive the camera off the player
           // exactly as the playing/riding states do.
