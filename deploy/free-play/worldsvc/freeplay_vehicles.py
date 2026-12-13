@@ -8,7 +8,7 @@ from freeplay_rules import LIMIT, Refused, coordinate, integer, packed
 MAX_VEHICLES = 16
 MAX_VEHICLE_CELLS = 512
 MODES = {"car", "plane", "submarine"}
-SPEEDS = {"car": 22, "plane": 42, "submarine": 20}
+SPEEDS = {"car": 34, "plane": 56, "submarine": 28}
 
 
 def valid_id(value):
@@ -102,7 +102,8 @@ def validate_pose(pose, vehicle, previous, elapsed):
         raise Refused("vehicle-pose", "Invalid vehicle heading.")
     distance = math.sqrt(sum((pose[key] - previous[key]) ** 2 for key in ("x", "y", "z")))
     turn = abs((pose["yaw"] - previous["yaw"] + math.pi) % (math.pi * 2) - math.pi)
-    if distance > SPEEDS[vehicle["mode"]] * min(elapsed, 1) + 3 or turn > 3 * min(elapsed, 1) + 0.35:
+    window = min(max(elapsed, 0.1), 4.0)
+    if distance > SPEEDS[vehicle["mode"]] * window + 6 or turn > 3.5 * window + 0.65:
         raise Refused("vehicle-speed", "The vehicle moved too far. Its last saved position is safe.")
     sine, cosine = math.sin(pose["yaw"]), math.cos(pose["yaw"])
     for x, y, z, _ in vehicle["cells"]:

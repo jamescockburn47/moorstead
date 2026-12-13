@@ -33,6 +33,9 @@ export class FreeplayVehicles{
     if(m.type==='vehicle-error'){
       if(m.vehicleId===this.driving&&(m.command==='vehicle-drive'||m.command==='vehicle-release')){
         const v=this.vehicles.get(this.driving);if(v?.savedPose)v.pose={...v.savedPose};
+        if(m.command==='vehicle-drive'&&m.code==='vehicle-speed'){
+          this.sent=this.clock;return; // gently resync to savedPose after a lag spike without ejecting the driver
+        }
         if(m.command==='vehicle-drive'&&!['vehicle-lease','stale','session'].includes(m.code)){
           this.parking=true;this.releaseSent=this.game.connection.vehicle('vehicle-release',{vehicleId:v.id,lease:this.lease});
         }else{this.disconnected();this.game.connection.reconnect();}
@@ -161,8 +164,9 @@ export class FreeplayVehicles{
           }
           if(result.blocked&&this.clock-(this.blockedAt||-5)>2){g.ui.message(result.reason==='unloaded'?'Waiting for the moor ahead to load…':'Vehicle bumped into '+result.reason+'. Steer around!');this.blockedAt=this.clock;}
         }
-        const yawDelta=Math.atan2(Math.sin(v.pose.yaw-oldYaw),Math.cos(v.pose.yaw-oldYaw));g.player.yaw-=yawDelta;
-        const point=vehiclePoint(v.pose,v.core);Object.assign(g.player.pos,{x:point.x,y:point.y+.55,z:point.z});
+        const yawDelta=Math.atan2(Math.sin(v.pose.yaw-oldYaw),Math.cos(v.pose.yaw-oldYaw));
+        g.player.yaw=Math.atan2(Math.sin(g.player.yaw-yawDelta),Math.cos(g.player.yaw-yawDelta));
+        const point=vehiclePoint(v.pose,v.core);Object.assign(g.player.pos,{x:point.x,y:Math.min(180,Math.max(1,point.y+.55)),z:point.z});
         const tilt=this.fx?.stepTilt(v.id,turn,lift,forward!==0||lift!==0,boost,dt)||null;
         this.fx?.emit(point,v.pose.yaw,v.mode,boost,forward!==0);
         this.renderer.setPose(v.id,v.pose,tilt);

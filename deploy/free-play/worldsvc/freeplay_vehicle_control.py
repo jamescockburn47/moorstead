@@ -67,8 +67,8 @@ class VehicleControl:
                     raise Refused("vehicle-sequence", "That vehicle movement is outdated.")
                 now = time.monotonic()
                 elapsed = now - lease["saved"]
-                if kind == "vehicle-drive" and elapsed < 0.249:
-                    return  # Bound saves to about four per second; release flushes the final pose.
+                if kind == "vehicle-drive" and elapsed < 0.18:
+                    return  # Bound saves while tolerating normal client packet jitter.
                 pose = validate_pose(command["pose"], vehicle, vehicle["pose"], elapsed)
                 vehicle = await asyncio.to_thread(self.hub.store.move_vehicle, vehicle_id, pose)
                 lease["seq"], lease["saved"] = command["seq"], now

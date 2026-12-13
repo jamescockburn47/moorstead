@@ -235,7 +235,11 @@ export class FreeplayGame {
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
       setWaterTime(this.elapsed);setCamPos(p.pos.x,p.pos.y+p.eye,p.pos.z);
       this.renderer.render(this.scene,this.camera);
-      if(this.elapsed-this.lastPos>.25){this.lastPos=this.elapsed;this.connection.position({...p.pos,yaw:p.yaw});}
+      if(this.elapsed-this.lastPos>.25){
+        this.lastPos=this.elapsed;
+        const yaw=Math.atan2(Math.sin(p.yaw||0),Math.cos(p.yaw||0));
+        this.connection.position({x:p.pos.x,y:Math.min(180,Math.max(1,p.pos.y)),z:p.pos.z,yaw});
+      }
     }catch(error){this.ui.report('The world paused after an error. Reconnect or reload to recover.');console.error('freeplay-runtime',error);this.pause(true);this.active=false;return;}
     this.frameId=requestAnimationFrame(time=>this.frame(time));
   }

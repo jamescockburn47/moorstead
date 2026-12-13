@@ -115,6 +115,9 @@ class VehicleTests(unittest.TestCase):
         previous = vehicle["pose"]
         accepted = {"x": 2, "y": 11.5, "z": 0, "yaw": 0.4}
         self.assertEqual(validate_pose(accepted, vehicle, previous, 0.25), accepted)
+        # Brief 1.8s network hiccup during normal driving must NOT falsely reject as "moved too far".
+        after_hiccup = {"x": 24, "y": 13, "z": 0, "yaw": 1.2}
+        self.assertEqual(validate_pose(after_hiccup, vehicle, previous, 1.8), after_hiccup)
         for pose in (dict(accepted, x=100), dict(accepted, yaw=math.inf), dict(accepted, x=True),
                      dict(accepted, y=0), dict(accepted, y=180), dict(accepted, yaw=3)):
             with self.subTest(pose=pose), self.assertRaises(Refused):

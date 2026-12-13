@@ -131,7 +131,10 @@ export class FreeplayConnection {
         }
         if(['vehicle-claim','vehicle-release','vehicle-drive'].includes(m.command)){
           this.callbacks.vehicle?.({...m,type:'vehicle-error'});
-          this.callbacks.error(typeof m.message==='string'?m.message.slice(0,240):'Vehicle action could not be saved.');break;
+          if(!(m.command==='vehicle-drive'&&m.code==='vehicle-speed')){
+            this.callbacks.error(typeof m.message==='string'?m.message.slice(0,240):'Vehicle action could not be saved.');
+          }
+          break;
         }
         this.pending = null;
         this.callbacks.error(typeof m.message === 'string' ? m.message.slice(0, 240) : 'The change could not be saved.');
