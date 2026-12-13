@@ -556,11 +556,33 @@ body.hud-viking .slot.sel {
 
 #air-row {
   position: absolute; bottom: 116px; left: 50%; transform: translateX(-50%);
-  display: flex; gap: 2px;
+  display: flex; gap: 3px;
 }
-.bubble { width: 14px; height: 14px; border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #cfe8ff, #5a9ad8 65%, #2c5a8a);
-  border: 1px solid #1c3a5a;
+.bubble { width: 15px; height: 15px; border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #f2fcff, #72c8ee 58%, #22668d 100%);
+  border: 1px solid rgba(20, 62, 90, 0.85);
+  box-shadow: 0 1px 4px rgba(0, 30, 50, 0.45), inset 0 1px 2px rgba(255, 255, 255, 0.75);
+}
+
+#underwater-overlay {
+  position: fixed; inset: 0; pointer-events: none; z-index: 6; opacity: 0;
+  background:
+    radial-gradient(ellipse at 50% 42%, rgba(36, 152, 178, 0.06) 28%, rgba(8, 72, 96, 0.34) 76%, rgba(4, 38, 56, 0.62) 100%),
+    linear-gradient(180deg, rgba(118, 224, 240, 0.22) 0%, rgba(16, 118, 142, 0.08) 28%, rgba(6, 46, 66, 0.22) 100%);
+  transition: opacity 0.14s ease-out;
+}
+#underwater-overlay::before {
+  content: ''; position: absolute; inset: 0; opacity: 0.36;
+  background:
+    repeating-linear-gradient(108deg, transparent 0 42px, rgba(168, 245, 255, 0.14) 48px, transparent 62px),
+    repeating-linear-gradient(72deg, transparent 0 58px, rgba(130, 232, 245, 0.11) 66px, transparent 84px);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.28) 45%, transparent 82%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.28) 45%, transparent 82%);
+  animation: uw-caustic 6.5s ease-in-out infinite alternate;
+}
+@keyframes uw-caustic {
+  0%   { transform: translate3d(-16px, -6px, 0) scale(1.03); }
+  100% { transform: translate3d(18px, 6px, 0) scale(1.06); }
 }
 
 #minimap-box {

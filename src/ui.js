@@ -356,6 +356,8 @@ export class UI {
     this.interactHint.id = 'interact-hint';
     this.dreadOverlay = this.el('div', '', this.hud);
     this.dreadOverlay.id = 'dread-overlay';
+    this.uwOverlay = this.el('div', '', body);
+    this.uwOverlay.id = 'underwater-overlay';
     this.stormFlash = this.el('div', '', this.hud);   // white lightning-flash blip (storm controller)
     this.stormFlash.id = 'storm-flash';
 
@@ -2112,8 +2114,9 @@ export class UI {
     this.fatigueEl.style.visibility = showFatigue ? 'visible' : 'hidden';
     if (showFatigue) this.fatigueEl.style.opacity = String(Math.min(1, player.fatigue / 20));
 
-    // air bubbles
-    const showAir = survival && player.air < 10;
+    // air bubbles — show whenever air is draining OR head is submerged underwater
+    const headSub = typeof player.headBlock === 'function' && player.headBlock() === B.WATER;
+    const showAir = survival && (player.air < 10 || headSub);
     this.airRow.style.visibility = showAir ? 'visible' : 'hidden';
     if (showAir) {
       for (let i = 0; i < 10; i++) this.bubbles[i].style.visibility = player.air > i ? 'visible' : 'hidden';

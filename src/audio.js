@@ -76,6 +76,7 @@ export class AudioEngine {
     this.surfGain = this.ctx.createGain(); this.surfGain.gain.value = 0;
     this.surfSrc.connect(surfFilter).connect(this.surfGain).connect(this.master);
     this.surfSrc.start();
+    this.surfFilter = surfFilter;
 
     // ---- tap-room: a low murmur o' talk by t' fire ----
     this.pubSrc = this.ctx.createBufferSource();
@@ -112,26 +113,38 @@ export class AudioEngine {
   // call each frame
   update(dt, { rain = 0, windiness = 0.5, isNight = false, nearSheep = false, dread = 0,
                season = null, nearWater = 0, onCoast = 0, nearInn = 0, trainDist = null,
-               fireCrackle = 0, viking = false, covered = false }) {
+               fireCrackle = 0, viking = false, covered = false, underwater = false }) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
     this.dread = dread;
     this._wintry = season ? season.warmth < -0.35 : false; // curlews/lambs/frogs fall silent in deep winter
-    // Spatial indoor muffling: under a thatch/slate roof, rain drops to a cosy warm patter and wind softens
-    const indoorWindMul = covered ? 0.42 : 1.0;
+    // Spatial indoor & underwater muffling: submerged drops surface wind/rain/birds into a warm lowpass hydrophone hum
+    const indoorWindMul = underwater ? 0.06 : (covered ? 0.42 : 1.0);
     const gust = (0.045 + windiness * 0.06 + Math.sin(t * 0.37) * 0.02 + Math.sin(t * 0.13 + 2) * 0.018) * (1 - dread * 0.35) * indoorWindMul;
-    this.windGain.gain.setTargetAtTime(Math.max(0.012, gust), t, 0.5);
-    this.windFilter.frequency.setTargetAtTime((covered ? 185 : 280) + Math.sin(t * 0.21) * (covered ? 55 : 120), t, 0.8);
-    this.rainGain.gain.setTargetAtTime(rain * (covered ? 0.048 : 0.10), t, 0.65);
+    this.windGain.gain.setTargetAtTime(underwater ? 0.004 : Math.max(0.012, gust), t, 0.25);
+    this.windFilter.frequency.setTargetAtTime(underwater ? 120 : ((covered ? 185 : 280) + Math.sin(t * 0.21) * (covered ? 55 : 120)), t, 0.4);
+    this.rainGain.gain.setTargetAtTime(underwater ? 0 : rain * (covered ? 0.048 : 0.10), t, 0.45);
     if (this.rainFilter) this.rainFilter.frequency.setTargetAtTime(covered ? 420 : 2600, t, 0.5);
     if (this.rainLP) this.rainLP.frequency.setTargetAtTime(covered ? 850 : 14000, t, 0.5);
 
-    // continuous beds: t' beck, t' sea swell, an' t' tap-room murmur
-    this.beckGain.gain.setTargetAtTime(nearWater * 0.075, t, 0.6);
-    this.beckFilter.frequency.setTargetAtTime(1000 + Math.sin(t * 0.7) * 260, t, 0.5); // burble
-    this.surfGain.gain.setTargetAtTime(onCoast * (0.06 + (Math.sin(t * 0.18) * 0.5 + 0.5) * 0.06), t, 0.8); // swell
-    this.pubGain.gain.setTargetAtTime(nearInn * 0.06, t, 0.7);
+    // continuous beds: t' beck, t' sea swell / deep underwater hum, an' t' tap-room murmur
+    this.beckGain.gain.setTargetAtTime(underwater ? 0.015 : nearWater * 0.075, t, 0.35);
+    this.beckFilter.frequency.setTargetAtTime(underwater ? 240 : (1000 + Math.sin(t * 0.7) * 260), t, 0.35);
+    this.surfGain.gain.setTargetAtTime(underwater ? 0.11 : (onCoast * (0.06 + (Math.sin(t * 0.18) * 0.5 + 0.5) * 0.06)), t, 0.35);
+    if (this.surfFilter) this.surfFilter.frequency.setTargetAtTime(underwater ? 165 : 420, t, 0.3);
+    this.pubGain.gain.setTargetAtTime(underwater ? 0 : nearInn * 0.06, t, 0.5);
     this.pubFilter.frequency.setTargetAtTime(440 + Math.sin(t * 1.3) * 80, t, 0.3); // murmur wobble
+
+    // Soft rising bubble pops while swimming submerged
+    if (underwater) {
+      this._bubbleSfxT = (this._bubbleSfxT == null ? 0.35 : this._bubbleSfxT) - dt;
+      if (this._bubbleSfxT <= 0) {
+        this._bubbleSfxT = 0.55 + Math.random() * 1.1;
+        this.bubblePop(0.08 + Math.random() * 0.06);
+      }
+    } else {
+      this._bubbleSfxT = 0.2;
+    }
 
     // festival fire-crackle bed: roar level set by the caller (proximity), grains
     // scheduled on top only while it's actually audible (no work near silence).
@@ -164,9 +177,9 @@ export class AudioEngine {
       }
     }
 
-    // ambient wildlife calls — frequent enough that t' moor feels alive; t' mix shifts wi' t' season
+    // ambient wildlife calls — silenced while submerged underwater
     this.ambientTimer -= dt;
-    if (this.ambientTimer <= 0) {
+    if (this.ambientTimer <= 0 && !underwater) {
       this.ambientTimer = 5 + Math.random() * 8;             // ~3x as often as afore
       const spring = season ? Math.max(0, Math.min(1, season.greenness)) : 0.5;
       const winterHush = season ? (season.warmth < 0 ? -season.warmth : 0) : 0;
@@ -194,6 +207,22 @@ export class AudioEngine {
     } else {
       this.heartTimer = 0;
     }
+  }
+
+  bubblePop(vol = 0.09) {
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    const baseF = 240 + Math.random() * 220;
+    const o = this.ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(baseF, t0);
+    o.frequency.exponentialRampToValueAtTime(baseF * 2.3, t0 + 0.085);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.linearRampToValueAtTime(vol, t0 + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.095);
+    o.connect(g).connect(this.master);
+    o.start(t0); o.stop(t0 + 0.11);
   }
 
   heartbeat(vol = 0.08) {

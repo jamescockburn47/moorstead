@@ -259,10 +259,13 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         // Wet tide-line shoreline darkening STRICTLY above waterline (y = 26.75..28.1)
         + '    float tideBand = smoothstep(28.05, 26.95, vSnowY) * smoothstep(26.65, 26.92, vSnowY) * (1.0 - vSway) * (1.0 - snow);\n'
         + '    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.70, 0.68, 0.65), tideBand * 0.68);\n'
-        // Smooth luminous sandy-turquoise seabed below waterline — eliminates black underwater block-step seams!
+        // Smooth luminous sandy-turquoise seabed + animated underwater sunlight caustics below waterline
         + '    if (submerged > 0.01) {\n'
-        + '      vec3 sandFloor = vec3(0.68, 0.67, 0.54);\n'
-        + '      diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.35, sandFloor, 0.45), submerged * (0.55 + 0.45 * isSide));\n'
+        + '      vec3 sandFloor = vec3(0.66, 0.67, 0.55);\n'
+        + '      diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 1.32, sandFloor, 0.42), submerged * (0.52 + 0.48 * isSide));\n'
+        + '      float uCaust = smoothstep(1.18, 1.92, abs(sin(vSnowWX * 1.55 + sin(vSnowWZ * 1.25 + uGlintTime * 1.35)) + cos(vSnowWZ * 1.65 - uGlintTime * 1.15)));\n'
+        + '      float cDepthFade = exp(-max(0.0, 26.8 - vSnowY) * 0.14) * smoothstep(-0.1, 0.6, vSnowUp);\n'
+        + '      diffuseColor.rgb += vec3(0.18, 0.34, 0.36) * uCaust * submerged * cDepthFade * (0.35 + 0.65 * clamp(vSnowExp, 0.0, 1.0));\n'
         + '    }\n'
         // Subtle moorland lichen/moss weathering on elevated cliff sides
         + '    float mossN = csNoise(vec2(vSnowWX * 0.42 + vSnowY * 0.17, vSnowWZ * 0.42 - vSnowY * 0.13));\n'
@@ -449,18 +452,18 @@ function addWater(mat) {
         + '  vec4 wWaterPos = modelMatrix * vec4(transformed, 1.0);\n'
         + '  vWX = wWaterPos.x; vWY = wWaterPos.y; vWZ = wWaterPos.z;\n'
         + '  vFlowS = aFlow.z; vFlowDir = aFlow.xy;\n'
-        // [15] isotropic bob, [D0] directional downstream wavelet, [D2] shoreward sea swell
-        // (shoaling heave capped inside 0.11 budget), [D11] river spate lift (capped <=0.11).
+        // [15] isotropic bob, [D0] continuous world-space downstream wavelet (zero block-edge cracks!),
+        // [D2] shoreward sea swell (shoaling heave capped inside 0.11), [D11] river spate lift (<=0.11).
         + '  float wIso = sin(uWaterTime * 1.3 + wWaterPos.x * 0.9) * cos(uWaterTime * 1.1 + wWaterPos.z * 0.7);\n'
-        + '  float wPh = aFlow.z * 1.6 - uWaterTime * 2.4;\n'
-        + '  float wDir = 0.8 * sin(wPh) + 0.2 * sin(wPh * 2.7);\n'
+        + '  float wPh = (wWaterPos.x * 0.85 + wWaterPos.z * 0.85) - uWaterTime * 3.1;\n'
+        + '  float wDir = 0.65 * sin(wPh) + 0.35 * cos(wWaterPos.x * 1.4 - wWaterPos.z * 1.1 - uWaterTime * 4.2);\n'
         + '  float wFm = smoothstep(0.01, 0.06, length(aFlow.xy));\n'
         + '  float wSeaMask = step(0.1, aSurf.x);\n'
         + '  float wShore01 = clamp(aSurf.x / 96.0, 0.0, 1.0);\n'
         + '  float wSwellPh = aSurf.x * 0.55 - uWaterTime * 1.55;\n'
         + '  float wSwell = uSwellAmp * (0.45 + 0.55 * (1.0 - wShore01)) * sin(wSwellPh) * wSeaMask;\n'
         + '  float wSpateLift = aSurf.z * uSpate * 0.10;\n'
-        + '  float wDisp = clamp(mix(uRippleAmp * wIso + wSwell, uFlowAmp * wDir, wFm) + wSpateLift, -0.11, 0.11);\n'
+        + '  float wDisp = clamp(mix(uRippleAmp * wIso + wSwell, uFlowAmp * 0.55 * wDir, wFm) + wSpateLift, -0.11, 0.11);\n'
         + '  transformed.y += aTop * (1.0 - aFreeze * uFrozen) * wDisp;');
     shader.fragmentShader = WATER_INJECT_MARK + '\nuniform float uFrozen;\nuniform float uWaterTime;\nuniform float uFlowAmp;\nuniform float uGlitter;\nuniform float uFresnel;\nuniform vec3 uCamPos;\nuniform vec2 uSunAzim;\nuniform float uSunLow;\nuniform float uRainRing;\nuniform float uSpate;\nuniform float uSwellAmp;\nuniform float uSeaState;\nuniform float uFallAmp;\nuniform float uMistAmt;\nuniform float uMistY;\nuniform vec3 uMistCol;\nuniform vec3 uWetSky;\nvarying float vFreeze;\nvarying float vWX;\nvarying float vWY;\nvarying float vWZ;\nvarying float vFlowS;\nvarying vec2 vFlowDir;\nvarying vec3 vSurf;\n'
       // [sword] t' water handler's own tiny hash (mirror o' addSnow's csHash — separate
@@ -493,7 +496,24 @@ function addWater(mat) {
         + '      float crest = smoothstep(0.76, 0.94, wFacet) * smoothstep(6.0, 24.0, vSurf.x) * (1.0 - ice);\n'
         + '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.0), clamp(lap * 0.58 + crest * 0.28, 0.0, 0.75));\n'
         + '    } else if (length(vFlowDir) > 0.02) {\n'
-        + '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.44, 0.48), (1.0 - ice) * 0.42);\n'
+        + '      float fBank = clamp(length(vFlowDir), 0.0, 1.0);\n'
+        + '      vec2 fDir = vFlowDir / max(fBank, 0.001);\n'
+        + '      float fAlong = dot(vec2(vWX, vWZ), fDir);\n'
+        + '      float fCross = dot(vec2(vWX, vWZ), vec2(-fDir.y, fDir.x));\n'
+        + '      // Smooth continuous world-space downstream streamlines (zero block-edge seams!)\n'
+        + '      float rRun1 = fAlong * 1.45 - uWaterTime * 4.4;\n'
+        + '      float rRun2 = fAlong * 3.4 - uWaterTime * 7.2;\n'
+        + '      float sLane1 = sin(fCross * 2.8 + sin(rRun1 * 0.45) * 1.3);\n'
+        + '      float sLane2 = cos(fCross * 5.2 - sin(rRun2 * 0.45) * 1.0);\n'
+        + '      float rRibbon = smoothstep(0.24, 0.94, 0.5 + 0.5 * sin(rRun1 + sLane1 * 1.5)) * smoothstep(0.15, 0.88, abs(sLane1));\n'
+        + '      float rRipple = smoothstep(0.42, 0.96, 0.5 + 0.5 * sin(rRun2 + sLane2 * 1.6));\n'
+        + '      float rEddy = (1.0 - fBank) * smoothstep(0.42, 0.94, 0.5 + 0.5 * sin(fAlong * 2.2 - uWaterTime * 3.0 + fCross * 3.8));\n'
+        + '      vec3 rivMid = vec3(0.08, 0.36, 0.42);\n'
+        + '      vec3 rivEdge = vec3(0.16, 0.46, 0.44);\n'
+        + '      diffuseColor.rgb = mix(diffuseColor.rgb, mix(rivEdge, rivMid, fBank), (1.0 - ice) * 0.72);\n'
+        + '      float flowFoam = clamp((rRibbon * 0.62 + rRipple * 0.36) * (0.35 + 0.65 * fBank) + rEddy * 0.48, 0.0, 0.86) * (1.0 - ice);\n'
+        + '      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.97, 1.0), flowFoam * 0.74);\n'
+        + '      diffuseColor.a = clamp(mix(0.60, 0.74, fBank) + flowFoam * 0.16, 0.56, 0.90);\n'
         + '    }\n'
         + '  }\n'
         // [D11] beck in spate: peat-brown moorland runoff (strictly on rivers, vSurf.z)
@@ -567,9 +587,10 @@ function addWater(mat) {
         '  float wFres = pow(1.0 - abs(dot(normalize(vViewPosition), normalize(normal))), 3.0);\n'
         + '  diffuseColor.a = min(1.0, diffuseColor.a + wFres * uFresnel);\n'
         + '  if (uFresnel > 0.01) {\n'
-        + '    float wRefl = clamp((wFres * 0.72 + max(0.0, wFacet) * 0.22) * (1.0 - ice), 0.0, 0.78);\n'
+        + '    float isRiv = smoothstep(0.01, 0.08, length(vFlowDir));\n'
+        + '    float wRefl = clamp((wFres * mix(0.72, 0.34, isRiv) + max(0.0, wFacet) * mix(0.22, 0.10, isRiv)) * (1.0 - ice), 0.0, mix(0.76, 0.38, isRiv));\n'
         + '    if (vSurf.x > 0.1) diffuseColor.a = clamp(mix(0.66, 0.90, clamp(vSurf.x / 18.0, 0.0, 1.0)) + wFres * 0.25, 0.62, 0.96);\n'
-        + '    outgoingLight = mix(outgoingLight, uWetSky * 1.18 + vec3(0.03, 0.07, 0.12), wRefl);\n'
+        + '    outgoingLight = mix(outgoingLight, uWetSky * 1.15 + vec3(0.03, 0.07, 0.12), wRefl);\n'
         + '  }\n'
         + '#include <opaque_fragment>')
       .replace('#include <fog_fragment>',

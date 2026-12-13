@@ -502,10 +502,10 @@ export class Gen {
       }
     }
 
-    // trees, rocks an' t' odd monkey puzzle (canopies an' blobs may cross
-    // borders) — none o' it on t' railway land
-    for (let lz = -2; lz < CHUNK + 2; lz++) {
-      for (let lx = -2; lx < CHUNK + 2; lx++) {
+    // trees, rocks an' t' odd monkey puzzle (canopies up to radius 3 may cross
+    // chunk borders — scan -3..CHUNK+2 so canopies are 100% seamless & never clipped)
+    for (let lz = -3; lz < CHUNK + 3; lz++) {
+      for (let lx = -3; lx < CHUNK + 3; lx++) {
         const x = x0 + lx, z = z0 + lz;
         const fruit = this.fruitTreeAt(x, z);
         const th = fruit ? 0 : this.treeAt(x, z);
@@ -514,14 +514,14 @@ export class Gen {
         if (!fruit && !th && !size && !mh) continue;
         if (geo.realWorld && geo.nearRiver && geo.nearRiver(x, z, 2)) continue; // nowt grows in t' beck
         const tri = geo.railInfo(x, z);
-        if (tri && tri.d < 4) continue; // a cleared verge — nowt grows in t' four-foot
+        if (tri && tri.d < (mh ? 6.5 : 5.2)) continue; // a cleared verge — canopies never overhang t' four-foot
         if (geo.realWorld && geo.nearTownBuilding && geo.nearTownBuilding(x, z, 5)) continue; // streets kept clear o' trees
         if (geo.realWorld && geo.nearAbbey && geo.nearAbbey(x, z, 4)) continue; // a clear headland round the abbey
         const gh = this.geo.height(x, z);
-        if (fruit) this.stampTree(data, lx, gh + 1, lz, 4, true);
-        else if (th) this.stampTree(data, lx, gh + 1, lz, th);
+        if (fruit) this.stampTree(data, lx, gh + 1, lz, 4, true, x, z);
+        else if (th) this.stampTree(data, lx, gh + 1, lz, th, false, x, z);
         else if (size) this.stampBoulder(data, lx, gh, lz, size, x, z);
-        else this.stampMonkeyPuzzle(data, lx, gh + 1, lz, mh);
+        else this.stampMonkeyPuzzle(data, lx, gh + 1, lz, mh, x, z);
       }
     }
 
@@ -1690,7 +1690,7 @@ export class Gen {
     }
   }
 
-  stampTree(data, lx, base, lz, th, fruit = false) {
+  stampTree(data, lx, base, lz, th, fruit = false, wx = lx, wz = lz) {
     const canopy = fruit ? B.ORCHARD_LEAVES : B.LEAVES;
     const put = (x, y, z, id, keep) => {
       if (x < 0 || x >= CHUNK || z < 0 || z >= CHUNK || y < 1 || y >= HEIGHT) return;
@@ -1698,25 +1698,117 @@ export class Gen {
       if (keep && data[i] !== B.AIR) return;
       data[i] = id;
     };
-    // Moorstead 3.0: Lush multi-tiered organic Yorkshire oak / orchard crown (replaces tiny 3x3 cube!)
-    const trH = fruit ? Math.max(3, th) : Math.max(4, th + 1);
+    const isGround = (x, y, z) => {
+      if (x < 0 || x >= CHUNK || z < 0 || z >= CHUNK || y < 1 || y >= HEIGHT) return false;
+      const id = data[IDX(x, y, z)];
+      return id === B.GRASS || id === B.DIRT || id === B.STONE || id === B.MOOR_GRASS || id === B.PEAT;
+    };
+
+    // World-seeded species variation (100% deterministic across chunk boundaries!)
+    const hVar = hash2i(wx, wz, this.seed ^ 0x517e);
+    const isSlender = !fruit && hVar > 0.66; // ~34% graceful Yorkshire dale ash/birch, ~66% broad oak
+    const trH = fruit ? Math.max(3, th) : isSlender ? Math.max(5, th + 2) : Math.max(4, th + 1);
+
+    // 1. Sturdy main trunk
     for (let y = 0; y < trH; y++) put(lx, base + y, lz, B.LOG);
-    // Broad lower & mid bough tiers (5x5 rounded with organic corner trim)
-    for (let dy = -1; dy <= 1; dy++) {
-      const r = dy === 1 ? 1 : 2;
-      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
-        if (dx === 0 && dz === 0 && dy < 1) continue;
-        const d2 = dx * dx + dz * dz;
-        if (r === 2 && d2 >= 7) continue; // round off far corners
-        if (r === 2 && d2 >= 5 && hash3i(lx + dx, base + trH + dy, lz + dz, 77) < 0.42) continue;
-        if (r === 1 && Math.abs(dx) === 1 && Math.abs(dz) === 1 && hash3i(lx + dx, base + trH + dy, lz + dz, 91) < 0.25) continue;
-        put(lx + dx, base + trH + dy, lz + dz, canopy, true);
+
+    // Subtle buttress root flare on grand oaks (strictly when solid ground sits beneath)
+    if (!fruit && !isSlender && trH >= 5) {
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+      for (let i = 0; i < 4; i++) {
+        const [dx, dz] = dirs[i];
+        if (hash2i(wx + dx * 3, wz + dz * 3, this.seed ^ 0x5183) < 0.38 && isGround(lx + dx, base - 1, lz + dz)) {
+          put(lx + dx, base, lz + dz, B.LOG, true);
+        }
       }
     }
-    // Rounded sunlit crown crest
-    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      if ((dx !== 0 || dz !== 0) && hash3i(lx + dx, base + trH + 2, lz + dz, 113) < 0.45) continue;
-      put(lx + dx, base + trH + 2, lz + dz, canopy, true);
+
+    // 2. Interior wooden branch forks supporting the canopy (visible from below)
+    const branchDirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const bStart = Math.floor(hVar * 4) & 3;
+    if (!isSlender && trH >= 4) {
+      const nBoughs = fruit ? 2 : (trH >= 5 ? 4 : 3);
+      for (let i = 0; i < nBoughs; i++) {
+        const [dx, dz] = branchDirs[(bStart + i) & 3];
+        const by = base + trH - 2 + (i & 1);
+        put(lx + dx, by, lz + dz, B.LOG, true);
+        // Secondary upward branch elbow on grand oaks
+        if (!fruit && trH >= 5 && i < 2) {
+          put(lx + dx, by + 1, lz + dz, B.LOG, true);
+        }
+      }
+    } else if (isSlender) {
+      for (let i = 0; i < 2; i++) {
+        const [dx, dz] = branchDirs[(bStart + i * 2) & 3];
+        put(lx + dx, base + trH - 2, lz + dz, B.LOG, true);
+      }
+    }
+
+    // 3. Strictly 6-connected multi-tiered organic canopy (mathematically zero floating blobs!)
+    // Every outer cell is placed ONLY adjoining an unconditionally placed inner core block.
+    const topY = base + trH;
+    if (isSlender) {
+      // Graceful taller dale ash/birch: layered oval crown (-2..+2)
+      for (let dy = -2; dy <= 1; dy++) {
+        const broad = dy === -1 || dy === 0;
+        // Solid inner 3x3 cross (always connected to trunk / centre)
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+          if (dx === 0 && dz === 0 && dy < 0) continue;
+          if (!broad && Math.abs(dx) === 1 && Math.abs(dz) === 1 && hash3i(wx + dx, topY + dy, wz + dz, 71) < 0.45) continue;
+          put(lx + dx, topY + dy, lz + dz, canopy, true);
+        }
+        // Cardinal outer fronds on the broad mid tiers (always touching solid inner +-1)
+        if (broad) {
+          for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
+            if (hash3i(wx + dx, topY + dy, wz + dz, 83) < 0.65) {
+              put(lx + dx, topY + dy, lz + dz, canopy, true);
+            }
+          }
+        }
+      }
+      // Solid connected sunlit spire
+      put(lx, topY + 2, lz, canopy, true);
+    } else {
+      // Broad spreading Yorkshire Oak / Orchard crown
+      // Lower bough skirt (dy = -1) and full mid-crown (dy = 0)
+      for (let dy = -1; dy <= 0; dy++) {
+        // Solid 3x3 inner core around trunk & branch forks
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+          if (dx === 0 && dz === 0 && dy < 0) continue;
+          put(lx + dx, topY + dy, lz + dz, canopy, true);
+        }
+        // Rounded radius-2 outer ring: cardinal arms always attached to inner 3x3,
+        // diagonal shoulders attached to inner (dx,dz) and cardinal neighbours
+        for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
+          put(lx + dx, topY + dy, lz + dz, canopy, true);
+          // Optional gnarled 3-block bough reach on grand oaks (strictly attached to +-2!)
+          if (!fruit && dy === 0 && trH >= 5 && hash3i(wx + dx, topY, wz + dz, 107) < 0.45) {
+            put(lx + (dx > 0 ? 3 : dx < 0 ? -3 : 0), topY, lz + (dz > 0 ? 3 : dz < 0 ? -3 : 0), canopy, true);
+          }
+        }
+        for (const [dx, dz] of [[2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [-1, 2], [1, -2], [-1, -2]]) {
+          const keepProb = dy === 0 ? 0.72 : 0.48;
+          if (hash3i(wx + dx, topY + dy, wz + dz, 77) < keepProb) {
+            put(lx + dx, topY + dy, lz + dz, canopy, true);
+          }
+        }
+      }
+      // Upper rounded dome (dy = +1): solid + cross, soft diagonal shoulders
+      for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        put(lx + dx, topY + 1, lz + dz, canopy, true);
+      }
+      for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        if (hash3i(wx + dx, topY + 1, wz + dz, 91) < 0.68) {
+          put(lx + dx, topY + 1, lz + dz, canopy, true);
+        }
+      }
+      // Connected sunlit crown cap (dy = +2): centre always present, optional cardinal tuft touching centre
+      put(lx, topY + 2, lz, canopy, true);
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (hash3i(wx + dx, topY + 2, wz + dz, 113) < 0.35) {
+          put(lx + dx, topY + 2, lz + dz, canopy, true);
+        }
+      }
     }
   }
 
@@ -1757,29 +1849,80 @@ export class Gen {
     }
   }
 
-  // a monkey puzzle: a tall bare trunk wi' a narrow domed crown o' dark fronds
-  stampMonkeyPuzzle(data, lx, base, lz, th) {
+  // Authentic Victorian Monkey Puzzle (Araucaria araucana):
+  // Tall straight bare lower trunk rising into distinct spaced horizontal spoked
+  // bough whorls with curving upturned candelabra tips and a rounded umbrella dome.
+  // 100% 6-connected — zero random holes and zero floating blocks.
+  stampMonkeyPuzzle(data, lx, base, lz, th, wx = lx, wz = lz) {
     const put = (px, py, pz, id, keep) => {
       if (px < 0 || px >= CHUNK || pz < 0 || pz >= CHUNK || py < 1 || py >= HEIGHT) return;
       const i = IDX(px, py, pz);
       if (keep && data[i] !== B.AIR) return;
       data[i] = id;
     };
-    for (let y = 0; y < th; y++) put(lx, base + y, lz, B.LOG);
-    const crownBase = base + Math.floor(th * 0.55);
-    const crownTop = base + th + 1;
-    for (let y = crownBase; y <= crownTop; y++) {
-      const f = (y - crownBase) / Math.max(1, crownTop - crownBase);
-      const rad = Math.round(2.2 * Math.sin(f * Math.PI) + 0.4); // bulges in t' middle, tapers each end
-      const r2 = (rad + 0.3) ** 2;
-      for (let dx = -rad; dx <= rad; dx++) for (let dz = -rad; dz <= rad; dz++) {
-        if (dx === 0 && dz === 0 && y < crownTop) continue; // keep t' trunk line
-        if (dx * dx + dz * dz <= r2 && hash3i(lx + dx, y, lz + dz, this.seed ^ 0x70e7) < 0.82) {
-          put(lx + dx, y, lz + dz, B.MONKEY_LEAVES, true);
+    const L = B.MONKEY_LEAVES;
+    const h = Math.max(9, th);
+    // 1. Tall straight bare lower trunk
+    for (let y = 0; y < h; y++) put(lx, base + y, lz, B.LOG);
+
+    // Helper: stamp one strictly 6-connected spoked horizontal whorl with upturned arm tips
+    const stampWhorl = (wy, reach, diagArms, upturn) => {
+      // Cardinal spokes straight out from trunk (reach 2 or 3)
+      for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (let r = 1; r <= reach; r++) {
+          put(lx + sx * r, wy, lz + sz * r, L, true);
+        }
+        // Classic upturned Araucaria tip sitting directly on top of the spoke end
+        if (upturn) put(lx + sx * reach, wy + 1, lz + sz * reach, L, true);
+      }
+      // Diagonal boughs stepped strictly via orthogonal inner collar (6-connected!)
+      if (diagArms) {
+        for (const [dx, dz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          put(lx + dx, wy, lz + dz, L, true);
+          if (reach >= 3) {
+            // Extend wide lower diagonal bough out to (2,1) & (2,2) with upturned tip
+            put(lx + dx * 2, wy, lz + dz, L, true);
+            put(lx + dx, wy, lz + dz * 2, L, true);
+            put(lx + dx * 2, wy, lz + dz * 2, L, true);
+            if (upturn) put(lx + dx * 2, wy + 1, lz + dz * 2, L, true);
+          } else if (reach === 2 && upturn) {
+            put(lx + dx, wy + 1, lz + dz, L, true);
+          }
         }
       }
+    };
+
+    // 2. Spaced architectural tiers up the upper 60% of the trunk (clear sky gaps between whorls!)
+    const firstWhorl = base + Math.max(4, Math.floor(h * 0.42));
+    const topY = base + h;
+    let tier = 0;
+    for (let wy = firstWhorl; wy <= topY - 3; wy += 3) {
+      const f = (wy - firstWhorl) / Math.max(1, (topY - 3) - firstWhorl);
+      const reach = tier === 0 ? 3 : (f < 0.65 ? 2 : 2);
+      const diag = (tier % 2 === 0) || reach >= 3;
+      stampWhorl(wy, reach, diag, true);
+      tier++;
     }
-    put(lx, crownTop + 1, lz, B.MONKEY_LEAVES, true); // a pointed top
+
+    // 3. Signature broad flat-domed Araucaria umbrella crown capping the trunk top
+    const crownBase = topY - 1;
+    // Lower umbrella rim (radius 2 cardinal + diagonal collar)
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      if (dx === 0 && dz === 0) continue;
+      put(lx + dx, crownBase, lz + dz, L, true);
+    }
+    for (const [sx, sz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) {
+      put(lx + sx, crownBase, lz + sz, L, true);
+      put(lx + sx, crownBase + 1, lz + sz, L, true); // curving rim
+    }
+    // Solid umbrella canopy deck right atop trunk
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      put(lx + dx, topY, lz + dz, L, true);
+    }
+    // Rounded sunlit dome crest (strictly 6-connected to deck below)
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      put(lx + dx, topY + 1, lz + dz, L, true);
+    }
   }
 
   // ---------------- scattered ruins (as before, rarer) ----------------

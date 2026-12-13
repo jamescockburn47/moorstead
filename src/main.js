@@ -45,6 +45,7 @@ import { HearthLayer } from './hearthLayer.js';
 import { InnDecorLayer } from './innDecor.js';
 import { DripLayer } from './dripLayer.js';
 import { RippleLayer } from './ripples.js';
+import { UnderwaterLayer } from './underwater.js';
 import { SeasonalLayer } from './seasonalLayer.js';
 import { FireLayer } from './fireLayer.js';
 import { MurmurationLayer } from './birds.js';
@@ -441,6 +442,7 @@ class Game {
     // is tier-flat (re-driven per frame both tiers so tablets get warm night lanterns too).
     setValleyMist(0);
     setLampGlow(0);
+    if (this.underwater) { this.underwater.plain = !fine; this.underwater._center = null; }
     const r = this.renderer;
     if (fine) {
       r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1105,6 +1107,11 @@ class Game {
     this.dripLayer = new DripLayer(this.scene, this.world, { plain: this.gfxQuality !== 'fine' });
     if (this.rippleLayer) this.rippleLayer.dispose();
     this.rippleLayer = new RippleLayer(this.scene);
+    if (this.underwater) this.underwater.dispose();
+    this.underwater = new UnderwaterLayer(this.scene, this.world, this.world.gen.geo, { plain: this.gfxQuality !== 'fine' });
+    this._uwBlend = 0;
+    this._uwFogCol = new THREE.Color(0x0f566b);
+    this._uwDiveHintShown = false;
     if (this.footprints) this.footprints.clear();
     this.footprints = new Footprints(this.scene, this.world);
     if (this.summerAir) this.summerAir.dispose();
@@ -1115,6 +1122,7 @@ class Game {
       isFine: this.gfxQuality === 'fine',
     });
     if (this.harbourLight) { this.harbourLight.dispose(); this.harbourLight = null; }
+    this._leafDecayQueue = [];
     if (this.world.gen.geo && typeof this.world.gen.geo.whitbyHarbour === 'function') {
       this.harbourLight = new HarbourLight(this.scene, this.world.gen.geo, { plain: this.gfxQuality !== 'fine' });
     }
@@ -1191,10 +1199,16 @@ class Game {
     if (this.innDecor) { this.innDecor.clear(); this.innDecor = null; }
     if (this.dripLayer) { this.dripLayer.dispose(); this.dripLayer = null; }
     if (this.rippleLayer) { this.rippleLayer.dispose(); this.rippleLayer = null; }
+    if (this.underwater) { this.underwater.dispose(); this.underwater = null; }
+    this._uwBlend = 0;
+    if (this.ui && this.ui.uwOverlay) this.ui.uwOverlay.style.opacity = '0';
+    if (this.scene) this.scene.background = null;
+    if (this.sky && this.sky.dome) this.sky.dome.visible = true;
     if (this.footprints) { this.footprints.clear(); this.footprints = null; }
     if (this.murmuration) { this.murmuration.dispose(); this.murmuration = null; }
     if (this.summerAir) { this.summerAir.dispose(); this.summerAir = null; }
     if (this.harbourLight) { this.harbourLight.dispose(); this.harbourLight = null; }
+    this._leafDecayQueue = [];
     if (this._breathFog) {
       unregisterFxMat(this._breathFog.userData.smokeMat);
       this.scene.remove(this._breathFog);
@@ -5068,27 +5082,35 @@ class Game {
   }
 
   // ---- Living Moor: a chopped tree falls whole, then regrows from a sapling ----
-  // Fell the whole connected tree from the chopped block (no floating canopy); mark the stump so
-  // a sapling sprouts there in time (world.growTrees does the gradual regrowth).
+  // Pass 1: Fell the connected trunk + branch logs (never bleeding into adjacent trees).
+  // Pass 2: Queue every unsupported canopy leaf for a rapid natural rustle-and-shed cascade
+  // (0.06..0.55s) with leaf burst particles & occasional stick/fruit drops — zero floating canopies!
   fellTree(hit, noDrop) {
-    const w = this.world, isWood = id => id === B.LOG || id === B.LEAVES || id === B.MONKEY_LEAVES || id === B.ORCHARD_LEAVES;
-    const seen = new Set(), stack = [[hit.x, hit.y, hit.z]], cells = [];
-    while (stack.length && cells.length < 80) {
+    const w = this.world;
+    const isLeaf = id => id === B.LEAVES || id === B.MONKEY_LEAVES || id === B.ORCHARD_LEAVES;
+    const seen = new Set(), stack = [[hit.x, hit.y, hit.z]], logs = [];
+    while (stack.length && logs.length < 48) {
       const [x, y, z] = stack.pop(), k = x + ',' + y + ',' + z;
       if (seen.has(k)) continue;
       seen.add(k);
-      if (!isWood(w.getBlock(x, y, z))) continue;
-      cells.push([x, y, z, w.getBlock(x, y, z)]);
+      if (Math.abs(x - hit.x) > 5 || Math.abs(z - hit.z) > 5 || Math.abs(y - hit.y) > 16) continue;
+      if (w.getBlock(x, y, z) !== B.LOG) continue;
+      logs.push([x, y, z]);
       stack.push([x + 1, y, z], [x - 1, y, z], [x, y + 1, z], [x, y - 1, z], [x, y, z + 1], [x, y, z - 1]);
     }
     let bx = hit.x, by = hit.y, bz = hit.z;
+    let maxY = hit.y;
     let hadOrchard = false;
-    for (const [x, y, z, id] of cells) {
-      if (id === B.LOG && y < by) { bx = x; by = y; bz = z; } // the lowest trunk block is the stump
-      if (id === B.ORCHARD_LEAVES) hadOrchard = true;
-      w.setBlock(x, y, z, B.AIR);
-      if (this.net) this.net.sendEdit(x, y, z, 0, id, 'harvest', this.sky.day, this.player.name || '');
-      if (!this.player.creative && !noDrop && id === B.LOG) this.entities.spawnDrop(x + 0.5, y + 0.4, z + 0.5, B.LOG, 1);
+    // Detect if this tree had orchard leaves before felling so the stump regrows as an orchard tree
+    for (const [lx, ly, lz] of logs) {
+      if (ly < by) { bx = lx; by = ly; bz = lz; }
+      if (ly > maxY) maxY = ly;
+      for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,0,1],[0,0,-1]]) {
+        if (w.getBlock(lx + dx, ly + dy, lz + dz) === B.ORCHARD_LEAVES) hadOrchard = true;
+      }
+      w.setBlock(lx, ly, lz, B.AIR);
+      if (this.net) this.net.sendEdit(lx, ly, lz, 0, B.LOG, 'harvest', this.sky.day, this.player.name || '');
+      if (!this.player.creative && !noDrop) this.entities.spawnDrop(lx + 0.5, ly + 0.4, lz + 0.5, B.LOG, 1);
     }
     this.entities.blockBurst(hit.x, hit.y, hit.z, B.LOG);
     this.audio.breakBlock();
@@ -5096,6 +5118,103 @@ class Game {
     w.treeRegrowth.set(stumpKey, this.sky.day); // a sapling sprouts here in time
     if (hadOrchard) w.fruitStumps.add(stumpKey); // regrow as a fruit tree, not an oak
     this.milestones.onBreak(B.LOG);
+    // Sweep the whole canopy footprint & shed every leaf no longer supported by a live trunk
+    this.scheduleLeafDecay(bx, by, bz, maxY - by + 6);
+  }
+
+  // Bounded 6-connected support check: any leaf within the footprint not reachable within
+  // 6 leaf-steps of a remaining B.LOG is queued for natural staggered decay.
+  scheduleLeafDecay(cx, cy, cz, topPad = 14) {
+    const w = this.world;
+    if (!w) return;
+    const isLeaf = id => id === B.LEAVES || id === B.MONKEY_LEAVES || id === B.ORCHARD_LEAVES;
+    const r = 6, pad = 5;
+    const yMin = Math.max(1, cy - 2);
+    const yMax = Math.min(HEIGHT - 2, cy + Math.max(10, topPad));
+    const sx0 = cx - r - pad, sx1 = cx + r + pad;
+    const sz0 = cz - r - pad, sz1 = cz + r + pad;
+    const sy0 = Math.max(1, yMin - 3), sy1 = Math.min(HEIGHT - 2, yMax + 3);
+
+    // 1. Seed BFS from every remaining B.LOG in the expanded support neighbourhood
+    const dist = new Map();
+    const q = [];
+    for (let y = sy0; y <= sy1; y++) {
+      for (let z = sz0; z <= sz1; z++) {
+        for (let x = sx0; x <= sx1; x++) {
+          if (w.getBlock(x, y, z) === B.LOG) {
+            const k = `${x},${y},${z}`;
+            dist.set(k, 0);
+            q.push(x, y, z, 0);
+          }
+        }
+      }
+    }
+    // 2. Propagate support through 6-connected leaves (max 3 for oak/orchard so adjacent
+    // trees never hold up a felled tree's canopy; max 5 for wide monkey puzzle whorls)
+    let head = 0;
+    while (head < q.length) {
+      const x = q[head++], y = q[head++], z = q[head++], d = q[head++];
+      const nd = d + 1;
+      for (const [dx, dy, dz] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+        const nx = x + dx, ny = y + dy, nz = z + dz;
+        if (nx < sx0 || nx > sx1 || nz < sz0 || nz > sz1 || ny < sy0 || ny > sy1) continue;
+        const nid = w.getBlock(nx, ny, nz);
+        if (!isLeaf(nid)) continue;
+        const maxD = nid === B.MONKEY_LEAVES ? 5 : 3;
+        if (nd > maxD) continue;
+        const nk = `${nx},${ny},${nz}`;
+        if ((dist.get(nk) ?? 99) <= nd) continue;
+        dist.set(nk, nd);
+        q.push(nx, ny, nz, nd);
+      }
+    }
+
+    // 3. Queue every unsupported leaf in the inner box for a staggered rustle-and-shed cascade
+    if (!this._leafDecayQueue) this._leafDecayQueue = [];
+    const queued = new Set(this._leafDecayQueue.map(e => `${e.x},${e.y},${e.z}`));
+    for (let y = yMin; y <= yMax; y++) {
+      for (let z = cz - r; z <= cz + r; z++) {
+        for (let x = cx - r; x <= cx + r; x++) {
+          const id = w.getBlock(x, y, z);
+          if (!isLeaf(id)) continue;
+          const k = `${x},${y},${z}`;
+          if (dist.has(k) || queued.has(k)) continue;
+          queued.add(k);
+          // Lower & outer leaves shed slightly earlier for a natural rustling cascade (0.05..0.58s)
+          const hFrac = Math.max(0, Math.min(1, (y - yMin) / Math.max(1, yMax - yMin)));
+          const jitter = ((Math.abs((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) % 100) / 100) * 0.24;
+          const delay = 0.05 + hFrac * 0.28 + jitter;
+          this._leafDecayQueue.push({ x, y, z, id, t: delay });
+        }
+      }
+    }
+  }
+
+  updateLeafDecay(dt) {
+    if (!this._leafDecayQueue || !this._leafDecayQueue.length || !this.world) return;
+    const isLeaf = id => id === B.LEAVES || id === B.MONKEY_LEAVES || id === B.ORCHARD_LEAVES;
+    let popped = 0;
+    for (let i = this._leafDecayQueue.length - 1; i >= 0; i--) {
+      const e = this._leafDecayQueue[i];
+      e.t -= dt;
+      if (e.t > 0 || popped >= 14) continue; // cap remesh bursts per frame for silky FPS
+      this._leafDecayQueue.splice(i, 1);
+      const cur = this.world.getBlock(e.x, e.y, e.z);
+      if (!isLeaf(cur)) continue;
+      this.world.setBlock(e.x, e.y, e.z, B.AIR);
+      if (this.net) this.net.sendEdit(e.x, e.y, e.z, 0, cur, 'harvest', this.sky ? this.sky.day : 1, this.player ? (this.player.name || '') : '');
+      if (popped < 5 && this.entities) this.entities.blockBurst(e.x, e.y, e.z, cur);
+      // Occasional stick or orchard fruit drop when a canopy sheds in survival
+      if (this.player && !this.player.creative && this.entities) {
+        const roll = Math.random();
+        if (cur === B.ORCHARD_LEAVES && roll < 0.08) {
+          this.entities.spawnDrop(e.x + 0.5, e.y + 0.4, e.z + 0.5, I.APPLE, 1);
+        } else if (roll < 0.04) {
+          this.entities.spawnDrop(e.x + 0.5, e.y + 0.4, e.z + 0.5, I.STICK, 1);
+        }
+      }
+      popped++;
+    }
   }
 
   finishBreak(hit, noDrop) {
@@ -5166,6 +5285,9 @@ class Game {
     }
     this.quests.onBlockBroken(hit.x, hit.y, hit.z, hit.id);
     this.milestones.onBreak(hit.id);
+    if (hit.id === B.LEAVES || hit.id === B.ORCHARD_LEAVES || hit.id === B.MONKEY_LEAVES) {
+      this.scheduleLeafDecay(hit.x, hit.y, hit.z, 8);
+    }
     const eph = this.beachEphemeral(hit.x, hit.y, hit.z);
     if (this.net) this.net.sendEdit(hit.x, hit.y, hit.z, 0, hit.id, categoryOf(hit.id, 0), this.sky.day, this.player.name || '');
     if (eph) this.queueBeachRevert(hit.x, hit.y, hit.z, hit.id, 0);
@@ -6526,6 +6648,7 @@ class Game {
       else this._unlockT = 0;
       if (this.ui.lockHint) this.ui.lockHint.classList.toggle('show', this._unlockT > 0.5);
       this.updateMining(dt);
+      this.updateLeafDecay(dt);
       this.updateFishing(dt);
       const repHeld = this.player.heldItem();
       if (this.holdToPlace && this.mouseDown[2] && playing && !(repHeld && repHeld.id === I.FISHING_ROD)) {
@@ -6604,7 +6727,67 @@ class Game {
       }
       this.camera.rotation.set(this.player.pitch + swayX, this.player.yaw, swayZ);
     }
-    const targetFov = this.player.sprinting ? 82 : 75;
+    // Underwater dynamics: camera-eye submersion, luminous aqua-teal underwater fog,
+    // buoyant camera sway, diving hint, and living underwater ecosystem (kelp, fish, bubbles)
+    let eyeSubmerged = false;
+    let uwIsRiver = false;
+    if (this.world && this.camera) {
+      const cp = this.camera.position;
+      const cx = Math.floor(cp.x), cy = Math.floor(cp.y), cz = Math.floor(cp.z);
+      if (this.world.getBlock(cx, cy, cz) === B.WATER) {
+        const aboveIsWater = this.world.getBlock(cx, cy + 1, cz) === B.WATER;
+        eyeSubmerged = aboveIsWater || (cp.y < cy + 0.89);
+        if (eyeSubmerged && this.world.gen && this.world.gen.geo && typeof this.world.gen.geo.riverFlow === 'function') {
+          const rf = this.world.gen.geo.riverFlow(cx, cz);
+          uwIsRiver = !!(rf && rf.bank > 0.04);
+        }
+      }
+    }
+    const uwRate = eyeSubmerged ? 14 : 10;
+    this._uwBlend = (this._uwBlend || 0) + ((eyeSubmerged ? 1 : 0) - (this._uwBlend || 0)) * Math.min(1, dt * uwRate);
+    if (this._uwBlend < 0.002) this._uwBlend = 0;
+
+    if (this.ui && this.ui.uwOverlay) {
+      this.ui.uwOverlay.style.opacity = (this.state !== 'title' || this._photoCam) ? this._uwBlend.toFixed(3) : '0';
+    }
+    if (this._uwBlend > 0.002 && this.scene && this.scene.fog) {
+      const day = (this.sky && this.sky.sol) ? this.sky.sol.dayness : 1.0;
+      const lum = 0.24 + 0.76 * day;
+      // Luminous Yorkshire sea-teal in coastal bays, clear jade-emerald in River Esk
+      const ur = (uwIsRiver ? 0.09 : 0.06) * lum;
+      const ug = (uwIsRiver ? 0.38 : 0.36) * lum;
+      const ub = (uwIsRiver ? 0.33 : 0.44) * lum;
+      if (!this._uwFogCol) this._uwFogCol = new THREE.Color();
+      this._uwFogCol.setRGB(ur, ug, ub);
+      this.scene.fog.color.lerp(this._uwFogCol, this._uwBlend);
+      this.scene.fog.near = this.scene.fog.near + (1.4 - this.scene.fog.near) * this._uwBlend;
+      this.scene.fog.far  = this.scene.fog.far  + (26.0 - this.scene.fog.far) * this._uwBlend;
+      const deepSub = this._uwBlend > 0.55;
+      this.scene.background = deepSub ? this.scene.fog.color : null;
+      if (this.sky && this.sky.dome) this.sky.dome.visible = !deepSub;
+      if (this.horizon && this.horizon.mesh) this.horizon.mesh.visible = !deepSub;
+      if (!this._photoCam && this.state === 'playing') {
+        const tUw = this.clock.elapsedTime;
+        this.camera.rotation.z += Math.sin(tUw * 1.35) * 0.015 * this._uwBlend;
+      }
+    } else if (this.scene) {
+      if (this.scene.background) this.scene.background = null;
+      if (this.sky && this.sky.dome && !this.sky.dome.visible) this.sky.dome.visible = true;
+      if (this.horizon && this.horizon.mesh && !this.horizon.mesh.visible) this.horizon.mesh.visible = true;
+    }
+
+    const playerSwimming = !!(this.player && this.world &&
+      this.world.getBlock(Math.floor(this.player.pos.x), Math.floor(this.player.pos.y + 1.05), Math.floor(this.player.pos.z)) === B.WATER);
+    if (playing && playerSwimming && !this._uwDiveHintShown && !this.player.dead) {
+      this._uwDiveHintShown = true;
+      this.ui.toast('<b>Swimming:</b> Hold <b>Shift</b> (or look down + <b>W</b>) to dive underwater &middot; <b>Space</b> to rise.', 5500);
+    }
+    if (this.underwater) {
+      this.underwater.update(dt, this.player.pos, this.camera.position, this.sky, this._uwBlend, playerSwimming);
+    }
+
+    const baseFov = this.player.sprinting ? 82 : 75;
+    const targetFov = baseFov - (this._uwBlend || 0) * 5.5;
     if (Math.abs(this.camera.fov - targetFov) > 0.5) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
       this.camera.updateProjectionMatrix();
@@ -7024,6 +7207,7 @@ class Game {
       fireCrackle: this._fireCrackle || 0,
       viking: this.era === ERA_VIKING,
       covered: !!this._covered,
+      underwater: (this._uwBlend || 0) > 0.35,
     });
 
     // HUD

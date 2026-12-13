@@ -280,19 +280,27 @@ export class World {
     }
   }
 
-  // Stamp a full tree (trunk + canopy) at a stump, modelled on worldgen's stampTree.
+  // Stamp a full 6-connected tree (trunk + branch forks + rounded canopy) at a stump.
   // Pass fruit=true to grow orchard canopy (B.ORCHARD_LEAVES) instead of oak (B.LEAVES).
   placeTree(x, y, z, th = 5, fruit = false) {
     const canopy = fruit ? B.ORCHARD_LEAVES : B.LEAVES;
+    const putLeaf = (cx, cy, cz) => { if (this.getBlock(cx, cy, cz) === B.AIR) this.setBlock(cx, cy, cz, canopy); };
     for (let i = 0; i < th; i++) this.setBlock(x, y + i, z, B.LOG);
-    for (let dy = 0; dy < 2; dy++) {
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        if (dx === 0 && dz === 0 && dy === 0) continue;
-        const cx = x + dx, cy = y + th - 1 + dy, cz = z + dz;
-        if (this.getBlock(cx, cy, cz) === B.AIR) this.setBlock(cx, cy, cz, canopy);
-      }
+    // Two interior branch forks
+    if (th >= 4) {
+      if (this.getBlock(x + 1, y + th - 2, z) === B.AIR) this.setBlock(x + 1, y + th - 2, z, B.LOG);
+      if (this.getBlock(x - 1, y + th - 1, z) === B.AIR) this.setBlock(x - 1, y + th - 1, z, B.LOG);
     }
-    if (this.getBlock(x, y + th + 1, z) === B.AIR) this.setBlock(x, y + th + 1, z, canopy);
+    const topY = y + th;
+    for (let dy = -1; dy <= 0; dy++) {
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (dx === 0 && dz === 0 && dy < 0) continue;
+        putLeaf(x + dx, topY + dy, z + dz);
+      }
+      for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2]]) putLeaf(x + dx, topY + dy, z + dz);
+    }
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) putLeaf(x + dx, topY + 1, z + dz);
+    putLeaf(x, topY + 2, z);
   }
 
   // Stream chunks around t' player. Budgeted per frame.
