@@ -9,7 +9,8 @@ import { PLAYTEST } from '../playtest/profile.js';
 
 const root=document.getElementById('freeplay');
 let auth=null,connection=null,game=null,generation=0,peerCache=[];
-const settings={plain:true,reducedFlash:false,reducedMotion:false,muted:false};
+const smallTouch=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches&&innerWidth<900;
+const settings={plain:smallTouch,reducedFlash:false,reducedMotion:false,muted:false};
 try{
   const saved=JSON.parse(localStorage.getItem(FREEPLAY.preferencesKey)||'null');
   for(const key of Object.keys(settings))if(typeof saved?.[key]==='boolean')settings[key]=saved[key];

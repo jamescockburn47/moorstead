@@ -82,7 +82,15 @@ export class FreeplayActions {
     if(Math.abs(x+.5-p.x)<.8&&Math.abs(z+.5-p.z)<.8&&y+1>p.y&&y<p.y+1.8)return g.ui.message('Take a step back to place that block.');
     g.send('edit',{edits:[[x,y,z,this.selected.id]]});
   }
-  break(){if(this.game.vehicles?.driving)return;const hit=this.target();if(this.game.canEdit()&&hit&&hit.y>=1)this.game.send('edit',{edits:[[hit.x,hit.y,hit.z,B.AIR]]});}
+  break(){
+    if(this.game.vehicles?.driving)return;
+    const hit=this.target();
+    if(!this.game.canEdit()||!hit||hit.y<1)return;
+    const id=this.game.world.getBlock(hit.x,hit.y,hit.z);
+    if(id===213&&this.game.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
+    if(id===217)for(let i=0;i<3;i++)this.game.activeBlocks?.launchFirework(hit.x,hit.y,hit.z);
+    this.game.send('edit',{edits:[[hit.x,hit.y,hit.z,B.AIR]]});
+  }
   primary(){if(this.game.vehicles?.selection){this.use();return;}if(this.selected.type!=='block')this.use();else if(!this.game.vehicles?.interact(this.target()))this.break();}
   cancel(){this.fuse=null;this.projectile.visible=false;this.weapons.cancel();}
   dispose(){this.builder.dispose();this.weapons.dispose();for(const object of [this.box,this.ring,this.projectile]){object.removeFromParent();object.geometry.dispose();object.material.dispose();}}

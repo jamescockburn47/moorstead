@@ -2,12 +2,15 @@
 import * as THREE from 'three';
 import { mulberry32, strSeed } from '../noise.js';
 import { ExplosionAudio } from './explosion-audio.js';
+import { BlastExtras } from './blast-fx.js';
 
 const LIMIT = 3, LIFETIME = 12;
 const PROFILES = Object.freeze({
   grenade: { life: 2.2, fire: .36, ring: .8, rise: .6, height: .45, spread: .65, smoke: .35, debris: .4, shade: .46, aspect: [1,1,1] },
   dynamite: { life: 3.8, fire: .65, ring: 1.3, rise: 1, height: 1.1, spread: .36, smoke: .48, debris: .5, shade: .42, aspect: [.55,1.35,.55] },
+  cluster: { life: 4.8, fire: .88, ring: 1.6, rise: 1.35, height: .95, spread: 1.05, smoke: .58, debris: .68, shade: .44, aspect: [1.1,.8,1.1] },
   demolition: { life: 5.5, fire: 1.05, ring: 1.8, rise: 1.6, height: .8, spread: .95, smoke: .65, debris: .7, shade: .4, aspect: [1,.7,1] },
+  nova: { life: 6.4, fire: 1.35, ring: 2.3, rise: 1.9, height: .88, spread: 1.2, smoke: .72, debris: .78, shade: .54, aspect: [1.2,.9,1.2], plasma: true },
   mega: { life: 8, fire: 1.7, ring: 2.7, rise: 2.3, height: .72, spread: 1.3, smoke: .85, debris: .9, shade: .48, aspect: [1.15,.65,1.15] },
   atom: { life: 12, fire: 2.6, ring: 3.8, rise: 4, smoke: 1, debris: 1, aspect: [1,1,1], mushroom: true },
 });
@@ -27,6 +30,7 @@ export class ExplosionEffects {
     this.dummy = new THREE.Object3D(); this.colour = new THREE.Color();
     this.camera = new THREE.Vector3(); this.serial = 0; this.seen = new Set();
     this.slots = Array.from({ length: LIMIT }, () => this.createSlot());
+    this.extras = new BlastExtras(this.group, this);
     this.disposed = false;
   }
 
@@ -91,6 +95,7 @@ export class ExplosionEffects {
     }
     slot.debris.instanceColor.needsUpdate = true;
     this.renderSlot(slot);
+    this.extras.detonate(event);
     this.audio.play(event, this.camera.distanceTo(slot.group.position));
     return true;
   }
@@ -103,7 +108,9 @@ export class ExplosionEffects {
     slot.fire.visible = t < profile.fire;
     slot.fire.scale.set(...profile.aspect.map(value=>Math.max(.01,fireSize*value))); slot.fire.position.y = fireSize * .35;
     slot.fire.material.opacity = (this.reducedFlash ? .38 : .85) * (1 - smooth(t / profile.fire));
-    slot.fire.material.color.setHex(this.reducedFlash ? 0xc8783a : t < .16 ? 0xffefb7 : 0xff9d32);
+    slot.fire.material.color.setHex(profile.plasma ? (this.reducedFlash ? 0x4aa8b8 : t < .22 ? 0xe0ffff : 0x3ef2ff) : (this.reducedFlash ? 0xc8783a : t < .16 ? 0xffefb7 : 0xff9d32));
+    slot.light.color.setHex(profile.plasma ? 0x4aeaff : 0xffa347);
+    slot.ring.material.color.setHex(profile.plasma ? 0x72f7ff : 0xf7dda6);
     slot.light.intensity = this.plain || this.reducedFlash ? 0 : Math.max(0, radius/5 * (1 - t / Math.min(.7,profile.fire)));
     slot.light.distance = radius * 4; slot.light.position.y = radius * .25;
     const ringSize = radius * (.1 + t * 1.3);
@@ -146,7 +153,10 @@ export class ExplosionEffects {
       if (slot.age >= slot.lifetime) slot.group.visible = false;
       else this.renderSlot(slot);
     }
+    this.extras.update(Math.min(dt, .25));
   }
+
+  applyShake(camPos) { if (!this.disposed) this.extras.applyShake(camPos); }
 
   stats() {
     return { active: this.slots.filter(slot => slot.age < slot.lifetime).length, capacity: LIMIT,
@@ -160,6 +170,7 @@ export class ExplosionEffects {
       for (const mesh of [slot.smoke, slot.fire, slot.ring, slot.debris]) mesh.material.dispose();
       slot.smoke.dispose(); slot.debris.dispose();
     }
+    this.extras.dispose();
     this.sphere.dispose(); this.ringGeometry.dispose(); this.debrisGeometry.dispose();
     this.audio.dispose(); this.seen.clear();
   }

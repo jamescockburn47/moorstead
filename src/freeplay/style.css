@@ -38,3 +38,5 @@
 .fp-chat-quick button{font-size:12px;padding:6px 10px}
 .fp-chat-form{display:flex;gap:8px}
 .fp-chat-form input{flex:1;padding:9px 12px;border-radius:8px;border:1px solid #4a4438;background:#10120f;color:#f2ebd6;font:inherit}
+.fp-active-block{border-color:#d67b36!important;background:#fff4df!important;box-shadow:inset 0 0 0 1px #e2914044}
+.fp-active-block:hover{background:#ffebd0!important}

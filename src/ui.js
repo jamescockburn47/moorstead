@@ -358,6 +358,8 @@ export class UI {
     this.dreadOverlay.id = 'dread-overlay';
     this.uwOverlay = this.el('div', '', body);
     this.uwOverlay.id = 'underwater-overlay';
+    this.eraBanner = this.el('div', 'hidden', body);
+    this.eraBanner.id = 'era-banner';
     this.stormFlash = this.el('div', '', this.hud);   // white lightning-flash blip (storm controller)
     this.stormFlash.id = 'storm-flash';
 
@@ -1083,6 +1085,8 @@ ${vk
 <p class="how-note">Ask him empty-handed, and he will tell you which tokens trigger which structures. He consumes the token to cast the spell.</p>`
     };
 
+    // Remove legacy Merlin wizard tab from the Field Guide (both eras stay grounded in history)
+    delete S['Merlin'];
     // In Viking mode (c. 900 AD), omit the 1900 railway tab and use era-authentic tab names
     if (vk) {
       delete S['T\u2019 Railway'];
@@ -2176,6 +2180,32 @@ ${vk
     document.getElementById('swap-user').onclick = () => this.game.logout();
     this.whoBox.querySelectorAll('.who-chip').forEach(b => { b.onclick = () => this.game.switchAccount(b.dataset.acct); });
     this.whoBox.querySelectorAll('.who-forget').forEach(b => { b.onclick = e => { e.stopPropagation(); this.game.forgetAccount(b.dataset.forget); }; });
+  }
+
+  // Brief self-fading atmospheric intro card situating the player in time & place on every entry.
+  showEraIntro(era = '1900', placeName = '') {
+    if (!this.eraBanner) return;
+    clearTimeout(this._eraIntroT1);
+    clearTimeout(this._eraIntroT2);
+    const vk = era === ERA_VIKING;
+    const place = placeName ? escHtml(placeName) : (vk ? 'Northumbria' : 'The North York Moors');
+    this.eraBanner.className = vk ? 'era-banner viking' : 'era-banner victorian';
+    this.eraBanner.innerHTML = `
+      <div class="era-b-eyebrow">${vk ? 'C. 900 AD &middot; THE DANELAW' : 'C. 1900 &middot; NORTH YORKSHIRE'}</div>
+      <div class="era-b-title">${place}</div>
+      <div class="era-b-sub">${vk
+        ? 'Norse timber steadings along the wild moors &amp; coast &mdash; longships sail off Hvítrbýr.'
+        : 'Dry-stone dales and heather moors &mdash; steam trains wind from Pickering to Whitby.'}</div>
+      <div class="era-b-foot">Press <kbd>E</kbd> for Pack &amp; Tools &middot; <kbd>H</kbd> for Field Guide</div>`;
+    // Force reflow so fade-in triggers cleanly on repeated world entries
+    void this.eraBanner.offsetWidth;
+    this.eraBanner.classList.add('show');
+    this._eraIntroT1 = setTimeout(() => {
+      if (this.eraBanner) this.eraBanner.classList.remove('show');
+    }, 6000);
+    this._eraIntroT2 = setTimeout(() => {
+      if (this.eraBanner) this.eraBanner.classList.add('hidden');
+    }, 6950);
   }
 
   // kind: 'warn' plays a soft wooden knock (bad news travels wi' a rap on t' door);

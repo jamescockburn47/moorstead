@@ -8,6 +8,16 @@ export const BUILD_SHAPES = Object.freeze([
   { id: 'wall', name: 'Wall', prefab: false },
   { id: 'floor', name: 'Floor', prefab: false },
   { id: 'box', name: 'Hollow box', prefab: false },
+  { id: 'cylinder', name: 'Cylinder', prefab: false },
+  { id: 'dome', name: 'Dome', prefab: false },
+  { id: 'pyramid', name: 'Pyramid', prefab: false },
+  { id: 'stairs', name: 'Stairs', prefab: false },
+  { id: 'arch', name: 'Archway', prefab: false },
+  { id: 'longhouse', name: 'Viking longhouse', prefab: true, dimensions: [7, 6, 11] },
+  { id: 'castle', name: 'Castle keep', prefab: true, dimensions: [7, 9, 7] },
+  { id: 'volcano', name: 'Lava volcano', prefab: true, dimensions: [9, 7, 9] },
+  { id: 'trampoline', name: 'Bouncy arena', prefab: true, dimensions: [7, 4, 7] },
+  { id: 'runering', name: 'Runestone ring', prefab: true, dimensions: [7, 4, 7] },
   { id: 'base', name: 'Space base', prefab: true, dimensions: [5, 5, 5] },
   { id: 'tower', name: 'Neon tower', prefab: true, dimensions: [5, 9, 5] },
   { id: 'bridge', name: 'Sky bridge', prefab: true, dimensions: [3, 3, 13] },
@@ -18,7 +28,7 @@ export const BUILD_SHAPES = Object.freeze([
 ].map(row => Object.freeze({ ...row, ...(row.dimensions ? { dimensions: Object.freeze(row.dimensions) } : {}) })));
 
 const STAIR = Object.freeze([[2, 1], [3, 1], [3, 2], [3, 3], [2, 3], [1, 3], [1, 2], [1, 1]]);
-const validBlock = id => Number.isInteger(id) && ((id >= 1 && id <= 62) || (id >= 200 && id <= 208));
+const validBlock = id => Number.isInteger(id) && ((id >= 1 && id <= 62) || (id >= 200 && id <= 208) || (id >= 210 && id <= 225));
 const coordinate = (value, min, max) => Number.isSafeInteger(value) && value >= min && value <= max;
 
 export function buildDimensions(shape, size) {
@@ -29,11 +39,78 @@ export function buildDimensions(shape, size) {
     return [...info.dimensions];
   }
   if (!BRUSH_SIZES.includes(size)) throw new Error('Choose a brush size of 3, 5 or 7.');
-  return shape === 'line' ? [size, 1, 1] : shape === 'wall' ? [size, size, 1]
-    : shape === 'floor' ? [size, 1, size] : [size, size, size];
+  if (shape === 'line') return [size, 1, 1];
+  if (shape === 'wall' || shape === 'arch') return [size, size, 1];
+  if (shape === 'floor') return [size, 1, size];
+  if (shape === 'dome') return [size, ((size + 1) >> 1) + 1, size];
+  if (shape === 'pyramid') return [size, (size + 1) >> 1, size];
+  return [size, size, size];
+}
+
+function brushBlock(shape, x, y, z, w, h, l, block) {
+  if (shape === 'box') {
+    const inside = x > 0 && x < w - 1 && y > 0 && y < h - 1 && z > 0 && z < l - 1;
+    return inside ? 0 : block;
+  }
+  if (shape === 'cylinder') {
+    const c = (w - 1) / 2;
+    return (x - c) ** 2 + (z - c) ** 2 <= (c + 0.35) ** 2 ? block : 0;
+  }
+  if (shape === 'dome') {
+    const c = (w - 1) / 2, r2 = (c + 0.35) ** 2, ri = Math.max(0, c - 0.85), xz2 = (x - c) ** 2 + (z - c) ** 2;
+    if (y === 0) return xz2 <= r2 ? block : 0;
+    if (z === 0 && x === c && (y === 1 || y === 2)) return 0;
+    const d2 = xz2 + y * y;
+    return d2 <= r2 && d2 > ri * ri ? block : 0;
+  }
+  if (shape === 'pyramid') return x >= y && x <= w - 1 - y && z >= y && z <= l - 1 - y ? block : 0;
+  if (shape === 'stairs') return y <= z ? block : 0;
+  if (shape === 'arch') return x === 0 || x === w - 1 || y === h - 1 || (y === h - 2 && (x === 1 || x === w - 2)) ? block : 0;
+  return block;
 }
 
 function prefabBlock(shape, x, y, z) {
+  if (shape === 'longhouse') {
+    if (y === 0) return x === 3 && z >= 3 && z <= 7 ? (z === 5 ? 225 : 223) : 219;
+    if (y <= 2) {
+      if (x === 3 && z === 0) return 0;
+      if (z === 0 && (x === 2 || x === 4)) return 218;
+      if (y === 2 && (x === 0 || x === 6) && z >= 1 && z <= 9) return 220;
+      return x === 0 || x === 6 || z === 0 || z === 10 ? 219 : 0;
+    }
+    if (y === 3) return x === 0 || x === 6 ? 221 : (z === 0 || z === 10) && x >= 1 && x <= 5 ? 219 : 0;
+    if (y === 4) return x === 1 || x === 5 ? 221 : (z === 0 || z === 10) && x >= 2 && x <= 4 ? 219 : 0;
+    return x === 3 ? (z === 5 ? 0 : 219) : (x === 2 || x === 4 ? 221 : 0);
+  }
+  if (shape === 'castle') {
+    const wall = x === 0 || x === 6 || z === 0 || z === 6, corner = (x === 0 || x === 6) && (z === 0 || z === 6);
+    if (y === 0) return x === 3 && z === 3 ? 222 : 19;
+    if (y === 8) return wall && (corner || (x + z) % 2 === 0) ? 19 : 0;
+    if (y === 7) return wall ? 19 : x === 3 && z === 3 ? 225 : 19;
+    if (x === 3 && z === 0 && y <= 2) return 0;
+    if (y === 4 && ((x === 0 || x === 6) && z === 3 || z === 6 && x === 3)) return 0;
+    if (y === 1 && corner) return 218;
+    return wall ? 19 : y === 1 && x === 3 && z === 5 ? 222 : 0;
+  }
+  if (shape === 'volcano') {
+    const d2 = (x - 4) ** 2 + (z - 4) ** 2, outer = 4.35 - y * 0.42, inner = 1.15 + y * 0.14;
+    if (y === 0) return d2 <= outer * outer ? (d2 <= 2.5 ? 223 : 224) : 0;
+    if (d2 <= inner * inner) return y <= 5 ? 210 : 0;
+    return d2 <= outer * outer ? (y >= 4 && (x + z + y) % 3 === 0 ? 223 : 224) : 0;
+  }
+  if (shape === 'trampoline') {
+    const corner = (x === 0 || x === 6) && (z === 0 || z === 6), edge = x === 0 || x === 6 || z === 0 || z === 6;
+    if (y === 0) return corner ? 214 : edge ? 200 : 211;
+    if (y === 1) return corner ? 201 : (x === 3 && (z === 0 || z === 6)) || (z === 3 && (x === 0 || x === 6)) ? 217 : 0;
+    return y === 2 ? (corner ? 202 : 0) : (corner ? 225 : 0);
+  }
+  if (shape === 'runering') {
+    const cardinal = x === 3 && (z === 0 || z === 6) || z === 3 && (x === 0 || x === 6);
+    const pillar = cardinal || (x === 1 || x === 5) && (z === 1 || z === 5);
+    if (y === 0) return x === 3 && z === 3 ? 222 : pillar || (x - 3) ** 2 + (z - 3) ** 2 <= 9 ? 5 : 0;
+    if (y === 1) return x === 3 && z === 3 ? 225 : pillar ? 218 : 0;
+    return y === 2 ? (pillar ? 218 : 0) : (cardinal ? 225 : 0);
+  }
   if (shape === 'trench') {
     if (y === 0) return 208;
     if (x === 0 || x === 4) return 207;
@@ -107,8 +184,7 @@ export function buildShape(value) {
     const px = origin[0] + rx, py = origin[1] + y + (info.offsetY || 0), pz = origin[2] + rz;
     if (!coordinate(px, -FREEPLAY.worldLimit, FREEPLAY.worldLimit) || !coordinate(py, 1, 63)
       || !coordinate(pz, -FREEPLAY.worldLimit, FREEPLAY.worldLimit)) throw new Error('The whole building must fit inside the world.');
-    const shell = x === 0 || x === width - 1 || y === 0 || y === height - 1 || z === 0 || z === length - 1;
-    const id = info.prefab ? prefabBlock(shape, x, y, z) : shape === 'box' && !shell ? 0 : block;
+    const id = info.prefab ? prefabBlock(shape, x, y, z) : brushBlock(shape, x, y, z, width, height, length, block);
     rows.push([px, py, pz, id]);
   }
   return rows;

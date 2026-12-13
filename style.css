@@ -580,6 +580,46 @@ body.hud-viking .slot.sel {
   -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.28) 45%, transparent 82%);
   animation: uw-caustic 6.5s ease-in-out infinite alternate;
 }
+
+/* Self-fading atmospheric era arrival card on world entry (non-blocking) */
+#era-banner.era-banner {
+  position: fixed; top: 15%; left: 50%; transform: translate(-50%, -10px);
+  z-index: 65; pointer-events: none; text-align: center;
+  min-width: 340px; max-width: min(540px, 88vw);
+  padding: 20px 32px 18px; border-radius: 12px;
+  background: linear-gradient(180deg, rgba(16, 18, 15, 0.88), rgba(9, 11, 9, 0.92));
+  border: 1.5px solid rgba(223, 192, 104, 0.56);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 248, 224, 0.16);
+  backdrop-filter: blur(8px);
+  opacity: 0; transition: opacity 0.85s ease, transform 0.85s ease;
+}
+#era-banner.era-banner.viking {
+  background: linear-gradient(180deg, rgba(24, 17, 13, 0.90), rgba(12, 9, 7, 0.93));
+  border-color: rgba(224, 136, 70, 0.62);
+}
+#era-banner.era-banner.show { opacity: 1; transform: translate(-50%, 0); }
+#era-banner .era-b-eyebrow {
+  font-size: 11px; font-weight: 700; letter-spacing: 2.6px; text-transform: uppercase;
+  color: #dfc068; margin-bottom: 5px;
+}
+#era-banner.viking .era-b-eyebrow { color: #eb9c5e; }
+#era-banner .era-b-title {
+  font-family: Georgia, 'Times New Roman', serif; font-size: 32px; font-weight: 700;
+  color: #f8f2e2; letter-spacing: 0.6px; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+  margin-bottom: 6px;
+}
+#era-banner .era-b-sub {
+  font-size: 13.5px; line-height: 1.48; color: #dcd4c0; margin-bottom: 10px;
+}
+#era-banner .era-b-foot {
+  font-size: 11.5px; color: #b4ab96; letter-spacing: 0.3px;
+}
+#era-banner .era-b-foot kbd {
+  display: inline-block; padding: 1px 5px; font-family: ui-monospace, monospace;
+  font-size: 10.5px; font-weight: 700; color: #f6ead0;
+  background: rgba(255, 248, 224, 0.14); border: 1px solid rgba(223, 192, 104, 0.5);
+  border-radius: 4px;
+}
 @keyframes uw-caustic {
   0%   { transform: translate3d(-16px, -6px, 0) scale(1.03); }
   100% { transform: translate3d(18px, 6px, 0) scale(1.06); }

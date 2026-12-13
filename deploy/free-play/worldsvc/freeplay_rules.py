@@ -20,7 +20,9 @@ MAX_RECEIPTS = 4096
 BOMBS = {
     "grenade": (4, 3, 6),
     "dynamite": (7, 5, 10),
+    "cluster": (10, 6, 12),
     "demolition": (12, 8, 16),
+    "nova": (18, 10, 20),
     "mega": (24, 13, 24),
     "atom": (40, 18, 30),
 }
@@ -47,7 +49,9 @@ def coordinate(value):
 
 
 def block_id(value, air=True):
-    return integer(value, 0 if air else 1, 62) or integer(value, 200, 208)
+    return (integer(value, 0 if air else 1, 62)
+            or integer(value, 200, 208)
+            or integer(value, 210, 225))
 
 
 def validate_command(value):
@@ -64,7 +68,9 @@ def validate_command(value):
     if not isinstance(kind, str) or kind not in extra:
         raise Refused("command", "Unknown Free Play command.")
     allowed = {"type", "requestId", "epoch", "baseRevision"} | extra[kind]
-    if kind == "build" and value.get("shape") in ("line", "wall", "floor", "box"):
+    if kind == "build" and value.get("shape") in (
+        "line", "wall", "floor", "box", "cylinder", "dome", "pyramid", "stairs", "arch"
+    ):
         allowed.add("size")
     if kind == "weapon" and value.get("weapon") == "sheep":
         allowed.add("origin")

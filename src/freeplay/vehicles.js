@@ -7,12 +7,13 @@ import { vehiclePanel } from './vehicle-ui.js';
 import { connectedVehicleCells } from './vehicle-selection.js';
 import { VehicleKitPlacement } from './vehicle-kit-placement.js';
 import { vehicleKit } from './vehicle-kits.js';
+import { VehicleEffects } from './vehicle-fx.js';
 
 export class FreeplayVehicles{
   constructor(game){
     this.game=game;this.vehicles=new Map();this.bodies=new Map();this.events=new Map();
-    this.renderer=new VehicleRenderer(game.scene,game.atlas);this.ray=new THREE.Ray();
-    this.driving=null;this.selection=null;this.seq=0;this.clock=0;this.sent=0;this.chase=true;
+    this.renderer=new VehicleRenderer(game.scene,game.atlas);this.fx=new VehicleEffects(game.scene);this.ray=new THREE.Ray();
+    this.driving=null;this.selection=null;this.seq=0;this.clock=0;this.sent=0;this.chase=true;this.boosting=false;
     this.pid='a'+game.connection.auth.acct;
     this.kits=new VehicleKitPlacement(this);
   }
@@ -47,9 +48,9 @@ export class FreeplayVehicles{
       if(m.pose){v.pose={...m.pose};v.savedPose={...m.pose};delete v.target;}
       if(m.pilot===this.pid&&m.lease){
         this.driveLabel=this.game.ui.selection?.textContent;
-        this.justCreated=null;this.driving=v.id;this.lease=m.lease;this.seq=0;this.sent=-1;this.parking=false;this.game.actions.cancel();
+        this.justCreated=null;this.driving=v.id;this.lease=m.lease;this.seq=0;this.sent=-1;this.parking=false;this.fx?.resetCamera();this.game.actions.cancel();
         this.game.player.yaw=-v.pose.yaw;this.game.player.pitch=-.12;this.game.ui.panel.close();
-        this.game.ui.message('Driving '+v.mode+' · E or Park to get out · V changes view');
+        this.game.ui.message('Driving '+v.mode+' · Hold Z for TURBO · V view · E or Park to exit');
       }else if(this.driving===v.id){this.stop();const after=this.afterPark;this.afterPark=null;after?.();}
     }else if(m.type==='vehicle-pos'){
       v.savedPose={...m.pose};
@@ -139,37 +140,60 @@ export class FreeplayVehicles{
     for(const v of this.vehicles.values()){
       if(v.id===this.driving){
         const oldYaw=v.pose.yaw,keys=g.input.keys,body=this.bodies.get(v.id);
+        const forward=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+        const turn=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+        const lift=(keys.Space?1:0)-(keys.ShiftLeft||keys.ShiftRight?1:0);
+        const boost=!!keys.KeyZ&&forward>0;
+        this.boosting=boost;
         if(g.connection.connected&&!g.connection.stage&&!g.paused&&!this.parking&&!g.applying&&!g.transactions.length){
-          const result=stepVehicle(body,v.pose,{forward:(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0),turn:(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),
-            lift:(keys.Space?1:0)-(keys.ShiftLeft||keys.ShiftRight?1:0)},dt,{mode:v.mode,
-            probe:(x,y,z)=>({loaded:g.world.isLoaded(x,z),solid:!!isSolid(g.world.getBlock(x,y,z)),water:g.world.getBlock(x,y,z)===B.WATER})});
+          const probe=(x,y,z)=>({loaded:g.world.isLoaded(x,z),solid:!!isSolid(g.world.getBlock(x,y,z)),water:g.world.getBlock(x,y,z)===B.WATER});
+          let result=stepVehicle(body,v.pose,{forward,turn,lift},dt,{mode:v.mode,probe});
           v.pose=result.pose;
-          if(result.blocked&&this.clock-(this.blockedAt||-5)>2){g.ui.message(result.reason==='unloaded'?'Waiting for the moor ahead to load…':'Vehicle stopped at '+result.reason+'.');this.blockedAt=this.clock;}
+          // Turbo boost: smooth extra half-step (validated by updated server speed budget)
+          if(boost&&!result.blocked){
+            const extra=stepVehicle(body,v.pose,{forward,turn:0,lift},dt*.5,{mode:v.mode,probe});
+            if(!extra.blocked)v.pose=extra.pose;
+          }
+          // Gentle steering slide when bumping an angled wall on land
+          if(result.blocked&&result.reason==='solid'&&v.mode==='car'&&forward!==0&&turn===0){
+            const nudge=stepVehicle(body,v.pose,{forward:0,turn:0.45,lift:0},dt,{mode:v.mode,probe});
+            if(!nudge.blocked)v.pose=nudge.pose;
+          }
+          if(result.blocked&&this.clock-(this.blockedAt||-5)>2){g.ui.message(result.reason==='unloaded'?'Waiting for the moor ahead to load…':'Vehicle bumped into '+result.reason+'. Steer around!');this.blockedAt=this.clock;}
         }
         const yawDelta=Math.atan2(Math.sin(v.pose.yaw-oldYaw),Math.cos(v.pose.yaw-oldYaw));g.player.yaw-=yawDelta;
         const point=vehiclePoint(v.pose,v.core);Object.assign(g.player.pos,{x:point.x,y:point.y+.55,z:point.z});
+        const tilt=this.fx?.stepTilt(v.id,turn,lift,forward!==0||lift!==0,boost,dt)||null;
+        this.fx?.emit(point,v.pose.yaw,v.mode,boost,forward!==0);
+        this.renderer.setPose(v.id,v.pose,tilt);
         if(this.parking){if(!this.releaseSent)this.park();}
         else if(this.clock-this.sent>=.26&&g.connection.vehicle('vehicle-drive',{vehicleId:v.id,lease:this.lease,seq:++this.seq,pose:v.pose}))this.sent=this.clock;
+        continue;
       }else if(v.target){
         const t=Math.min(1,dt*12);for(const key of ['x','y','z'])v.pose[key]+=(v.target[key]-v.pose[key])*t;
         v.pose.yaw+=Math.atan2(Math.sin(v.target.yaw-v.pose.yaw),Math.cos(v.target.yaw-v.pose.yaw))*t;
       }
       this.renderer.setPose(v.id,v.pose);
     }
+    this.fx?.update(dt);
     const ui=g.ui;
     ui.vehicleDrive.hidden=!this.driving;
     ui.tools.hidden=!!this.driving;
-    if(this.driving){ui.place.textContent='Park';ui.selection.textContent='Driving '+this.vehicles.get(this.driving).mode+' · Arrows move'+(this.vehicles.get(this.driving).mode==='car'?'':' · Up / Down rise or dive');}
+    if(this.driving){
+      const drv=this.vehicles.get(this.driving);
+      ui.place.textContent='Park';
+      ui.selection.textContent='Driving '+drv.mode+(this.boosting?' · TURBO!':'')+' · WASD move · Z turbo · V view'+(drv.mode==='car'?'':' · Space/Shift rise or dive');
+    }
     else if(this.selection)ui.place.textContent=this.selection.kit?'Place '+vehicleKit(this.selection.kit).name.toLowerCase():this.selection.manual?(this.selection.first?'Mark opposite corner':'Mark first corner'):'Review vehicle';
     else if(g.actions.selected.type==='block'){
       const hit=g.actions.hit;ui.place.textContent=hit&&g.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE?'Use core':this.aimed()?'Enter':'Place';
     }else ui.place.textContent=g.actions.selected.type==='weapon'?'Fire':g.actions.selected.type==='bomb'?'Throw / place':'Place';
   }
-  camera(){
+  camera(dt = 0.016){
     const v=this.vehicles.get(this.driving);if(!v||!this.chase)return;
-    const p=vehiclePoint(v.pose,this.bodies.get(v.id).control),distance=Math.min(22,7+this.bodies.get(v.id).radius*.5);
-    this.game.camera.position.set(p.x-Math.sin(v.pose.yaw)*distance,p.y+distance*.5,p.z+Math.cos(v.pose.yaw)*distance);
-    this.game.camera.lookAt(p.x,p.y+1,p.z);
+    const body=this.bodies.get(v.id),p=vehiclePoint(v.pose,body.control);
+    if(this.fx)this.fx.chaseCamera(this.game.camera,p,v.pose.yaw,body.radius,this.boosting,dt);
+    else{const d=Math.min(22,7+body.radius*.5);this.game.camera.position.set(p.x-Math.sin(v.pose.yaw)*d,p.y+d*.5,p.z+Math.cos(v.pose.yaw)*d);this.game.camera.lookAt(p.x,p.y+1,p.z);}
   }
-  dispose(){this.renderer.dispose();this.vehicles.clear();this.bodies.clear();this.events.clear();}
+  dispose(){this.fx?.dispose();this.renderer.dispose();this.vehicles.clear();this.bodies.clear();this.events.clear();}
 }

@@ -1,8 +1,9 @@
 import { BLOCK_CATALOGUE, BOMBS, DEFAULT_BLOCK } from './catalogue.js';
-import { getIconURL } from '../textures.js';
-import { FUTURE_BLOCKS, getFutureIconURL } from './future-blocks.js';
+import { FUTURE_BLOCKS } from './future-blocks.js';
+import { SANDBOX_BLOCKS } from './sandbox-blocks.js';
+import { renderBuildCatalogue } from './build-ui.js';
 import { WEAPONS } from './weapons.js';
-import { BUILD_SHAPES, BRUSH_SIZES } from './build-shapes.js';
+import { BUILD_SHAPES } from './build-shapes.js';
 import { playGuide } from './help-ui.js';
 import { npcRoleById } from './npc-catalogue.js';
 
@@ -99,7 +100,7 @@ export class FreeplayUI {
   }
   select(value) {
     this.selected = value;
-    const blocks=[...FUTURE_BLOCKS,...BLOCK_CATALOGUE];
+    const blocks=[...SANDBOX_BLOCKS,...FUTURE_BLOCKS,...BLOCK_CATALOGUE];
     const name = value.type === 'build' ? BUILD_SHAPES.find(row=>row.id===value.shape)?.name + (value.size?' '+value.size:'')+' · '+(value.rotation||0)*90+'°'
       : value.type === 'npc' ? (value.name || npcRoleById(value.role)?.name || 'Townsperson') + ' (place)'
       : value.type === 'weapon' ? WEAPONS.find(row=>row.id===value.id)?.name
@@ -132,34 +133,7 @@ export class FreeplayUI {
     if (kind === 'reset'||kind==='restore') this.confirm(kind);
     this.panel.showModal();
   }
-  buildCatalogue() {
-    let shape='single',size=5;
-    element('p','','Choose a brush, then tap a block. Aim the blue preview and Place. R or Rotate turns it; Undo removes the whole build.',this.panelContent);
-    const brushes=element('div','fp-build-choices',null,this.panelContent);
-    const options=[{id:'single',name:'One block'},...BUILD_SHAPES.filter(row=>!row.prefab)];
-    for(const row of options){const el=button(brushes,row.name,()=>{shape=row.id;for(const b of brushes.children)b.setAttribute('aria-pressed',String(b===el));});el.setAttribute('aria-pressed',String(row.id===shape));}
-    const sizeLabel=element('label','fp-build-size','Brush size ',this.panelContent),sizes=element('select','',null,sizeLabel);
-    sizes.setAttribute('aria-label','Brush size');
-    for(const n of BRUSH_SIZES){const option=element('option','',String(n)+' blocks',sizes);option.value=n;option.selected=n===size;}
-    sizes.onchange=()=>{size=Number(sizes.value);};
-    element('h3','','Ready-made builds',this.panelContent);
-    if(this.actions.inBattle?.())element('p','fp-build-strategy','Trenches and sandbags block bullets. Bunkers protect your flag; watchposts shoot over low cover. Leave doors and steps for your soldiers.',this.panelContent);
-    const prefabs=element('div','fp-build-choices',null,this.panelContent);
-    for(const row of BUILD_SHAPES.filter(row=>row.prefab))button(prefabs,row.name,()=>this.select({type:'build',shape:row.id,block:200,rotation:0}));
-    element('h3','','Materials · unlimited',this.panelContent);
-    const label = element('label', '', 'Find a block', this.panelContent), search = element('input', '', null, label); search.type = 'search';
-    const grid = element('div', 'fp-catalogue', null, this.panelContent);
-    const draw = () => {
-      grid.replaceChildren();
-      for (const block of [...FUTURE_BLOCKS,...BLOCK_CATALOGUE].filter(row => row.name.toLowerCase().includes(search.value.toLowerCase()))) {
-        const el = button(grid, '', () => this.select(shape==='single'?{type:'block',id:block.id}:{type:'build',shape,block:block.id,size,rotation:0}));
-        const image = element('img', '', null, el); image.src = getFutureIconURL(block.id)||getIconURL(block.id); image.alt = ''; image.width = image.height = 40;
-        if(block.description)el.title=block.description;
-        element('span', '', block.name, el);
-      }
-    };
-    search.addEventListener('input', draw); draw();
-  }
+  buildCatalogue() { renderBuildCatalogue(this, this.panelContent); }
   menu() {
     element('p', '', 'Infinite supplies and health. No chores. Everything here belongs to this separate free-play world.', this.panelContent);
     button(this.panelContent,'How to play',()=>this.open('help'),'fp-primary');

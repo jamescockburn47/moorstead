@@ -4,7 +4,9 @@ import { mulberry32 } from '../noise.js';
 const SOUNDS = Object.freeze({
   grenade: { duration:.45, crack:4000, tail:600, bass:135, bottom:70, attack:.005, weight:.22, volume:.14, wave:'triangle' },
   dynamite: { duration:1, crack:3000, tail:220, bass:115, bottom:45, attack:.012, weight:.4, volume:.16, wave:'triangle' },
+  cluster: { duration:1.6, crack:3600, tail:160, bass:125, bottom:40, attack:.008, weight:.52, volume:.18, wave:'sawtooth' },
   demolition: { duration:2.1, crack:2100, tail:110, bass:95, bottom:32, attack:.018, weight:.6, volume:.18, wave:'sine' },
+  nova: { duration:3.1, crack:4600, tail:95, bass:175, bottom:30, attack:.01, weight:.68, volume:.2, wave:'sawtooth' },
   mega: { duration:3.9, crack:1500, tail:75, bass:82, bottom:27, attack:.022, weight:.7, volume:.2, wave:'sine' },
   atom: { duration:6.1, crack:1800, tail:70, bass:73, bottom:26, attack:.025, weight:.75, volume:.2, wave:'sine' },
 });

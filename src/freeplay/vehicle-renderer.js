@@ -89,9 +89,11 @@ export class VehicleRenderer {
     this.setPose(vehicle.id, vehicle.pose); return true;
   }
 
-  setPose(id, pose) {
+  setPose(id, pose, tilt = null) {
     const item = this.vehicles.get(id); if (this.disposed || !item || !validPose(pose)) return false;
-    item.group.position.set(pose.x + .5, pose.y, pose.z + .5); item.group.rotation.y = -pose.yaw;
+    item.group.position.set(pose.x + .5, pose.y, pose.z + .5);
+    item.group.rotation.order = 'YXZ';
+    item.group.rotation.set(tilt ? tilt.pitch : 0, -pose.yaw, tilt ? tilt.roll : 0);
     item.group.updateMatrixWorld(true); return true;
   }
 

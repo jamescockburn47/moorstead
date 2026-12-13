@@ -6,7 +6,8 @@ import { OverrideStore, voxelIndex as index } from './terrain-overrides.js';
 import { registerFutureBlocks } from './future-blocks.js';
 
 const chunkKey = (x, z) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
-const light = id => id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP;
+const light = id => id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP
+  || id === 210 || id === 212 || id === 217 || id === 222 || id === 223 || id === 225;
 const clock = () => performance.now();
 
 export class FreeplayWorld extends World {

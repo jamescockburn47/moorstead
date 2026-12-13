@@ -5911,19 +5911,16 @@ class Game {
     if (this.world.readyAround(this.player.pos.x, this.player.pos.z, 2)) {
       this.state = 'playing';
       this.ui.show(null);
-      const vk = this.era === ERA_VIKING;
       this.spawnVillagers();
       if (this.netActive) this.connectNet();
-      // Auto-show the Quick Start Field Guide on first visit (without firing a hidden toast behind it!);
-      // returning players get a single calm arrival banner and can press H anytime.
+      // Situate the player briefly in time & place with a self-fading era card on EVERY entry
+      const loc = this.world.gen && this.world.gen.geo && this.world.gen.geo.locationName
+        ? this.world.gen.geo.locationName(Math.floor(this.player.pos.x), Math.floor(this.player.pos.z))
+        : '';
+      this.ui.showEraIntro(this.era, loc);
       if (!this.player.onboarded) {
         this.player.onboarded = true;
         if (this.saveNow) this.saveNow(false);
-        this.showEntryControls();
-      } else if (vk) {
-        this.ui.toast('⚔ <b>Danelaw Northumbria · c. 900 AD</b> — Press <kbd>E</kbd> for Pack &amp; Tools, <kbd>T</kbd> to talk, or <kbd>H</kbd> for the Field Guide.', 6500, 'era');
-      } else {
-        this.ui.toast('✦ <b>North York Moors · c. 1900</b> — Press <kbd>E</kbd> for Pack &amp; Tools, <kbd>T</kbd> to talk, or <kbd>H</kbd> for the Field Guide.', 6500, 'era');
       }
     }
   }

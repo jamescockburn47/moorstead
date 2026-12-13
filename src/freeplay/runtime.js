@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { B } from '../defs.js';
 import { Player } from '../player.js';
 import { Sky } from '../sky.js';
-import { initMaterials, getMaterials, setCamPos, setWaterTime } from '../mesher.js';
+import { initMaterials, getMaterials, setCamPos, setWaterTime, setFlowAmp, setRippleAmp, setFallAmp, setFresnel, setGlitter, setLampGlow, setSwayAmp, setGlintTime, setSunAzim } from '../mesher.js';
+import { UnderwaterLayer } from '../underwater.js';
 import { seasonStateAtPhase } from '../season.js';
 import { FreeplayWorld } from './world.js';
 import { FreeplayScenery } from './scenery.js';
@@ -14,6 +16,8 @@ import { FREEPLAY } from './config.js';
 import { bombById } from './catalogue.js';
 import { FreeplayMap } from './map.js';
 import { paintFutureAtlas } from './future-blocks.js';
+import { paintSandboxAtlas, registerSandboxBlocks } from './sandbox-blocks.js';
+import { ActiveBlocksController } from './active-blocks.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
@@ -26,14 +30,19 @@ export class FreeplayGame {
     this.scene=new THREE.Scene();this.camera=new THREE.PerspectiveCamera(75,1,.08,800);this.camera.rotation.order='YXZ';
     this.renderer=new THREE.WebGLRenderer({canvas:ui.canvas,antialias:!settings.plain,powerPreference:'high-performance'});
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.05;
+    registerSandboxBlocks();
     this.atlas=getMaterials()?.opaque.map||initMaterials();
     paintFutureAtlas(this.atlas);
+    paintSandboxAtlas(this.atlas);
     this.world=new FreeplayWorld(this.scene,FREEPLAY.seed);this.world.renderDist=settings.plain?4:6;
     this.player=new Player(this.world);this.player.creative=true;this.player.god=true;this.player.fatigue=0;
     this.player.name=connection.auth.name;this.player.pitch=-.22;this.home();
     this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.time=.38;
     this.season=seasonStateAtPhase(.37);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
+    this.activeBlocks=new ActiveBlocksController(this);
+    this.underwater=new UnderwaterLayer(this.scene,this.world);
+    this._uwBlend=0;this._uwCol=new THREE.Color();
     this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);
     this.npcChat=new FreeplayNpcChat(this);
     this.peers=new FreeplayPeers(this.scene,'a'+connection.auth.acct);
@@ -139,20 +148,42 @@ export class FreeplayGame {
     try{
       this.applyTransaction();
       const p=this.player;
-      this.world.update(p.pos.x,p.pos.z);
+      const pcx=Math.floor(p.pos.x/16),pcz=Math.floor(p.pos.z/16);
+      const centerReady=!!this.world.chunkAt(pcx,pcz)?.meshes;
+      this.world.update(p.pos.x,p.pos.z,centerReady?{budgetMs:6.5,maxGenerate:2,maxMesh:2}:{budgetMs:18,maxGenerate:9,maxMesh:6});
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
       if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving)p.update(dt,this.input,null,this.season);}
+      this.activeBlocks.update(dt);
       this.vehicles.update(dt);
       this.battle.update(dt);
       p.pos.y=Math.min(180,Math.max(1,p.pos.y));
       p.pos.x=Math.max(-FREEPLAY.worldLimit+1,Math.min(FREEPLAY.worldLimit-1,p.pos.x));
       p.pos.z=Math.max(-FREEPLAY.worldLimit+1,Math.min(FREEPLAY.worldLimit-1,p.pos.z));
       this.camera.position.set(p.pos.x,p.pos.y+p.eye,p.pos.z);this.camera.rotation.set(p.pitch,p.yaw,0,'YXZ');this.camera.updateMatrixWorld();
-      this.vehicles.camera();this.camera.updateMatrixWorld();
+      this.vehicles.camera(dt);
+      if(this.effects.applyShake)this.effects.applyShake(this.camera.position);
+      this.camera.updateMatrixWorld();
       this.sky.update(0,p.pos,this.season);this.sky.time=.38;this.sky.gfx=this.settings.plain?'plain':'fine';
-      // Keep the generation edge hidden while letting the atom cloud rise beyond it.
-      if(this.scene.fog){this.scene.fog.near=25;this.scene.fog.far=this.world.renderDist*16-5;}
-      if(!this.applying){this.scenery.update(dt);this.population.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
+      // Flowing rivers, waves, and living underwater submersion fog (1900 + Viking mashup).
+      const fine=!this.settings.plain;
+      setFlowAmp(.05);setFallAmp(.85);setRippleAmp(fine?.055:.025);setFresnel(fine?.38:.14);setGlitter(fine?.75:.2);
+      setLampGlow(fine?.42:.2);setSwayAmp(fine?.055:0);setGlintTime(this.elapsed);setSunAzim(.62,.78);
+      const cpos=this.camera.position;
+      const camInWater=this.world.getBlock(Math.floor(cpos.x),Math.floor(cpos.y),Math.floor(cpos.z))===B.WATER;
+      this._uwBlend+=((camInWater?1:0)-this._uwBlend)*Math.min(1,dt*8);
+      if(this.scene.fog){
+        this.scene.fog.near=25;this.scene.fog.far=this.world.renderDist*16-5;
+        if(this._uwBlend>.01){
+          const coastal=this.world.gen?.geo?.coastT?.(cpos.x,cpos.z)>0.45;
+          this._uwCol.setHex(coastal?0x0c424d:0x164a3e);
+          this.scene.fog.color.lerp(this._uwCol,this._uwBlend);
+          if(this.scene.background?.isColor)this.scene.background.lerp(this._uwCol,this._uwBlend);
+          this.scene.fog.near=25*(1-this._uwBlend)+1.4*this._uwBlend;
+          this.scene.fog.far=(this.world.renderDist*16-5)*(1-this._uwBlend)+24*this._uwBlend;
+        }
+        if(this.sky.dome)this.sky.dome.visible=this._uwBlend<0.82;
+      }
+      if(!this.applying){this.scenery.update(dt);this.underwater.update(dt,p.pos,cpos,this.sky,this._uwBlend,camInWater);this.population.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
       if(this.ui.talk&&!this.paused){
         const near=this.population.nearestTalkable(p.pos,null,8);
         this.ui.talk.hidden=!near;
@@ -174,6 +205,6 @@ export class FreeplayGame {
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;
-    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.underwater.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

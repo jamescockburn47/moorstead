@@ -19,6 +19,30 @@ function cellsFor(kind) {
     for(let x=1;x<4;x++)for(let z=0;z<6;z++)put(x,1,z,208);
     for(let x=1;x<4;x++)for(let z=2;z<5;z++)put(x,2,z,208);
     put(2,3,3,206);put(2,2,1,208);put(2,2,0,201);
+  }else if(kind==='longship'){
+    for(let z=1;z<=7;z++){put(1,0,z,219);for(let x=0;x<3;x++)put(x,1,z,219);}
+    put(1,1,0,219);put(1,1,8,219);put(1,2,0,219);put(1,3,0,222);put(1,2,8,219);
+    for(let z=2;z<=6;z++){put(0,2,z,220);put(2,2,z,220);}
+    put(1,2,6,206);put(1,2,4,219);put(1,3,4,219);put(1,4,4,221);put(0,3,4,221);put(2,3,4,221);
+  }else if(kind==='jet'){
+    for(let z=0;z<=8;z++)put(3,1,z,z===0?201:200);
+    for(const x of [2,4])put(x,1,3,200);
+    for(const x of [1,2,4,5])put(x,1,4,200);
+    for(const x of [0,1,2,4,5,6]){put(x,1,5,x===0||x===6?201:200);put(x,1,6,200);}
+    for(const x of [2,4]){put(x,1,7,223);put(x,1,8,223);}
+    put(3,2,2,203);put(3,2,3,206);put(3,2,4,203);put(3,2,7,200);put(3,2,8,200);put(3,3,8,201);
+    put(3,0,2,3);put(2,0,5,3);put(4,0,5,3);
+  }else if(kind==='monster'){
+    for(const x of [0,4])for(const z of [0,1,4,5]){put(x,0,z,224);put(x,1,z,224);}
+    for(let x=1;x<=3;x++)for(let z=0;z<=5;z++){put(x,1,z,200);put(x,2,z,208);}
+    put(1,2,0,225);put(3,2,0,225);put(2,2,2,206);put(1,3,3,200);put(2,3,3,225);put(3,3,3,200);
+  }else if(kind==='ufo'){
+    for(let x=2;x<=4;x++)for(let z=2;z<=4;z++){put(x,0,z,x===3&&z===3?225:201);put(x,2,z,x===3&&z===3?206:203);}
+    for(let x=1;x<=5;x++)for(let z=1;z<=5;z++){
+      if((x===1||x===5)&&(z===1||z===5))continue;
+      put(x,1,z,x===1||x===5||z===1||z===5?202:200);
+    }
+    put(0,1,3,201);put(6,1,3,201);put(3,1,0,201);put(3,1,6,201);put(3,3,3,225);
   }else{
     for(let z=0;z<7;z++){put(1,0,z,204);for(let x=0;x<3;x++)put(x,1,z,200);}
     for(let x=0;x<3;x++)for(let z=2;z<5;z++)put(x,2,z,203);
@@ -27,10 +51,14 @@ function cellsFor(kind) {
   return [...cells.values()].map(row=>Object.freeze(row));
 }
 export const VEHICLE_KITS=Object.freeze([
-  {id:'car',name:'Car',mode:'car',description:'Four wheels, open cockpit. Drive and steer.'},
-  {id:'plane',name:'Plane',mode:'plane',description:'Broad wings and a tail. Hold Up to take off.'},
+  {id:'car',name:'Car',mode:'car',description:'Four wheels, open cockpit. Drive, steer and hold Z for turbo boost.'},
+  {id:'plane',name:'Plane',mode:'plane',description:'Broad wings and a tail. Hold Space to climb, Z for afterburner.'},
   {id:'tank',name:'Tank body',mode:'car',description:'Car controls and a decorative turret; no firing cannon.'},
-  {id:'submarine',name:'Submarine',mode:'submarine',description:'Drives slowly on land; rises and dives in water.'},
+  {id:'submarine',name:'Submarine',mode:'submarine',description:'Drives slowly on land; rises and dives smoothly underwater.'},
+  {id:'longship',name:'Viking Drakkar',mode:'submarine',description:'Shield-walled Norse dragon boat built for North Sea voyages and river raids.'},
+  {id:'jet',name:'Supersonic Jet',mode:'plane',description:'Swept delta wings and glowing magma afterburners. Hold Z to blast across the moor.'},
+  {id:'monster',name:'Monster Truck',mode:'car',description:'Oversized obsidian wheels and high crystal lightbar for rugged moor bashing.'},
+  {id:'ufo',name:'Flying Saucer',mode:'plane',description:'Glowing neon saucer with glass dome. Hover anywhere and zip across the sky.'},
 ].map(kit=>Object.freeze({...kit,cells:Object.freeze(cellsFor(kit.id))})));
 export const vehicleKit=id=>VEHICLE_KITS.find(kit=>kit.id===id);
 

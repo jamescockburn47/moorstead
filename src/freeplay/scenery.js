@@ -7,6 +7,7 @@ import { FloraLayer } from '../floraLayer.js';
 import { getMaterials } from '../mesher.js';
 import { trackSupported, roadGround, footprintSupported } from './scenery-support.js';
 import { FreeplayTrains } from './scenery-trains.js';
+import { LongshipFleet } from '../longship.js';
 
 export class FreeplayScenery {
   constructor(game) {
@@ -18,6 +19,7 @@ export class FreeplayScenery {
     this.roads = new RoadLayer(scene, world, world.gen.geo, { groundAt: (x, z) => roadGround(world, x, z) });
     this.places = new V3WorldLayer(game);
     this.trains = new FreeplayTrains(game);
+    this.longships = new LongshipFleet(scene, world.gen.geo);
     this.flora = getMaterials() ? new FloraLayer(scene, world) : null;
     this.revision = world.revision;
     this.quiet = 0;
@@ -48,6 +50,8 @@ export class FreeplayScenery {
     if (this.disposed) return;
     const { world, player, sky, season } = this.game;
     if (world.revision !== this.revision) { this.revision = world.revision; this.invalidate(); }
+    const centerReady = !!world.chunkAt(Math.floor(player.pos.x / 16), Math.floor(player.pos.z / 16))?.meshes;
+    if (!centerReady) return;
     this.places.update(dt);
     for (const root of this.places.places.values()) {
       if (this.placeChecks.get(root) === world.revision) continue;
@@ -58,6 +62,7 @@ export class FreeplayScenery {
     }
     if (this.quiet > 0) { this.quiet -= dt; return; }
     this.trains.update(dt);
+    this.longships.update(dt, Date.now() / 1000, player.pos);
     this.rails.update(dt, player.pos);
     this.roads.update(dt, player.pos, 0);
     this.flora?.update(dt, player.pos, season || sky?.season);
@@ -66,7 +71,7 @@ export class FreeplayScenery {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    this.rails.dispose(); this.roads.dispose(); this.places.dispose(); this.flora?.clear(); this.trains.dispose();
+    this.rails.dispose(); this.roads.dispose(); this.places.dispose(); this.flora?.clear(); this.trains.dispose(); this.longships.dispose();
     this.supportCache.clear();
   }
 }

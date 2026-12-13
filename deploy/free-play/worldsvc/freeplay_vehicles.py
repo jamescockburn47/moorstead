@@ -8,7 +8,7 @@ from freeplay_rules import LIMIT, Refused, coordinate, integer, packed
 MAX_VEHICLES = 16
 MAX_VEHICLE_CELLS = 512
 MODES = {"car", "plane", "submarine"}
-SPEEDS = {"car": 12, "plane": 28, "submarine": 12}
+SPEEDS = {"car": 22, "plane": 42, "submarine": 20}
 
 
 def valid_id(value):
