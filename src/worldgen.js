@@ -1401,6 +1401,10 @@ export class Gen {
       }
       const isRidge = vk && Math.abs((z - b.z0) - (b.z1 - z)) <= 1 && rise > 0;
       data[IDX(lx, roofY, lz)] = isRidge ? B.LOG : (b.roof === 'slate' ? B.SLATE : b.roof === 'pantile' ? B.ST_RED : B.THATCH);
+      // Moorstead 3.0: brick / stone chimney stack rising proudly above cottages, farms, pubs & shops
+      if (!vk && b.type !== 'barn' && b.type !== 'chapel' && x === b.x1 - 1 && z === b.z1 - 1) {
+        for (let cy = roofY + 1; cy <= Math.min(HEIGHT - 1, roofY + 2); cy++) data[IDX(lx, cy, lz)] = B.RBRICK;
+      }
     }
 
     // chapel tower at t' north end (1900 only)
@@ -1694,15 +1698,26 @@ export class Gen {
       if (keep && data[i] !== B.AIR) return;
       data[i] = id;
     };
-    for (let y = 0; y < th; y++) put(lx, base + y, lz, B.LOG);
-    for (let dy = 0; dy < 2; dy++) {
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
-        if (dx === 0 && dz === 0 && dy === 0) continue;
-        if (Math.abs(dx) === 1 && Math.abs(dz) === 1 && hash3i(lx + dx, base + dy, lz + dz, 77) < 0.4) continue;
-        put(lx + dx, base + th - 1 + dy, lz + dz, canopy, true);
+    // Moorstead 3.0: Lush multi-tiered organic Yorkshire oak / orchard crown (replaces tiny 3x3 cube!)
+    const trH = fruit ? Math.max(3, th) : Math.max(4, th + 1);
+    for (let y = 0; y < trH; y++) put(lx, base + y, lz, B.LOG);
+    // Broad lower & mid bough tiers (5x5 rounded with organic corner trim)
+    for (let dy = -1; dy <= 1; dy++) {
+      const r = dy === 1 ? 1 : 2;
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (dx === 0 && dz === 0 && dy < 1) continue;
+        const d2 = dx * dx + dz * dz;
+        if (r === 2 && d2 >= 7) continue; // round off far corners
+        if (r === 2 && d2 >= 5 && hash3i(lx + dx, base + trH + dy, lz + dz, 77) < 0.42) continue;
+        if (r === 1 && Math.abs(dx) === 1 && Math.abs(dz) === 1 && hash3i(lx + dx, base + trH + dy, lz + dz, 91) < 0.25) continue;
+        put(lx + dx, base + trH + dy, lz + dz, canopy, true);
       }
     }
-    put(lx, base + th + 1, lz, canopy, true);
+    // Rounded sunlit crown crest
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      if ((dx !== 0 || dz !== 0) && hash3i(lx + dx, base + trH + 2, lz + dz, 113) < 0.45) continue;
+      put(lx + dx, base + trH + 2, lz + dz, canopy, true);
+    }
   }
 
   // a boulder/cluster/tor sat on t' ground at (lx,lz). Seeded frae t' world

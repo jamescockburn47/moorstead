@@ -4,11 +4,13 @@ import { TILE, I, BLOCKS, TOOLS } from './defs.js';
 import { mulberry32 } from './noise.js';
 
 export const ATLAS_TILES = 16; // tiles per row
-const T = 16;   // pixels per tile payload (t' art stays 16px)
-const PAD = 4;  // gutter each side o' t' payload, edge-replicated so mips don't bleed neighbours
-const CELL = T + PAD * 2; // 24px atlas cell: gutter + 16px payload + gutter (atlas 384x384)
+const T = 16;     // logical 16px grid for legacy painters
+const S = 4;      // 4x HD scale -> 64x64 painterly pixels per tile (16x more detail!)
+const TPX = T * S; // 64px actual payload per tile
+const PAD = 4 * S; // 16px gutter each side (PAD/CELL = 16/96 = 1/6, exact UV parity with 4/24)
+const CELL = TPX + PAD * 2; // 96px atlas cell -> 1536x1536 single HD atlas texture
 
-// top-left o' a tile's 16px payload on t' atlas canvas
+// top-left o' a tile's 64px payload on t' atlas canvas
 function tilePx(tile) {
   return [(tile % ATLAS_TILES) * CELL + PAD, Math.floor(tile / ATLAS_TILES) * CELL + PAD];
 }
@@ -25,8 +27,17 @@ class Painter {
     this.ctx = ctx; this.ox = ox; this.oy = oy;
     this.rng = mulberry32(seed);
   }
-  px(x, y, c) { this.ctx.fillStyle = c; this.ctx.fillRect(this.ox + x, this.oy + y, 1, 1); }
-  rect(x, y, w, h, c) { this.ctx.fillStyle = c; this.ctx.fillRect(this.ox + x, this.oy + y, w, h); }
+  // Legacy 16x16 logical pixel API (auto-scaled 4x into the 64x64 HD tile)
+  px(x, y, c) { this.ctx.fillStyle = c; this.ctx.fillRect(this.ox + x * S, this.oy + y * S, S, S); }
+  rect(x, y, w, h, c) { this.ctx.fillStyle = c; this.ctx.fillRect(this.ox + x * S, this.oy + y * S, w * S, h * S); }
+  // Native 64x64 HD painterly API (Moorstead 3.0)
+  hpx(x, y, c) { this.ctx.fillStyle = c; this.ctx.fillRect(this.ox + x, this.oy + y, 1, 1); }
+  hrect(x, y, w, h, c) { this.ctx.fillStyle = c; this.ctx.fillRect(this.ox + x, this.oy + y, w, h); }
+  hspeckle(hex, amount = 0.14, step = 2) {
+    for (let y = 0; y < TPX; y += step) for (let x = 0; x < TPX; x += step) {
+      this.hrect(x, y, step, step, shade(hex, 1 - amount + this.rng() * amount * 2));
+    }
+  }
   // base colour with random brightness speckle
   speckle(hex, amount = 0.18) {
     for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) {
@@ -38,7 +49,7 @@ class Painter {
       this.px((this.rng() * T) | 0, (this.rng() * T) | 0, shade(hex, f));
     }
   }
-  clear() { this.ctx.clearRect(this.ox, this.oy, T, T); }
+  clear() { this.ctx.clearRect(this.ox, this.oy, TPX, TPX); }
 }
 
 const TILE_PAINTERS = {
@@ -1246,6 +1257,424 @@ const TILE_PAINTERS = {
   },
 };
 
+// ---- Moorstead 3.0: Native 64x64 HD Painterly Procedural Texture Suite ----
+// Paints rich 64x64 textures directly into the single 1536x1536 atlas (16x more pixels
+// per block face, ZERO extra draw calls, 100% procedural, headless-safe via fillRect).
+const HD_PAINTERS = {
+  [TILE.GRASS_TOP](p) {
+    // Soft painterly moorland turf base + dozens of crisp sunlit/shaded grass blades & tiny clover flecks
+    p.hspeckle(0x557034, 0.11, 2);
+    for (let i = 0; i < 42; i++) {
+      const bx = (p.rng() * 60) | 0, by = (p.rng() * 60) | 0;
+      p.hrect(bx, by, 4, 4, shade(p.rng() < 0.5 ? 0x4b652c : 0x627f3b, 0.90 + p.rng() * 0.18));
+    }
+    for (let i = 0; i < 130; i++) {
+      const x = (p.rng() * 62) | 0, y = (p.rng() * 58) | 0;
+      const h = 3 + ((p.rng() * 4) | 0);
+      const lean = p.rng() < 0.5 ? 0 : 1;
+      for (let k = 0; k < h; k++) {
+        const f = k === 0 ? 1.18 : k === h - 1 ? 0.78 : 0.96;
+        p.hpx((x + (k === 0 ? lean : 0)) & 63, (y + k) & 63, shade(0x66843d, f * (0.92 + p.rng() * 0.16)));
+      }
+    }
+    // Delicate meadow clover & golden dry-blade highlights
+    for (let i = 0; i < 16; i++) {
+      const x = (p.rng() * 62) | 0, y = (p.rng() * 62) | 0;
+      p.hrect(x, y, 2, 1, shade(p.rng() < 0.35 ? 0xd2d6b4 : 0x9aa056, 0.95));
+    }
+  },
+  [TILE.GRASS_SIDE](p) {
+    // Rich textured Yorkshire loam with pebbles, roots & sculpted overhanging turf lip
+    p.hspeckle(0x634b2e, 0.12, 2);
+    for (let i = 0; i < 45; i++) {
+      const x = (p.rng() * 60) | 0, y = 14 + ((p.rng() * 46) | 0);
+      const w = 2 + ((p.rng() * 4) | 0), h = 2 + ((p.rng() * 3) | 0);
+      p.hrect(x, y, w, h, shade(p.rng() < 0.55 ? 0x523c23 : 0x775c39, 0.90 + p.rng() * 0.18));
+      if (p.rng() < 0.25) p.hrect(x, y, 2, 1, shade(0x8e7c64, 0.95)); // tiny gritstone pebble
+    }
+    for (let x = 0; x < TPX; x++) {
+      const wave = Math.sin(x * 0.32) * 3.5 + Math.cos(x * 0.71) * 2.0;
+      const d = Math.max(8, Math.min(24, Math.round(14 + wave + (p.rng() - 0.5) * 4)));
+      for (let y = 0; y < d; y++) {
+        const t = y / d;
+        const f = y < 3 ? 1.15 : t > 0.78 ? 0.80 : 0.98;
+        p.hpx(x, y, shade(0x5b7737, f * (0.92 + p.rng() * 0.16)));
+      }
+      // Soft dark overhang shadow directly under the grass blades
+      if (d < TPX - 2) {
+        p.hpx(x, d, shade(0x3a2816, 0.95));
+        p.hpx(x, d + 1, shade(0x4b351e, 0.95));
+      }
+    }
+  },
+  [TILE.DIRT](p) {
+    p.hspeckle(0x664d2f, 0.12, 2);
+    for (let i = 0; i < 65; i++) {
+      const x = (p.rng() * 60) | 0, y = (p.rng() * 60) | 0;
+      const w = 3 + ((p.rng() * 5) | 0), h = 2 + ((p.rng() * 4) | 0);
+      p.hrect(x, y, w, h, shade(p.rng() < 0.5 ? 0x513b22 : 0x7b5f3c, 0.90 + p.rng() * 0.18));
+      p.hrect(x, y, w, 1, shade(0x886c46, 0.92));
+    }
+    for (let i = 0; i < 24; i++) {
+      p.hrect((p.rng() * 62) | 0, (p.rng() * 62) | 0, 2, 2, shade(0x8b7e6b, 0.92));
+    }
+  },
+  [TILE.PEAT](p) {
+    p.hspeckle(0x2f2319, 0.11, 2);
+    for (let i = 0; i < 54; i++) {
+      const y = (p.rng() * 62) | 0, x = (p.rng() * 50) | 0, w = 6 + ((p.rng() * 14) | 0);
+      p.hrect(x, y, w, 2, shade(0x201710, 0.92 + p.rng() * 0.14));
+      if (y + 2 < TPX) p.hrect(x + 1, y + 2, w - 1, 1, shade(0x463526, 0.95));
+    }
+  },
+  [TILE.STONE](p) {
+    // Stratified Yorkshire millstone grit: organic bedding planes, chiselled facets & subtle lichen
+    p.hspeckle(0x7c7468, 0.08, 2);
+    for (let row = 0; row < 6; row++) {
+      const y0 = Math.round(row * 10.6);
+      const h = 9 + ((p.rng() * 3) | 0);
+      let x = 0;
+      while (x < TPX) {
+        const w = Math.min(TPX - x, 10 + ((p.rng() * 16) | 0));
+        const t = 0.88 + p.rng() * 0.22;
+        p.hrect(x, y0, w, Math.min(h, TPX - y0), shade(0x82796c, t));
+        p.hrect(x + 1, y0, Math.max(1, w - 2), 1, shade(0xa2998a, t));
+        if (y0 + h - 1 < TPX) p.hrect(x, y0 + h - 1, w, 1, shade(0x554f45, 0.95));
+        x += w;
+      }
+    }
+    for (let i = 0; i < 90; i++) {
+      p.hrect((p.rng() * 62) | 0, (p.rng() * 62) | 0, 2, 1, shade(p.rng() < 0.5 ? 0x5c554a : 0xa09888, 0.92));
+    }
+    for (let i = 0; i < 18; i++) p.hrect((p.rng() * 60) | 0, (p.rng() * 60) | 0, 3, 2, shade(0x677250, 0.92));
+  },
+  [TILE.COBBLE](p) {
+    // Hand-built Yorkshire drystone wall: deep dark joints, 24+ varied bevelled fieldstones & moss
+    p.hspeckle(0x3a342a, 0.08, 2);
+    const rows = [0, 14, 29, 44, 58, 64];
+    for (let r = 0; r < rows.length - 1; r++) {
+      const y0 = rows[r] + 1, h = Math.max(4, rows[r + 1] - rows[r] - 2);
+      let x = ((p.rng() * 8) | 0);
+      if (x > 2) {
+        const t0 = 0.86 + p.rng() * 0.24;
+        p.hrect(0, y0, x - 1, h, shade(0x7c7362, t0));
+        p.hrect(0, y0, x - 1, 2, shade(0x9a917e, t0));
+      }
+      while (x < TPX) {
+        const w = Math.min(TPX - x, 10 + ((p.rng() * 14) | 0));
+        const t = 0.84 + p.rng() * 0.28;
+        const base = p.rng() < 0.25 ? 0x867963 : (p.rng() < 0.5 ? 0x767064 : 0x7d7463);
+        p.hrect(x + 1, y0, Math.max(1, w - 2), h, shade(base, t));
+        if (w > 3) p.hrect(x + 2, y0, w - 4, 2, shade(0xa29986, t)); // sunlit top bevel
+        if (h > 4) p.hrect(x + 1, y0 + h - 2, Math.max(1, w - 2), 2, shade(0x554e41, t)); // bottom shade
+        for (let k = 0; k < 5; k++) {
+          p.hpx(x + 1 + ((p.rng() * Math.max(1, w - 3)) | 0), y0 + 1 + ((p.rng() * Math.max(1, h - 2)) | 0), shade(base, t * 0.84));
+        }
+        x += w;
+      }
+    }
+    for (let i = 0; i < 24; i++) {
+      p.hrect((p.rng() * 60) | 0, (p.rng() * 60) | 0, 3, 2, shade(0x63724a, 0.90 + p.rng() * 0.18));
+    }
+  },
+  [TILE.STONEBRICK](p) {
+    // Dressed Yorkshire ashlar masonry: crisp courses, chiselled bevels, recessed lime mortar & subtle moss
+    p.hspeckle(0x4b463d, 0.06, 2);
+    const courseH = 16;
+    for (let r = 0; r < 4; r++) {
+      const y0 = r * courseH;
+      const off = (r & 1) ? 16 : 0;
+      for (let c = -1; c <= 2; c++) {
+        const x0 = c * 32 + off;
+        const sx = Math.max(0, x0 + 1), ex = Math.min(TPX, x0 + 31);
+        if (ex <= sx) continue;
+        const w = ex - sx;
+        const t = 0.88 + p.rng() * 0.22;
+        const base = p.rng() < 0.3 ? 0x8b816e : 0x7e786c;
+        p.hrect(sx, y0 + 1, w, courseH - 2, shade(base, t));
+        p.hrect(sx, y0 + 1, w, 2, shade(0xa69f90, t));              // top chiselled catch-light
+        p.hrect(sx, y0 + courseH - 3, w, 2, shade(0x5b554a, t));   // lower shadow lip
+        for (let k = 0; k < 18; k++) {
+          p.hrect(sx + ((p.rng() * w) | 0), y0 + 2 + ((p.rng() * (courseH - 4)) | 0), 2, 1, shade(base, t * (0.85 + p.rng() * 0.26)));
+        }
+      }
+      p.hrect(0, y0, TPX, 1, shade(0x3f3a32, 1));
+    }
+    for (let i = 0; i < 16; i++) p.hrect((p.rng() * 60) | 0, (p.rng() * 60) | 0, 3, 2, shade(0x5f6e48, 0.90));
+  },
+  [TILE.PLANKS](p) {
+    // Hand-hewn seasoned oak boards: continuous grain fibers, natural timber knots, bevels & iron nails
+    p.hspeckle(0x947349, 0.06, 2);
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * 16;
+      const t = 0.90 + p.rng() * 0.18;
+      p.hrect(0, y0 + 1, TPX, 14, shade(0x96754a, t));
+      p.hrect(0, y0 + 1, TPX, 2, shade(0xb28f5f, t));              // sunlit upper plank bevel
+      p.hrect(0, y0 + 14, TPX, 1, shade(0x6b502f, t));             // lower shadow lip
+      p.hrect(0, y0, TPX, 1, shade(0x4a351d, 1));                  // plank groove
+      // Fine horizontal wood grain streaks
+      for (let g = 0; g < 18; g++) {
+        const gy = y0 + 2 + ((p.rng() * 12) | 0);
+        const gx = (p.rng() * 44) | 0, gw = 10 + ((p.rng() * 20) | 0);
+        p.hrect(gx, gy, Math.min(gw, TPX - gx), 1, shade(g & 1 ? 0x7e5f39 : 0xaa8859, t));
+      }
+      // Staggered butt joint + forged iron nail pegs
+      const jx = (row * 21 + 12) % 56 + 4;
+      p.hrect(jx, y0 + 1, 2, 14, shade(0x46321b, 1));
+      p.hrect(jx - 4, y0 + 4, 2, 2, '#342c24'); p.hrect(jx - 4, y0 + 11, 2, 2, '#342c24');
+      if (jx + 4 < TPX - 2) { p.hrect(jx + 4, y0 + 4, 2, 2, '#342c24'); p.hrect(jx + 4, y0 + 11, 2, 2, '#342c24'); }
+    }
+  },
+  [TILE.LOG_SIDE](p) {
+    // Deeply furrowed oak bark with sunlit vertical ridges, fissures & mossy clefts
+    p.hspeckle(0x543f28, 0.08, 2);
+    for (let x = 0; x < TPX; x += 4) {
+      const colTone = 0.88 + p.rng() * 0.22;
+      p.hrect(x, 0, 1, TPX, shade(0x2f2012, colTone));
+      p.hrect(x + 1, 0, 2, TPX, shade(0x6b5234, colTone));
+      p.hrect(x + 3, 0, 1, TPX, shade(0x46331e, colTone));
+      for (let y = 0; y < TPX; y += 6) {
+        if (p.rng() < 0.55) p.hrect(x + 1, y, 2, 4, shade(0x7c6240, colTone));
+        if (p.rng() < 0.35) p.hrect(x, y + 2, 2, 3, shade(0x2a1c10, 1));
+      }
+    }
+    for (let i = 0; i < 20; i++) p.hrect((p.rng() * 60) | 0, (p.rng() * 60) | 0, 3, 4, shade(0x526436, 0.92));
+  },
+  [TILE.LOG_TOP](p) {
+    p.hspeckle(0x8c7049, 0.08, 2);
+    // Dark outer bark rim
+    p.hrect(0, 0, TPX, 4, '#45321e'); p.hrect(0, 60, TPX, 4, '#45321e');
+    p.hrect(0, 0, 4, TPX, '#45321e'); p.hrect(60, 0, 4, TPX, '#45321e');
+    // Concentric annual growth rings
+    for (let r = 5; r <= 26; r += 4) {
+      for (let a = 0; a < 96; a++) {
+        const ang = (a / 96) * Math.PI * 2;
+        const jitter = Math.sin(ang * 3 + r) * 0.8;
+        const x = Math.round(32 + Math.cos(ang) * (r + jitter));
+        const y = Math.round(32 + Math.sin(ang) * (r + jitter));
+        if (x >= 4 && x < 60 && y >= 4 && y < 60) p.hpx(x, y, shade(0x5d462b, 0.92 + (r & 1) * 0.08));
+      }
+    }
+  },
+  [TILE.LEAVES](p) {
+    // Rich painterly multi-layered oak foliage: dark interior shadow + overlapping sunlit leaf sprays
+    p.hspeckle(0x1f3012, 0.14, 2);
+    for (let i = 0; i < 95; i++) {
+      const x = (p.rng() * 56) | 0, y = (p.rng() * 56) | 0;
+      const w = 5 + ((p.rng() * 5) | 0), h = 4 + ((p.rng() * 4) | 0);
+      const t = 0.85 + p.rng() * 0.28;
+      p.hrect(x, y + 1, w, h, shade(0x283e18, t));           // leaf shadow base
+      p.hrect(x + 1, y, w - 1, h - 1, shade(0x3f5e24, t));   // mid leaf body
+      p.hrect(x + 1, y, Math.max(2, w - 3), 2, shade(0x5f8536, t)); // sunlit top edge
+    }
+    for (let i = 0; i < 42; i++) {
+      const x = (p.rng() * 58) | 0, y = (p.rng() * 58) | 0;
+      p.hrect(x, y, 4, 2, shade(0x769c42, 0.94 + p.rng() * 0.16));
+    }
+  },
+  [TILE.ORCHARD_LEAVES](p) {
+    HD_PAINTERS[TILE.LEAVES](p);
+    for (let i = 0; i < 24; i++) {
+      p.hrect((p.rng() * 58) | 0, (p.rng() * 58) | 0, 3, 2, shade(0x88aa4a, 0.96));
+    }
+  },
+  [TILE.MONKEY_LEAVES](p) {
+    p.hspeckle(0x162412, 0.12, 2);
+    for (let i = 0; i < 90; i++) {
+      const x = (p.rng() * 56) | 0, y = (p.rng() * 56) | 0;
+      const t = 0.85 + p.rng() * 0.25;
+      p.hrect(x, y, 6, 3, shade(0x243b20, t));
+      p.hrect(x + 1, y, 4, 1, shade(0x3c5c32, t));
+    }
+  },
+  [TILE.THATCH](p) {
+    // Dense layered combed Yorkshire golden reed thatch with deep shadow eaves & horizontal hazel spars
+    p.hspeckle(0xa38544, 0.10, 2);
+    for (let tier = 0; tier < 4; tier++) {
+      const y0 = tier * 16;
+      for (let x = 0; x < TPX; x += 2) {
+        const t = 0.86 + p.rng() * 0.26;
+        p.hrect(x, y0, 2, 15, shade(x & 2 ? 0xb4944e : 0x95783a, t));
+        p.hrect(x, y0, 1, 4, shade(0xc9a960, t));
+      }
+      // Deep shadow trough beneath each overlapping reed course
+      p.hrect(0, y0 + 14, TPX, 2, shade(0x59451e, 1));
+      if (tier === 1 || tier === 3) p.hrect(0, y0 + 7, TPX, 2, shade(0x6d5428, 0.95)); // tied hazel spar
+    }
+  },
+  [TILE.SLATE](p) {
+    // Overlapping scalloped Yorkshire/Welsh blue-grey roof slates with sunlit lower edges & lichen
+    p.hspeckle(0x3e4752, 0.08, 2);
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * 16;
+      const off = (row & 1) ? 8 : 0;
+      for (let x = -8; x < TPX; x += 16) {
+        const sx = Math.max(0, x + off), ex = Math.min(TPX, x + off + 15);
+        if (ex <= sx) continue;
+        const w = ex - sx;
+        const t = 0.88 + p.rng() * 0.22;
+        p.hrect(sx, y0, w, 14, shade(0x49535f, t));
+        p.hrect(sx, y0 + 12, w, 2, shade(0x697685, t)); // bright slate lip catch-light
+        p.hrect(sx, y0 + 14, w, 2, shade(0x272d34, 1)); // deep overlap shadow
+      }
+    }
+    for (let i = 0; i < 16; i++) p.hrect((p.rng() * 60) | 0, (p.rng() * 60) | 0, 3, 2, shade(0x5c694b, 0.90));
+  },
+  [TILE.RBRICK](p) {
+    // Kiln-varied warm Yorkshire red brick with recessed pale lime mortar
+    p.hspeckle(0xb6ab96, 0.06, 2); // lime mortar base
+    for (let r = 0; r < 6; r++) {
+      const y0 = Math.round(r * 10.6);
+      const bh = 9;
+      const off = (r & 1) ? 10 : 0;
+      for (let x = -10; x < TPX; x += 21) {
+        const sx = Math.max(0, x + off), ex = Math.min(TPX, x + off + 19);
+        if (ex <= sx) continue;
+        const w = ex - sx;
+        const t = 0.84 + p.rng() * 0.28;
+        const base = p.rng() < 0.22 ? 0x7d3a2c : 0x994836;
+        p.hrect(sx, y0 + 1, w, Math.min(bh, TPX - y0 - 1), shade(base, t));
+        p.hrect(sx, y0 + 1, w, 1, shade(0xb55e48, t));
+        if (y0 + bh < TPX) p.hrect(sx, y0 + bh - 1, w, 1, shade(0x632b20, t));
+      }
+    }
+  },
+  [TILE.SAND](p) {
+    // Wind-rippled golden Whitby sands with fine mineral sparkle & shell flecks
+    p.hspeckle(0xd2c092, 0.06, 2);
+    for (let y = 0; y < TPX; y++) {
+      const rip = Math.sin(y * 0.42) * 0.06;
+      for (let x = 0; x < TPX; x += 2) {
+        const wv = Math.sin(y * 0.42 + Math.sin(x * 0.18) * 1.4) * 0.07;
+        p.hrect(x, y, 2, 1, shade(0xd5c496, 1 + wv + rip * 0.3 + (p.rng() - 0.5) * 0.06));
+      }
+    }
+    for (let i = 0; i < 36; i++) p.hpx((p.rng() * 64) | 0, (p.rng() * 64) | 0, shade(p.rng() < 0.5 ? 0xf2ead0 : 0x9b8964, 0.96));
+  },
+  [TILE.GRAVEL](p) {
+    // Rounded moorland cobbles & river pebbles
+    p.hspeckle(0x7c7870, 0.10, 2);
+    for (let i = 0; i < 95; i++) {
+      const x = (p.rng() * 58) | 0, y = (p.rng() * 58) | 0;
+      const w = 4 + ((p.rng() * 5) | 0), h = 3 + ((p.rng() * 4) | 0);
+      const t = 0.80 + p.rng() * 0.36;
+      const col = p.rng() < 0.3 ? 0x8e8677 : (p.rng() < 0.6 ? 0x767472 : 0x6a645b);
+      p.hrect(x, y + 1, w, h, shade(0x46433e, 1));
+      p.hrect(x, y, w, h - 1, shade(col, t));
+      p.hrect(x + 1, y, Math.max(1, w - 2), 1, shade(0xb4aea4, t));
+    }
+  },
+  [TILE.WINDOW](p) {
+    // Architectural dressed stone lintel & sill, deep reveal, leaded mullions, lower cottage curtains & glass glint
+    p.hspeckle(0x7c7669, 0.08, 2);
+    p.hrect(0, 0, TPX, 7, '#5c564b'); p.hrect(0, 0, TPX, 2, '#9a9384');      // dressed top lintel
+    p.hrect(0, 57, TPX, 7, '#6b6457'); p.hrect(0, 57, TPX, 2, '#a8a090');    // protruding stone sill
+    p.hrect(0, 7, 7, 50, '#5a5449'); p.hrect(57, 7, 7, 50, '#5a5449');       // stone jambs
+    p.hrect(7, 7, 50, 50, '#201b16');                                         // deep recessed casement shadow
+    // Warm sunlit sky-blue / amber glass interior
+    for (let y = 10; y < 54; y++) {
+      const f = (y - 10) / 44;
+      const r = Math.round(74 + f * 78), g = Math.round(108 + f * 58), b = Math.round(138 + f * 12);
+      p.hrect(10, y, 44, 1, `rgb(${r},${g},${b})`);
+    }
+    // Delicate lower cream linen cottage curtains
+    p.hrect(10, 41, 18, 13, '#ddd2b8'); p.hrect(36, 41, 18, 13, '#ddd2b8');
+    for (let x = 12; x < 28; x += 4) p.hrect(x, 42, 1, 12, '#bfb294');
+    for (let x = 38; x < 54; x += 4) p.hrect(x, 42, 1, 12, '#bfb294');
+    // Crisp diagonal glass reflection glints
+    for (let i = 0; i < 16; i++) {
+      p.hrect(14 + i, 26 - i, 3, 2, 'rgba(235,246,255,0.55)');
+      p.hrect(38 + (i >> 1), 24 - (i >> 1), 2, 2, 'rgba(235,246,255,0.45)');
+    }
+    // Dark painted timber sash & leaded mullions
+    p.hrect(30, 8, 4, 48, '#2b241d'); p.hrect(8, 29, 48, 4, '#2b241d');
+    p.hrect(19, 10, 1, 44, '#3e362e'); p.hrect(44, 10, 1, 44, '#3e362e');
+    p.hrect(10, 19, 44, 1, '#3e362e'); p.hrect(10, 41, 44, 1, '#3e362e');
+  },
+  [TILE.ST_RED](p) {
+    // Terracotta pantile / painted station siding with crisp plank bevels & overlaps
+    p.hspeckle(0x7c2d23, 0.08, 2);
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * 16;
+      const t = 0.90 + p.rng() * 0.18;
+      p.hrect(0, y0, TPX, 14, shade(0x883226, t));
+      p.hrect(0, y0, TPX, 2, shade(0xad4b3c, t));
+      p.hrect(0, y0 + 13, TPX, 3, shade(0x4d1812, 1));
+    }
+  },
+  [TILE.ST_CREAM](p) {
+    p.hspeckle(0xddd2b6, 0.05, 2);
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * 16;
+      const t = 0.95 + p.rng() * 0.09;
+      p.hrect(0, y0, TPX, 14, shade(0xe2d8be, t));
+      p.hrect(0, y0, TPX, 2, shade(0xf5eedb, t));
+      p.hrect(0, y0 + 14, TPX, 2, shade(0xa2967c, 1));
+    }
+  },
+};
+
+const VIKING_HD_PAINTERS = {
+  [TILE.SLATE](p) {
+    // Norse weathered oak roof shakes + rich olive moorland moss tufts (64x64)
+    p.hspeckle(0x453726, 0.10, 2);
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * 16;
+      const off = (row & 1) ? 8 : 0;
+      for (let x = -8; x < TPX; x += 16) {
+        const sx = Math.max(0, x + off), ex = Math.min(TPX, x + off + 15);
+        if (ex <= sx) continue;
+        const w = ex - sx, t = 0.86 + p.rng() * 0.24;
+        p.hrect(sx, y0, w, 14, shade(0x4d3c28, t));
+        p.hrect(sx, y0 + 12, w, 2, shade(0x695439, t));
+        p.hrect(sx, y0 + 14, w, 2, shade(0x281e13, 1));
+      }
+    }
+    for (let i = 0; i < 44; i++) p.hrect((p.rng() * 58) | 0, (p.rng() * 58) | 0, 4, 3, shade(0x526a32, 0.88 + p.rng() * 0.22));
+  },
+  [TILE.RBRICK](p) {
+    // Norse timber-framed wattle-and-daub plaster with heavy oak beams & diagonal bracing (64x64)
+    p.hspeckle(0xc6b48e, 0.08, 2);
+    for (let i = 0; i < 40; i++) p.hrect((p.rng() * 56) | 0, (p.rng() * 56) | 0, 6, 3, shade(0xb4a07a, 0.94));
+    // Heavy oak framing beams with wood-grain bevels & iron pegs
+    const beam = (x, y, w, h) => {
+      p.hrect(x, y, w, h, '#4c3620');
+      p.hrect(x, y, w, 2, '#684c2e');
+      p.hrect(x, y + h - 2, w, 2, '#2f2012');
+    };
+    beam(0, 0, TPX, 8); beam(0, 56, TPX, 8);
+    p.hrect(0, 0, 8, TPX, '#48321d'); p.hrect(56, 0, 8, TPX, '#48321d');
+    p.hrect(6, 0, 2, TPX, '#2c1e10'); p.hrect(56, 0, 2, TPX, '#664a2d');
+    for (let i = 8; i < 52; i++) {
+      p.hrect(i, i, 5, 4, '#4e3721');
+      p.hrect(i, i, 4, 1, '#6c4f31');
+    }
+  },
+  [TILE.WINDOW](p) {
+    // Carved Norse oak shutter embrasure with glowing oiled-horn pane & iron bar (64x64)
+    HD_PAINTERS[TILE.PLANKS](p);
+    p.hrect(0, 0, TPX, 8, '#382615'); p.hrect(0, 56, TPX, 8, '#382615');
+    p.hrect(0, 0, 10, TPX, '#45301b'); p.hrect(54, 0, 10, TPX, '#45301b');
+    p.hrect(10, 8, 44, 48, '#1e140c');
+    // Warm flickering hearth/oiled-horn amber glow
+    for (let y = 12; y < 52; y++) {
+      const dy = Math.abs(y - 32) / 20;
+      const r = Math.round(245 - dy * 40), g = Math.round(188 - dy * 52), b = Math.round(92 - dy * 42);
+      p.hrect(14, y, 36, 1, `rgb(${r},${g},${b})`);
+    }
+    p.hrect(22, 18, 20, 24, '#ffe292');
+    p.hrect(30, 10, 4, 44, '#362516'); p.hrect(12, 29, 40, 4, '#3f2c1a');
+  },
+  [TILE.STONEBRICK](p) {
+    HD_PAINTERS[TILE.STONEBRICK](p);
+    // Carved Norse knotwork frieze along the middle course
+    for (let x = 4; x < 60; x += 8) {
+      p.hrect(x, 26, 6, 2, '#a39986');
+      p.hrect(x + 2, 28, 6, 2, '#534d42');
+    }
+  },
+};
+
 // [16] shoreline foam: white lace on a TRANSPARENT ground — it rides t' CUTOUT
 // pass (alphaTest 0.5), so t' gaps in t' lace show t' water beneath. Same canvas
 // idiom as WATER's streaks; goes through t' one atlas pipeline (base paint →
@@ -1273,24 +1702,24 @@ function replicateGutters(ctx, canvas, tile) {
   const [px, py] = tilePx(tile);
   // clear t' gutter ring first: drawImage composites source-over, so a transparent
   // replicated edge (cutout tiles) would otherwise leave painter overspill behind
-  ctx.clearRect(px - PAD, py - PAD, T + PAD * 2, PAD); // top band + corners
-  ctx.clearRect(px - PAD, py + T, T + PAD * 2, PAD);   // bottom band + corners
-  ctx.clearRect(px - PAD, py, PAD, T);                 // left band
-  ctx.clearRect(px + T, py, PAD, T);                   // right band
+  ctx.clearRect(px - PAD, py - PAD, TPX + PAD * 2, PAD); // top band + corners
+  ctx.clearRect(px - PAD, py + TPX, TPX + PAD * 2, PAD); // bottom band + corners
+  ctx.clearRect(px - PAD, py, PAD, TPX);                 // left band
+  ctx.clearRect(px + TPX, py, PAD, TPX);                 // right band
   // strips: stretch t' 1px edge row/column across t' gutter
-  ctx.drawImage(canvas, px, py, T, 1, px, py - PAD, T, PAD);            // top
-  ctx.drawImage(canvas, px, py + T - 1, T, 1, px, py + T, T, PAD);      // bottom
-  ctx.drawImage(canvas, px, py, 1, T, px - PAD, py, PAD, T);            // left
-  ctx.drawImage(canvas, px + T - 1, py, 1, T, px + T, py, PAD, T);      // right
+  ctx.drawImage(canvas, px, py, TPX, 1, px, py - PAD, TPX, PAD);            // top
+  ctx.drawImage(canvas, px, py + TPX - 1, TPX, 1, px, py + TPX, TPX, PAD);  // bottom
+  ctx.drawImage(canvas, px, py, 1, TPX, px - PAD, py, PAD, TPX);            // left
+  ctx.drawImage(canvas, px + TPX - 1, py, 1, TPX, px + TPX, py, PAD, TPX);  // right
   // corners: flood each PADxPAD corner wi' t' nearest payload corner pixel
-  ctx.drawImage(canvas, px, py, 1, 1, px - PAD, py - PAD, PAD, PAD);                  // TL
-  ctx.drawImage(canvas, px + T - 1, py, 1, 1, px + T, py - PAD, PAD, PAD);            // TR
-  ctx.drawImage(canvas, px, py + T - 1, 1, 1, px - PAD, py + T, PAD, PAD);            // BL
-  ctx.drawImage(canvas, px + T - 1, py + T - 1, 1, 1, px + T, py + T, PAD, PAD);      // BR
+  ctx.drawImage(canvas, px, py, 1, 1, px - PAD, py - PAD, PAD, PAD);                      // TL
+  ctx.drawImage(canvas, px + TPX - 1, py, 1, 1, px + TPX, py - PAD, PAD, PAD);            // TR
+  ctx.drawImage(canvas, px, py + TPX - 1, 1, 1, px - PAD, py + TPX, PAD, PAD);            // BL
+  ctx.drawImage(canvas, px + TPX - 1, py + TPX - 1, 1, 1, px + TPX, py + TPX, PAD, PAD);  // BR
 }
 
 export function buildAtlas() {
-  // paint t' untinted base once
+  // paint t' untinted base once (64x64 HD tiles in a single 1536x1536 atlas)
   baseCanvas = document.createElement('canvas');
   baseCanvas.width = baseCanvas.height = ATLAS_TILES * CELL;
   const bctx = baseCanvas.getContext('2d');
@@ -1300,6 +1729,7 @@ export function buildAtlas() {
     const id = +tileId;
     const [tx, ty] = tilePx(id);
     fn(new Painter(bctx, tx, ty, 1000 + id * 7));
+    if (HD_PAINTERS[id]) HD_PAINTERS[id](new Painter(bctx, tx, ty, 5000 + id * 19));
   }
   // gutters AFTER every painter has run: a painter may overspill its payload by a
   // few px (fern fronds an' t' like) — t' spill lands in gutter an' is overwritten here
@@ -1310,12 +1740,9 @@ export function buildAtlas() {
   const actx = atlasCanvas.getContext('2d', { willReadFrequently: true });
   actx.imageSmoothingEnabled = false;
   actx.drawImage(baseCanvas, 0, 0);
-  // main terrain texture: mipped so t' distant moor stops shimmerin'. Nearest mag
-  // keeps t' pixel-art identity up close; r166 is WebGL2-only so NPOT (384) mips
-  // are fine. three clamps anisotropy to t' renderer's max at upload, so a flat 4
-  // is safe wi'out reachin' t' renderer frae here.
+  // Moorstead 3.0: 64x64 painterly textures with smooth LinearFilter close-up + full mips + 4x anisotropy
   atlasTexture = new THREE.CanvasTexture(atlasCanvas);
-  atlasTexture.magFilter = THREE.NearestFilter;
+  atlasTexture.magFilter = THREE.LinearFilter;
   atlasTexture.minFilter = THREE.NearestMipmapLinearFilter;
   atlasTexture.generateMipmaps = true;
   atlasTexture.anisotropy = 4;
@@ -1495,6 +1922,7 @@ export function retintAtlasForEra(era = '1900') {
     if (next === 'viking') {
       const [tx, ty] = tilePx(id);
       fn(new Painter(ctx, tx, ty, 2000 + id * 13));
+      if (VIKING_HD_PAINTERS[id]) VIKING_HD_PAINTERS[id](new Painter(ctx, tx, ty, 6000 + id * 23));
       replicateGutters(ctx, atlasCanvas, id);
     } else {
       ctx.drawImage(baseCanvas, cx, cy, CELL, CELL, cx, cy, CELL, CELL);
@@ -1752,12 +2180,12 @@ const ITEM_ICON_PAINTERS = {
     // draw tile frae atlas scaled up — matches the world tile
     const tile = TILE.CEP;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.CHANTERELLE](ctx) {
     const tile = TILE.CHANTERELLE;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.COOKED_MUSHROOMS](ctx) {
     // mushrooms sizzling in a cast-iron frying pan
@@ -1788,57 +2216,57 @@ const ITEM_ICON_PAINTERS = {
   [I.WILD_GARLIC](ctx) {
     const tile = TILE.WILD_GARLIC;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.SORREL](ctx) {
     const tile = TILE.SORREL;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.BLACKBERRY](ctx) {
     const tile = TILE.BLACKBERRY;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.ROSEHIP](ctx) {
     const tile = TILE.ROSEHIP;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.SLOE](ctx) {
     const tile = TILE.SLOE;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.ELDERBERRY](ctx) {
     const tile = TILE.ELDERBERRY;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.HAZELNUT](ctx) {
     const tile = TILE.HAZELNUT;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.APPLE](ctx) {
     const tile = TILE.APPLE;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.PEAR](ctx) {
     const tile = TILE.PEAR;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.PLUM](ctx) {
     const tile = TILE.PLUM;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.SNOWBALL](ctx) {
     const tile = TILE.SNOWBALL;
     const [tx, ty] = tilePx(tile);
-    ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+    ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
   },
   [I.STORM_LANTERN](ctx) {
     // paraffin hurricane lantern, c.1900: tin fount an' crown, glass globe wi' a warm
@@ -1910,24 +2338,24 @@ export function getIconURL(itemId) {
       const tile = def.kind === 'cutout' ? def.tex.t : (def.tex.s ?? def.tex.t);
       const [tx, ty] = tilePx(tile);
       if (def.kind === 'cutout' || def.kind === 'liquid') {
-        ctx.drawImage(atlasCanvas, tx, ty, T, T, 2, 2, 28, 28);
+        ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 2, 2, 28, 28);
       } else {
         // pseudo-3D cube icon
         const topTile = def.tex.t;
         const [ttx, tty] = tilePx(topTile);
         ctx.save();
         ctx.setTransform(1, -0.5, 1, 0.5, 4, 12);
-        ctx.drawImage(atlasCanvas, ttx, tty, T, T, 0, 0, 12, 12);
+        ctx.drawImage(atlasCanvas, ttx, tty, TPX, TPX, 0, 0, 12, 12);
         ctx.restore();
         ctx.save();
         ctx.setTransform(1, 0.5, 0, 1, 4, 12);
         ctx.globalAlpha = 0.8;
-        ctx.drawImage(atlasCanvas, tx, ty, T, T, 0, 0, 12, 14);
+        ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 0, 0, 12, 14);
         ctx.restore();
         ctx.save();
         ctx.setTransform(1, -0.5, 0, 1, 16, 18);
         ctx.globalAlpha = 0.6;
-        ctx.drawImage(atlasCanvas, tx, ty, T, T, 0, 0, 12, 14);
+        ctx.drawImage(atlasCanvas, tx, ty, TPX, TPX, 0, 0, 12, 14);
         ctx.restore();
         ctx.globalAlpha = 1;
       }
@@ -1948,7 +2376,7 @@ export function tileColor(tile) {
   if (tileColorCache.has(tile)) return tileColorCache.get(tile);
   const ctx = atlasCanvas.getContext('2d');
   const [tx, ty] = tilePx(tile);
-  const d = ctx.getImageData(tx, ty, T, T).data;
+  const d = ctx.getImageData(tx, ty, TPX, TPX).data;
   let r = 0, g = 0, b = 0, n = 0;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] > 100) { r += d[i]; g += d[i + 1]; b += d[i + 2]; n++; }

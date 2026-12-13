@@ -557,7 +557,12 @@ const OVERCAST_BASE = new THREE.Color(0x8a949c);   // overcast grey (pre-dayness
 const DREAD_BRUISE = new THREE.Color(0x1a1020);    // Dracula: t' sky bruises…
 const DREAD_BLOOD = new THREE.Color(0x301018);     // …wi' a red undertone
 const GREATFOG_WHITE = new THREE.Color(0xc6cbd1);  // t' Great Fog's whiteout
-const SUMMER_HAZE = new THREE.Color(0xdbe2e8);     // [D15] milky warm far-dale summer haze
+const SUMMER_HAZE = new THREE.Color(0xdbe2e8);     // [D15] Plain summer haze
+const SUMMER_BLUE_HAZE = new THREE.Color(0x9fc6e8);// Moorstead 3.0 Fine atmospheric blue distance haze
+const SKY_DAY_FINE = new THREE.Color(0x74b2e8);    // Moorstead 3.0 crisp Yorkshire cerulean day sky
+const SKY_DAWN_FINE = new THREE.Color(0xee9456);   // Moorstead 3.0 glowing amber-rose dawn
+const SKY_DUSK_FINE = new THREE.Color(0xd8664e);   // Moorstead 3.0 fiery heather-crimson sunset
+const ZENITH_FINE = new THREE.Color(0x134a96);     // Moorstead 3.0 deep azure zenith
 const NIGHT_LIFT = new THREE.Color(0x18233a);      // Fine's moonlit night floor
 const ZENITH_DEEP = new THREE.Color(0x21426a);     // daytime zenith deepenin'
 const CLOUD_LIT = new THREE.Color(0.91, 0.93, 0.95); // daylit cloud colour
@@ -795,36 +800,35 @@ export class Sky {
             col += vec3(1.0, 0.90, 0.72) * (dayHalo * 0.14);
           }
           if (uGoldenCloud > 0.001) {
-            float sGlow = pow(sunAlign, 3.6) * (1.0 - smoothstep(0.0, 0.58, up));
-            float lowBelt = (1.0 - smoothstep(0.02, 0.34, up)) * (0.45 + 0.55 * sunAlign);
-            float upperIndigo = smoothstep(0.18, 0.74, up) * (1.0 - sunAlign * 0.45);
-            col += vec3(1.0, 0.56, 0.26) * (sGlow * uGoldenCloud * 0.34);
-            col = mix(col, vec3(0.94, 0.52, 0.38), lowBelt * uGoldenCloud * 0.30);
-            col = mix(col, vec3(0.16, 0.21, 0.42), upperIndigo * uGoldenCloud * 0.28);
+            float sGlow = pow(sunAlign, 3.0) * (1.0 - smoothstep(0.0, 0.62, up));
+            float lowBelt = (1.0 - smoothstep(0.0, 0.38, up)) * (0.50 + 0.50 * sunAlign);
+            float upperIndigo = smoothstep(0.20, 0.76, up) * (1.0 - sunAlign * 0.45);
+            col += vec3(1.0, 0.54, 0.22) * (sGlow * uGoldenCloud * 0.48);
+            col = mix(col, vec3(0.98, 0.54, 0.34), lowBelt * uGoldenCloud * 0.44);
+            col = mix(col, vec3(0.14, 0.20, 0.46), upperIndigo * uGoldenCloud * 0.36);
           }
           if (up > 0.02) {
-            // High-altitude wispy cirrus veil floating gently above the cumulus deck (v2.1)
+            // High-altitude wispy cirrus veil floating gently above the cumulus deck
             vec2 cUv = dir.xz / max(dir.y + 0.14, 0.18) * vec2(0.32, 1.35) + uTime * vec2(0.004, 0.002);
-            float cirrus = smoothstep(0.56, 0.84, fbm(cUv)) * smoothstep(0.06, 0.38, up) * (1.0 - uClouds * 0.55);
-            vec3 cirrusCol = mix(cloudCol * vec3(0.96, 0.98, 1.04), vec3(1.0, 0.74, 0.52), uGoldenCloud * 0.75);
-            col = mix(col, cirrusCol, cirrus * 0.30);
+            float cirrus = smoothstep(0.54, 0.82, fbm(cUv)) * smoothstep(0.05, 0.36, up) * (1.0 - uClouds * 0.55);
+            vec3 cirrusCol = mix(cloudCol * vec3(0.98, 0.99, 1.04), vec3(1.0, 0.72, 0.46), uGoldenCloud * 0.85);
+            col = mix(col, cirrusCol, cirrus * 0.34);
 
             vec2 uv = dir.xz / max(dir.y, 0.06) * 0.55 + uTime * vec2(0.012, 0.007);
             float n = fbm(uv);
-            // Painterly volumetric self-shadowing: sample cloud density slightly sunward
-            // so cumulus tops catch bright cream sunlight while bellies cool to slate-blue.
+            // Painterly volumetric self-shadowing: sculpted bright sunlit cumulus crowns over cool blue bellies
             float nSun = fbm(uv + uSunDir.xz * 0.14);
             float cover = 0.62 - uClouds * 0.42;
-            float cloud = smoothstep(cover, cover + 0.2, n) * smoothstep(0.05, 0.4, up);
-            float puffShade = clamp((n - nSun) * 2.6 + 0.55, 0.0, 1.0);
-            vec3 cBelly = cloudCol * vec3(0.76, 0.80, 0.88);
-            vec3 cCrown = mix(cloudCol, vec3(1.0, 0.99, 0.96), 0.24) * (1.0 + 0.08 * (1.0 - uClouds));
+            float cloud = smoothstep(cover, cover + 0.18, n) * smoothstep(0.04, 0.36, up);
+            float puffShade = clamp((n - nSun) * 3.0 + 0.56, 0.0, 1.0);
+            vec3 cBelly = cloudCol * vec3(0.68, 0.76, 0.90);
+            vec3 cCrown = mix(cloudCol, vec3(1.0, 0.99, 0.96), 0.38) * (1.04 + 0.10 * (1.0 - uClouds));
             vec3 cCol = mix(cBelly, cCrown, puffShade);
             if (uGoldenCloud > 0.001) {
               float sunRim = pow(max(0.0, dot(dir, uSunDir)), 2.0);
-              cCol = mix(cCol, vec3(1.0, 0.72, 0.46), uGoldenCloud * (0.28 + 0.55 * sunRim));
+              cCol = mix(cCol, vec3(1.0, 0.68, 0.38), uGoldenCloud * (0.34 + 0.62 * sunRim));
             }
-            col = mix(col, cCol, cloud * 0.86);
+            col = mix(col, cCol, cloud * 0.88);
             // lightning blink: t' deck itself flashes white where there's cloud to catch it
             col = mix(col, vec3(1.0), uFlash * 0.6 * cloud);
           }
@@ -1160,9 +1164,13 @@ export class Sky {
 
     // sky colour — mixed in-place in t' module scratch _sky ([22] hoist): update()
     // allocates no Colors, every blend below writes ower t' scratch.
-    if (sunY > 0.25) _sky.copy(SKY.day);
-    else if (sunY > 0) _sky.copy(sunX > 0 ? SKY.dawn : SKY.dusk).lerp(SKY.day, sunY / 0.25);
-    else if (sunY > -0.2) _sky.copy(sunX > 0 ? SKY.dawn : SKY.dusk).lerp(SKY.night, -sunY / 0.2);
+    // Moorstead 3.0: crisp Yorkshire azure day skies & glowing sunsets on Fine/Ultra (Plain untouched!)
+    const dayRef = fine ? SKY_DAY_FINE : SKY.day;
+    const dawnRef = fine ? SKY_DAWN_FINE : SKY.dawn;
+    const duskRef = fine ? SKY_DUSK_FINE : SKY.dusk;
+    if (sunY > 0.25) _sky.copy(dayRef);
+    else if (sunY > 0) _sky.copy(sunX > 0 ? dawnRef : duskRef).lerp(dayRef, sunY / 0.25);
+    else if (sunY > -0.2) _sky.copy(sunX > 0 ? dawnRef : duskRef).lerp(SKY.night, -sunY / 0.2);
     else _sky.copy(SKY.night);
     // precipitation: split into snow (wintry) vs rain, using live feed or deterministic clock
     let { snow: snowFall, rain: rainTarget } = winterPrecip(season, this.liveRain != null ? this.liveRain : null, season ? snowfallIntensity(Date.now(), season) : 0);
@@ -1222,7 +1230,11 @@ export class Sky {
     // sky dome follows t' player; t' zenith deepens by day so there's a proper
     // gradient down to t' horizon.
     this.dome.position.set(playerPos.x, playerPos.y, playerPos.z);
-    this.domeMat.uniforms.topColor.value.copy(_sky).lerp(ZENITH_DEEP, 0.5 * dayness);
+    if (fine) {
+      this.domeMat.uniforms.topColor.value.copy(_sky).lerp(ZENITH_FINE, (0.74 - grey * 0.42) * dayness);
+    } else {
+      this.domeMat.uniforms.topColor.value.copy(_sky).lerp(ZENITH_DEEP, 0.5 * dayness);
+    }
 
     // [22] dawn-glow fog — t' SINGLE owner site for t' final fog colour. At low
     // sun, mist takes t' sun's own colour: misty morns glow amber on t' sunward
@@ -1233,14 +1245,14 @@ export class Sky {
     // to at t' horizon (S1d) — so terrain dissolvin' into fog an' t' sky it
     // meets stay ONE colour, tint or no tint.
     const dawnAmt = Math.min(1, golden) * Math.max(0, Math.min(1, 1 + sunY * 12))
-      * (1 - grey) * this._mistS * 0.35;
+      * (1 - grey) * (fine ? Math.max(0.28, this._mistS) : this._mistS) * 0.42;
     _fogC.copy(_sky);
     if (dawnAmt > 0.001) _fogC.lerp(this.sun.color, dawnAmt);
-    // [D15] Summer haze: on warm, clear summer afternoons the far dale milks out gently
+    // [D15] Summer haze: airy atmospheric blue perspective on Fine (replaces flat grey-white milk!)
     const summerHaze = (season && season.warmth > 0.4)
       ? Math.max(0, (season.warmth - 0.4) / 0.6) * dayness * (1 - grey) * (1 - this.dread)
       : 0;
-    if (summerHaze > 0.01) _fogC.lerp(SUMMER_HAZE, summerHaze * 0.24);
+    if (summerHaze > 0.01) _fogC.lerp(fine ? SUMMER_BLUE_HAZE : SUMMER_HAZE, summerHaze * (fine ? 0.22 : 0.24));
     this.summerHeat = summerHaze;
     this.scene.fog.color.copy(_fogC);
     this.domeMat.uniforms.bottomColor.value.copy(_fogC);
@@ -1332,10 +1344,9 @@ export class Sky {
     cu.uMWB.value.copy(_MW_B0).applyQuaternion(this.stars.quaternion);
     // t' cloud deck blinks white wi' each strike (squared, same easin' as flashLift)
     cu.uFlash.value = this.flash * this.flash;
-    // horizon-band height follows fog thickness: open weather a low haze line (~0.19),
-    // thick fog / dread / t' Great Fog swallow most o' t' sky. Derived frae t' EASED
-    // fogFar so t' dome glides through weather transitions in step wi' t' fog itself.
-    cu.uFogBand.value = Math.min(0.55, Math.max(0.08, 16 / Math.max(1, this.fogFar)));
+    // horizon-band height follows fog thickness: crisp lower horizon on clear Fine skies so blue sky reaches the hills
+    const rawBand = Math.min(0.55, Math.max(0.08, 16 / Math.max(1, this.fogFar)));
+    cu.uFogBand.value = fine ? rawBand * (0.62 + 0.38 * grey) : rawBand;
     // Golden-hour warm cloud underside rim (Fine-only; Plain holds 0)
     const gcVis = (fine && sunY > -0.05) ? Math.min(1, golden) * (1 - grey * 0.55) * (1 - this.dread * 0.6) : 0;
     cu.uGoldenCloud.value = gcVis;

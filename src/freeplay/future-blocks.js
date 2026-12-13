@@ -118,7 +118,8 @@ export function paintFutureAtlas(atlas) {
   if (painted.has(canvas)) return atlas;
   const cell = canvas.width / ATLAS_TILES, uv = tileUV(FUTURE_BLOCKS[0].tile);
   const payload = Math.round((uv[2] - uv[0]) * canvas.width), padding = (cell - payload) / 2;
-  if (canvas.height !== canvas.width || !Number.isInteger(cell) || payload !== PAYLOAD || !Number.isInteger(padding) || padding < 1) {
+  const scale = payload / PAYLOAD;
+  if (canvas.height !== canvas.width || !Number.isInteger(cell) || !Number.isInteger(scale) || scale < 1 || !Number.isInteger(padding) || padding < 1) {
     throw new Error('Unsupported procedural atlas layout');
   }
   const ctx = canvas.getContext('2d');
@@ -126,7 +127,8 @@ export function paintFutureAtlas(atlas) {
     const pixels = futureTilePixels(row.id), patch = ctx.createImageData(cell, cell);
     // Copy nearest edge pixels into every gutter and corner; mips cannot sample a neighbour.
     for (let y = 0; y < cell; y++) for (let x = 0; x < cell; x++) {
-      const sx = Math.max(0, Math.min(PAYLOAD - 1, x - padding)), sy = Math.max(0, Math.min(PAYLOAD - 1, y - padding));
+      const sx = Math.max(0, Math.min(PAYLOAD - 1, Math.floor((x - padding) / scale)));
+      const sy = Math.max(0, Math.min(PAYLOAD - 1, Math.floor((y - padding) / scale)));
       const source = (sx + sy * PAYLOAD) * 4, target = (x + y * cell) * 4;
       patch.data.set(pixels.subarray(source, source + 4), target);
     }
