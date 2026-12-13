@@ -107,10 +107,14 @@ export class FreeplayNpcChat {
       : spec?.mounted ? 'riding a moorland pony down the town lanes'
       : member.state === 'social' ? 'chatting with a neighbour in town'
       : 'strolling around the town';
+    const era = spec?.viking ? 'viking' : '1900';
+    const voice = spec?.viking
+      ? 'Reply naturally in character in 1 or 2 short, friendly, spirited Viking Age (c. 900 AD Danelaw) sentences (family-friendly Norse charm — longships, mead halls, runes, sagas). No stage directions or asterisks.'
+      : 'Reply naturally in character in 1 or 2 short, friendly, lively sentences (family-friendly, Yorkshire moorland charm). No stage directions or asterisks.';
     const ctx = [
       `You are ${name}, a ${role} living in ${this.surroundings(member.pos)} in Moorstead Free Play.`,
       `Right now you are ${stateDesc}.`,
-      'Reply naturally in character in 1 or 2 short, friendly, lively sentences (family-friendly, Yorkshire moorland charm). No stage directions or asterisks.',
+      voice,
       recent ? `Recent chat:\n${recent}` : '',
     ].filter(Boolean).join('\n');
 
@@ -118,7 +122,7 @@ export class FreeplayNpcChat {
     const canTryBrain = Date.now() > this.brainFailedUntil;
     if (canTryBrain) {
       try {
-        const res = await talkGeneric({ name, role, village: 'our town', mood: 'cheerful' }, message, playerName, ctx);
+        const res = await talkGeneric({ name, role, village: 'our town', mood: 'cheerful', era }, message, playerName, ctx, era);
         if (res && typeof res.reply === 'string' && res.reply.trim()) text = res.reply.trim();
       } catch {
         this.brainFailedUntil = Date.now() + 15000;

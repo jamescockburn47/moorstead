@@ -245,6 +245,7 @@ export class HarbourLight {
   constructor(scene, geo, opts = {}) {
     this.scene = scene;
     this.plain = !!opts.plain;
+    this.viking = geo && geo.era === 'viking';
     this.site = siteHarbourLight(geo);
     this.group = new THREE.Group();
     this.group.userData.wow = 'harbourLight';
@@ -267,6 +268,22 @@ export class HarbourLight {
   // but the cache doesn't care) reuses the same geometries/materials.
   _buildTower() {
     const g = this.group;
+    if (this.viking) {
+      // c. 900 AD Norse Coastal Signal Beacon: stone cairn plinth + timber tripod/frame + iron fire-cradle
+      const STONE = 0x6f685c, OAK = 0x563c22, IRON = 0x262422;
+      g.add(setY(box(3.4, 1.2, 3.4, STONE), 0.6));
+      g.add(setY(box(2.6, 1.0, 2.6, STONE), 1.7));
+      for (const [px, pz] of [[-0.85, -0.85], [0.85, -0.85], [-0.85, 0.85], [0.85, 0.85]]) {
+        const post = box(0.32, 6.2, 0.32, OAK);
+        post.position.set(px, 5.2, pz);
+        g.add(post);
+      }
+      g.add(setY(box(2.2, 0.28, 2.2, OAK), 5.0));
+      g.add(setY(box(2.1, 0.32, 2.1, OAK), 8.2));
+      g.add(setY(box(1.5, 0.75, 1.5, IRON), 8.7)); // iron fire-brazier cradle
+      this._lampBaseY = 9.25;
+      return;
+    }
     const STONE = 0x8c8478, WHITE = 0xe8e3d6, IRON = 0x2c2c2c;
     // base: broad stone plinth, two courses
     g.add(setY(box(3.2, 1.2, 3.2, STONE), 0.6));
@@ -293,9 +310,19 @@ export class HarbourLight {
 
   _buildLampAndBeam() {
     const lamp = makeLampMesh();
+    if (this.viking) {
+      lamp.scale.set(2.1, 2.2, 2.1);
+      lamp.material.emissive.setHex(0xff7d1a);
+      lamp.material.emissiveIntensity = 2.6;
+    }
     lamp.position.set(0, this._lampBaseY, 0);
     this.group.add(lamp);
     this.lamp = lamp;
+    if (this.viking) {
+      this.beamGroup = null;
+      this.beam = null;
+      return;
+    }
 
     // the rotating beam assembly: ONE flared blade hinged at the lamp, spun as
     // a group each frame (one yaw write). update() additionally rolls the blade
@@ -319,6 +346,22 @@ export class HarbourLight {
   // (this.disposed short-circuits).
   update(dt, camera, sky) {
     if (this.disposed) return;
+    if (this.viking) {
+      // Coastal signal beacon burns at dusk/night (or dimly smoulders in mist)
+      const night = !!(sky && typeof sky.isNight === 'function' && sky.isNight());
+      const now = Date.now() / 1000;
+      const flicker = 1 + Math.sin(now * 9.3) * 0.14 + Math.sin(now * 16.7) * 0.08;
+      if (this.lamp) {
+        this.lamp.visible = true;
+        this.lamp.scale.set(2.0 * flicker, (night ? 2.6 : 1.4) * flicker, 2.0 * flicker);
+        this.lamp.material.emissiveIntensity = (night ? 2.8 : 1.2) * flicker;
+      }
+      if (this.flare) {
+        this.flare.visible = night;
+        this.flare.position.set(0, this._lampBaseY + 0.3, 0);
+      }
+      return;
+    }
     const night = !!(sky && typeof sky.isNight === 'function' && sky.isNight());
     if (this.lamp) this.lamp.visible = night;
     if (this.beamGroup) this.beamGroup.visible = night;

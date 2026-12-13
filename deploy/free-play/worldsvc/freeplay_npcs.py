@@ -9,6 +9,7 @@ MAX_NPCS = 64
 NPC_ROLES = {
     "villager", "farmer", "blacksmith", "baker", "innkeeper",
     "constable", "stationmaster", "doctor", "child", "rider", "guard",
+    "jarl", "huscarl", "shieldmaiden", "skald", "seeress",
     "sheep", "cow", "pony", "dog",
 }
 NAME_CLEAN = re.compile(r"[^\w \-'\.]")

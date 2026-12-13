@@ -5,16 +5,18 @@ import { Geography, ROSEBERRY, WAINSTONES, KILNS, CASTLE } from './geography.js'
 import { MoorsGeography } from './moorsgeo.js';
 import { stationOrient } from './railpath.js';
 import { innPlan, relCell } from './innplan.js';
+import { isVikingSeed, eraForSeed, ERA_VIKING } from './era.js';
 
 // The real-Moors world id — the seed string main.js uses for the solo world + the shared room
 export const MOORS_SEED = strSeed('t-moors-1900');
-export function isMoorsSeed(seed) { return (seed | 0) === (MOORS_SEED | 0); }
+export function isMoorsSeed(seed) { return (seed | 0) === (MOORS_SEED | 0) || isVikingSeed(seed); }
 
 const IDX = (x, y, z) => x + z * CHUNK + y * CHUNK * CHUNK;
 
 export class Gen {
   constructor(seed) {
     this.seed = seed | 0;
+    this.era = eraForSeed(seed);
     this.geo = isMoorsSeed(seed) ? new MoorsGeography(seed) : new Geography(seed);
 
     // One inn per configured village (innplan.js INN_NAMES), built once at
@@ -103,8 +105,14 @@ export class Gen {
     const wood = this.woodiness(x, z);
     const dale = this.geo.daleness(x, z);
     let p = 0.0002; // bare moor: nigh on nowt
-    if (wood > 0.4 && h < 36) p = 0.06;             // proper woodland
-    else if (wood > 0.25 && dale > 0.35 && h < 34) p = 0.008; // wood edges in t' dales
+    if (this.era === ERA_VIKING) {
+      // c. 900 AD: wilder ancient oak & birch woodland clothing the dales
+      if (wood > 0.30 && h < 37) p = 0.11;
+      else if (wood > 0.18 && dale > 0.25 && h < 35) p = 0.022;
+    } else {
+      if (wood > 0.4 && h < 36) p = 0.06;             // proper woodland
+      else if (wood > 0.25 && dale > 0.35 && h < 34) p = 0.008; // wood edges in t' dales
+    }
     if (hash2i(x, z, this.seed ^ 0x7ee) > p) return 0;
     return 3 + ((hash2i(x, z, this.seed ^ 0x7ef) * 2) | 0);
   }
@@ -139,6 +147,7 @@ export class Gen {
   // (gardens, station yards), wi' t' rare lone specimen gone wild on t' moor.
   // Returns 0 or t' trunk height.
   monkeyPuzzleAt(x, z) {
+    if (this.era === ERA_VIKING) return 0; // exotic Victorian ornamental — absent in 900 AD
     const h = this.geo.height(x, z);
     if (h <= WATER_LEVEL || h > 40) return 0;
     if (this.geo.coastT(x, z) > 0 || this.geo.bogginess(x, z) > 0.4) return 0;
@@ -163,9 +172,12 @@ export class Gen {
     const real = !!this.geo.realWorld;
     const wobX = real ? Math.round(fbm2(z * 0.07 + 2.1, 1.3, 2, this.seed ^ 0xa13) * 3) : 0;
     const wobZ = real ? Math.round(fbm2(x * 0.07 + 5.4, 7.7, 2, this.seed ^ 0xa14) * 3) : 0;
-    const gx = (((x - wobX) % 48) + 48) % 48, gz = (((z - wobZ) % 40) + 40) % 40;
+    const stepX = this.era === ERA_VIKING ? 76 : 48;
+    const stepZ = this.era === ERA_VIKING ? 68 : 40;
+    const gx = (((x - wobX) % stepX) + stepX) % stepX, gz = (((z - wobZ) % stepZ) + stepZ) % stepZ;
     if (gx !== 0 && gz !== 0) return false;
-    if (hash2i(x, z, this.seed ^ 0xa11) < (real ? 0.2 : 0.12)) return false;
+    const gap = this.era === ERA_VIKING ? 0.52 : (real ? 0.2 : 0.12);
+    if (hash2i(x, z, this.seed ^ 0xa11) < gap) return false;
     const onX = gx === 0;
     const h2 = this.geo.height(x + (onX ? 0 : 1), z + (onX ? 1 : 0));
     if (Math.abs(h - h2) > 2) return false;
@@ -527,8 +539,10 @@ export class Gen {
       for (let y = c.deck + 1; y <= top; y++) data[IDX(c.lx, y, c.lz)] = B.AIR;
       data[IDX(c.lx, c.deck, c.lz)] = c.d < 1.4 ? B.GRAVEL : c.d < 2.2 ? B.COBBLE : B.GRASS;
     }
-    this.stampStations(data, cx, cz);
-    this.stampBridges(data, cx, cz);
+    if (this.era !== ERA_VIKING) {
+      this.stampStations(data, cx, cz);
+      this.stampBridges(data, cx, cz);
+    }
     // Inns stamp LAST so the tavern always wins inside its own protected box.
     // Grosmont & Pickering taverns sit hard against their (grand) stations, and
     // the station's platform-clearing was wiping the tavern's door forecourt
@@ -592,22 +606,25 @@ export class Gen {
         const onWall = (ax === OUT || az === OUT);
         const gate = az === OUT && dz > 0 && ax <= 3;   // south gatehouse opening
 
+        const vkWall = this.era === ERA_VIKING ? B.LOG : B.STONEBRICK;
+        const vkKeep = this.era === ERA_VIKING ? B.PLANKS : B.STONEBRICK;
         if (corner) {
-          const th = 17;                                // corner towers, taller
-          for (let y = base + 1; y <= base + th; y++) put(wx, y, wz, B.STONEBRICK);
-          if (((dx + dz) & 1) === 0) put(wx, base + th + 1, wz, B.STONEBRICK); // crenellations
-          if (((dx + dz) & 3) === 0) { put(wx, base + 6, wz, B.WINDOW); put(wx, base + 12, wz, B.WINDOW); }
+          const th = this.era === ERA_VIKING ? 11 : 17; // corner watchtowers
+          for (let y = base + 1; y <= base + th; y++) put(wx, y, wz, vkWall);
+          if (((dx + dz) & 1) === 0) put(wx, base + th + 1, wz, vkWall); // crenellations / palisade spikes
+          if (((dx + dz) & 3) === 0) { put(wx, base + 6, wz, B.WINDOW); if (th > 12) put(wx, base + 12, wz, B.WINDOW); }
           if (dx === 0 || dz === 0) put(wx, base + th, wz, B.LANTERN);
         } else if (gate) {
-          for (let y = base + 5; y <= base + 11; y++) put(wx, y, wz, B.STONEBRICK); // arch over
-          if (ax === 3) { for (let y = base + 1; y <= base + 11; y++) put(wx, y, wz, B.STONEBRICK); put(wx, base + 5, wz, B.LANTERN); }
+          for (let y = base + 5; y <= base + (this.era === ERA_VIKING ? 8 : 11); y++) put(wx, y, wz, vkWall); // arch over
+          if (ax === 3) { for (let y = base + 1; y <= base + (this.era === ERA_VIKING ? 8 : 11); y++) put(wx, y, wz, vkWall); put(wx, base + 5, wz, B.LANTERN); }
         } else if (onWall) {
-          const wh = 9;                                 // curtain wall
-          for (let y = base + 1; y <= base + wh; y++) put(wx, y, wz, B.STONEBRICK);
-          if (((dx + dz) & 1) === 0) put(wx, base + wh + 1, wz, B.STONEBRICK); // merlons
-          else if (dx % 8 === 0 || dz % 8 === 0) put(wx, base + wh + 1, wz, B.LANTERN); // wall lamps
+          const wh = this.era === ERA_VIKING ? 6 : 9; // palisade or stone curtain wall
+          for (let y = base + 1; y <= base + wh; y++) put(wx, y, wz, vkWall);
+          if (((dx + dz) & 1) === 0) put(wx, base + wh + 1, wz, vkWall); // merlons / sharpened stakes
+          else if (dx % 8 === 0 || dz % 8 === 0) put(wx, base + wh + 1, wz, B.LANTERN); // braziers / wall lamps
           if ((dx + dz) % 6 === 0) put(wx, base + wh - 3, wz, B.WINDOW); // arrow slits
         }
+        void vkKeep;
       }
     }
 
@@ -660,21 +677,19 @@ export class Gen {
       const midX = Math.round((fx0 + fx1) / 2), midZ = Math.round((fz0 + fz1) / 2);
       const gableHalf = Math.floor((fz1 - fz0) / 2); // 3 for a 7-deep footprint
       const ridgeY = g + wallH + 1 + gableHalf;       // peak height, constant along x
+      const vk = this.era === ERA_VIKING;
+      const hallWall = vk ? B.PLANKS : B.STONEBRICK;
+      const hallRoof = vk ? B.THATCH : B.SLATE;
       for (let wx = fx0; wx <= fx1; wx++) for (let wz = fz0; wz <= fz1; wz++) {
         const perim = (wx === fx0 || wx === fx1 || wz === fz0 || wz === fz1);
+        const corner = (wx === fx0 || wx === fx1) && (wz === fz0 || wz === fz1);
         const roofY = g + wallH + 1 + (gableHalf - Math.abs(wz - midZ));
         put(wx, g, wz, B.PLANKS); // floor
-        for (let y = g + 1; y <= g + wallH; y++) put(wx, y, wz, perim ? B.STONEBRICK : B.AIR);
-        // flat STONEBRICK ceiling at g+wallH+1 over every INTERIOR cell (the D1
-        // contract); on the two eave rows (wz=fz0/fz1) the slate write below lands
-        // at this same level, so the wall top reads as slate where roof meets wall —
-        // deliberate, still solid, still sealed. The gable loft above the ceiling is
-        // a closed shell, empty air inside.
-        put(wx, g + wallH + 1, wz, B.STONEBRICK);
+        for (let y = g + 1; y <= g + wallH; y++) put(wx, y, wz, perim ? (vk && corner ? B.LOG : hallWall) : B.AIR);
+        put(wx, g + wallH + 1, wz, vk ? B.LOG : B.STONEBRICK);
         for (let y = g + wallH + 2; y < roofY; y++) put(wx, y, wz, B.AIR);
-        // gable-end triangles (short walls, wx=fx0/fx1): solid stone climbing to the ridge
-        if (wx === fx0 || wx === fx1) for (let y = g + wallH + 2; y <= roofY; y++) put(wx, y, wz, B.STONEBRICK);
-        put(wx, roofY, wz, B.SLATE); // slate skin along the gable slope
+        if (wx === fx0 || wx === fx1) for (let y = g + wallH + 2; y <= roofY; y++) put(wx, y, wz, vk ? B.LOG : B.STONEBRICK);
+        put(wx, roofY, wz, vk && wz === midZ ? B.LOG : hallRoof); // timber ridge beam on Viking mead hall
       }
       // door: centred on doorSide, door block at ground+1, clear air at ground+2
       const doorPos = p.doorSide === 'n' ? [midX, fz0] : p.doorSide === 's' ? [midX, fz1]
@@ -709,12 +724,16 @@ export class Gen {
         }
       }
 
-      // chimney: a 1-block RBRICK column at one gable end (fx0), sat ON the ridge
-      // slate (base at ridgeY+1 so the roof skin stays gapless) — stampStations'
-      // chimney idiom, worldgen review 2026-07-03 caught the base overwriting slate.
+      // chimney: Victorian red-brick stack (1900) OR Viking carved dragon-finial smoke-louvre (900 AD)
       {
         const chx = fx0;
-        for (let y = ridgeY + 1; y <= ridgeY + 3; y++) put(chx, y, midZ, B.RBRICK);
+        if (vk) {
+          put(fx0, ridgeY + 1, midZ, B.LOG);
+          put(fx1, ridgeY + 1, midZ, B.LOG);
+          put(midX, ridgeY + 1, midZ, B.LANTERN);
+        } else {
+          for (let y = ridgeY + 1; y <= ridgeY + 3; y++) put(chx, y, midZ, B.RBRICK);
+        }
       }
 
       // --- THE UNDERCROFT: a big multi-room warren carved into the rock below the
@@ -954,6 +973,7 @@ export class Gen {
       if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK && wy > 0 && wy < HEIGHT) data[IDX(lx, wy, lz)] = id;
     };
     const path = this.geo.railPath();
+    if (!path) return;
     const SP = 240, OPEN = 3, ABE = 5, AD = 2;     // half-span, abutment edge, half-depth along t' line
     for (let bk = 1; bk * SP < path.length; bk++) {
       const hsh = ((bk * 2654435761) >>> 0) / 4294967296;
@@ -1186,19 +1206,28 @@ export class Gen {
       if (x >= NX0 - 1 && x <= NX1 + 1 && z >= Z0 - 1 && z <= Z1 + 1) put(x, g, z, ((x * 3 + z) % 4 === 0) ? B.GRASS : B.GRAVEL);
     }
     // the two long nave walls — tall, ruined (jagged tops), with tall pointed-arch lancets
+    const vk = this.era === ERA_VIKING;
     for (const wx of [NX0, NX1]) for (let z = Z0; z <= Z1; z++) {
-      const top = g + 14 - (hash2i(wx, z, this.seed ^ 0xabbe) * 5 | 0);
+      const top = g + (vk ? 9 : 14) - (hash2i(wx, z, this.seed ^ 0xabbe) * (vk ? 4 : 5) | 0);
       const arch = ((z - Z0) % 3 === 1);
-      for (let y = g + 1; y <= top && y < HEIGHT; y++) { if (arch && y >= g + 3 && y <= g + 9) continue; put(wx, y, z, B.STONEBRICK); }
+      for (let y = g + 1; y <= top && y < HEIGHT; y++) { if (arch && y >= g + 3 && y <= g + (vk ? 6 : 9)) continue; put(wx, y, z, B.STONEBRICK); }
     }
-    // the GREAT EAST WINDOW — a soaring arched frame over the sea
-    for (let x = NX0; x <= NX1; x++) for (let y = g + 1; y <= g + 18 && y < HEIGHT; y++) {
-      if (!(x > NX0 && x < NX1 && y >= g + 3 && y <= g + 15)) put(x, y, Z1, B.STONEBRICK);
+    // the GREAT EAST WINDOW — soaring Gothic frame (1900) or burned Streoneshalh stone gable (900 AD)
+    for (let x = NX0; x <= NX1; x++) for (let y = g + 1; y <= g + (vk ? 11 : 18) && y < HEIGHT; y++) {
+      if (!(x > NX0 && x < NX1 && y >= g + 3 && y <= g + (vk ? 8 : 15))) put(x, y, Z1, B.STONEBRICK);
     }
     // west gable — lower, broken
-    for (let x = NX0; x <= NX1; x++) { const top = g + 8 - (hash2i(x, Z0, this.seed ^ 0xabc) * 3 | 0); for (let y = g + 1; y <= top; y++) put(x, y, Z0, B.STONEBRICK); }
-    // four standing crossing-piers down the middle, for drama
-    for (const px of [lm.x - 2, lm.x + 2]) for (const pz of [lm.z - 1, lm.z + 1]) for (let y = g + 1; y <= g + 12 && y < HEIGHT; y++) put(px, y, pz, B.STONEBRICK);
+    for (let x = NX0; x <= NX1; x++) { const top = g + (vk ? 6 : 8) - (hash2i(x, Z0, this.seed ^ 0xabc) * 3 | 0); for (let y = g + 1; y <= top; y++) put(x, y, Z0, B.STONEBRICK); }
+    // standing crossing-piers (1900) or charred oak roof-beams + runic cairn (900 AD)
+    if (vk) {
+      for (const px of [lm.x - 2, lm.x + 2]) for (const pz of [lm.z - 2, lm.z + 2]) {
+        for (let y = g + 1; y <= g + 5 && y < HEIGHT; y++) put(px, y, pz, B.LOG);
+      }
+      for (let y = g + 1; y <= g + 4 && y < HEIGHT; y++) put(lm.x, y, lm.z, B.STONEBRICK);
+      put(lm.x, g + 1, lm.z - 1, B.LANTERN);
+    } else {
+      for (const px of [lm.x - 2, lm.x + 2]) for (const pz of [lm.z - 1, lm.z + 1]) for (let y = g + 1; y <= g + 12 && y < HEIGHT; y++) put(px, y, pz, B.STONEBRICK);
+    }
   }
 
   // The industrial WORKS: Rosedale's calcining kilns (a long bank of arched stone kilns built into
@@ -1217,7 +1246,22 @@ export class Gen {
         for (let y = g + 1; y <= g + 14 && y < HEIGHT; y++) put(x, y, z, B.AIR);
         put(x, g, z, B.GRAVEL);
       }
-      if (s.kind === 'kiln') {
+      if (this.era === ERA_VIKING) {
+        // Viking Bog-Iron Bloomery Hearth: clay/cobble beehive smelting mounds + oak charcoal piles + glowing fire-pit
+        for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+          const r2 = dx * dx + dz * dz;
+          if (r2 <= 4) {
+            const hMound = r2 === 0 ? 4 : r2 <= 2 ? 3 : 2;
+            for (let y = g + 1; y <= g + hMound && y < HEIGHT; y++) put(s.x + dx, y, s.z + dz, B.COBBLE);
+          }
+        }
+        put(s.x, g + 1, s.z - 2, B.LANTERN); // glowing bloomery hearth mouth
+        put(s.x, g + 2, s.z - 2, B.AIR);
+        put(s.x, g + 4, s.z, B.TORCH);       // chimney ember glow
+        // stacked oak charcoal & smith's anvil bench
+        for (let dx = -3; dx <= -2; dx++) for (let dz = 2; dz <= 3; dz++) put(s.x + dx, g + 1, s.z + dz, B.LOG);
+        put(s.x + 3, g + 1, s.z, B.BENCH);
+      } else if (s.kind === 'kiln') {
         // a bank of calcining kilns: a tall stone face with arched draw-holes, the bank rising behind
         for (let dx = -s.hw; dx <= s.hw; dx++) {
           const wx = s.x + dx, arch = ((dx + s.hw) % 3 === 1);
@@ -1306,7 +1350,10 @@ export class Gen {
   stampBuildingColumn(data, lx, lz, x, z, b, g) {
     if (b.type === 'minster') return this.stampMinsterColumn(data, lx, lz, x, z, b, g);
     if (b.type === 'ruin') return this.stampRuinColumn(data, lx, lz, x, z, b, g);
-    const wallMat = b.wall === 'cobble' ? B.COBBLE : b.wall === 'stonebrick' ? B.STONEBRICK : (b.type === 'barn' ? B.PLANKS : B.STONEBRICK);
+    const vk = !!(b.viking || this.era === ERA_VIKING);
+    const wallMat = vk
+      ? (b.wall === 'log' ? B.PLANKS : B.RBRICK) // B.RBRICK is retinted as timber-framed wattle-and-daub in Viking era!
+      : (b.wall === 'cobble' ? B.COBBLE : b.wall === 'stonebrick' ? B.STONEBRICK : (b.type === 'barn' ? B.PLANKS : B.STONEBRICK));
     const onPerim = x === b.x0 || x === b.x1 || z === b.z0 || z === b.z1;
     const corner = (x === b.x0 || x === b.x1) && (z === b.z0 || z === b.z1);
     const midX = Math.floor((b.x0 + b.x1) / 2);
@@ -1314,13 +1361,13 @@ export class Gen {
     // clear t' inside up to t' rafters
     for (let y = g + 1; y <= Math.min(HEIGHT - 1, g + 13); y++) data[IDX(lx, y, lz)] = B.AIR;
     // footings and floor
-    data[IDX(lx, g, lz)] = onPerim ? wallMat : B.PLANKS;
+    data[IDX(lx, g, lz)] = onPerim ? (vk && corner ? B.LOG : wallMat) : B.PLANKS;
     for (let y = g - 1; y > g - 4 && y > 0; y--) {
       if (data[IDX(lx, y, lz)] === B.AIR) data[IDX(lx, y, lz)] = B.DIRT;
     }
 
     if (onPerim) {
-      for (let y = 1; y <= b.wallH; y++) data[IDX(lx, g + y, lz)] = wallMat;
+      for (let y = 1; y <= b.wallH; y++) data[IDX(lx, g + y, lz)] = (vk && corner) ? B.LOG : wallMat;
       // doorway: south wall, middle (barns get a wide north door)
       const doorWall = b.type === 'barn' ? (z === b.z1) : (z === b.z0);
       const doorHere = doorWall && (b.type === 'barn' ? Math.abs(x - midX) <= 1 : (x === midX));
@@ -1329,7 +1376,7 @@ export class Gen {
         data[IDX(lx, g + 2, lz)] = B.AIR;
       } else if (!corner && b.type !== 'barn' && (x + z) % 3 === 0) {
         data[IDX(lx, g + 2, lz)] = B.WINDOW;
-        if (b.type === 'chapel') data[IDX(lx, g + 3, lz)] = B.WINDOW; // tall arched lights
+        if (b.type === 'chapel' && !vk) data[IDX(lx, g + 3, lz)] = B.WINDOW; // tall arched lights
       }
     }
 
@@ -1338,14 +1385,15 @@ export class Gen {
     const roofY = g + b.wallH + 1 + rise;
     if (roofY < HEIGHT) {
       if ((x === b.x0 || x === b.x1) && rise > 0) {
-        // stone gable ends up to t' thatch line
-        for (let y = g + b.wallH + 1; y < roofY && y < HEIGHT; y++) data[IDX(lx, y, lz)] = wallMat;
+        // stone (1900) or oak timber (Viking) gable ends up to roof line
+        for (let y = g + b.wallH + 1; y < roofY && y < HEIGHT; y++) data[IDX(lx, y, lz)] = vk ? B.LOG : wallMat;
       }
-      data[IDX(lx, roofY, lz)] = b.roof === 'slate' ? B.SLATE : b.roof === 'pantile' ? B.ST_RED : B.THATCH;
+      const isRidge = vk && Math.abs((z - b.z0) - (b.z1 - z)) <= 1 && rise > 0;
+      data[IDX(lx, roofY, lz)] = isRidge ? B.LOG : (b.roof === 'slate' ? B.SLATE : b.roof === 'pantile' ? B.ST_RED : B.THATCH);
     }
 
-    // chapel tower at t' north end: square, taller than owt else
-    if (b.type === 'chapel') {
+    // chapel tower at t' north end (1900 only)
+    if (b.type === 'chapel' && !vk) {
       const tx0 = b.x0 + 2, tx1 = b.x1 - 2, tz0 = b.z1 - 2, tz1 = b.z1;
       if (x >= tx0 && x <= tx1 && z >= tz0 && z <= tz1) {
         const tPerim = x === tx0 || x === tx1 || z === tz0 || z === tz1;
@@ -1478,14 +1526,25 @@ export class Gen {
         if (lm.kind !== 'cross') continue;
         if (lm.x < x0 - 2 || lm.x > x0 + CHUNK + 1 || lm.z < z0 - 2 || lm.z > z0 + CHUNK + 1) continue;
         const h = geo.height(lm.x, lm.z);
-        const white = (lm.params && lm.params.white) || /Betty/.test(lm.name);
-        const mat = white ? B.WOOL : B.STONE;
-        put(lm.x, h + 1, lm.z, B.STONE);
-        put(lm.x, h + 2, lm.z, B.STONE);
-        put(lm.x, h + 3, lm.z, mat);
-        put(lm.x + 1, h + 3, lm.z, mat);
-        put(lm.x - 1, h + 3, lm.z, mat);
-        put(lm.x, h + 4, lm.z, mat);
+        if (this.era === ERA_VIKING) {
+          // Carved Norse Runestone & mossy burial howe cairn
+          put(lm.x, h + 1, lm.z, B.STONEBRICK);
+          put(lm.x, h + 2, lm.z, B.STONEBRICK);
+          put(lm.x, h + 3, lm.z, B.STONEBRICK);
+          put(lm.x, h + 4, lm.z, B.STONE);
+          put(lm.x + 1, h + 1, lm.z, B.COBBLE);
+          put(lm.x - 1, h + 1, lm.z, B.COBBLE);
+          put(lm.x, h + 1, lm.z + 1, B.LANTERN);
+        } else {
+          const white = (lm.params && lm.params.white) || /Betty/.test(lm.name);
+          const mat = white ? B.WOOL : B.STONE;
+          put(lm.x, h + 1, lm.z, B.STONE);
+          put(lm.x, h + 2, lm.z, B.STONE);
+          put(lm.x, h + 3, lm.z, mat);
+          put(lm.x + 1, h + 3, lm.z, mat);
+          put(lm.x - 1, h + 3, lm.z, mat);
+          put(lm.x, h + 4, lm.z, mat);
+        }
       }
     }
 

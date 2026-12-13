@@ -240,6 +240,47 @@ function makeGameBoardTexture(game) {
   return new THREE.CanvasTexture(c);
 }
 
+// Viking Mead Hall wall props: bound oak mead barrels, drinking horns, red/gold banner
+function makeMeadWallTexture() {
+  const c = newCanvas(384, 224), x = c.getContext('2d');
+  x.fillStyle = '#26180d'; x.fillRect(0, 0, c.width, c.height);
+  // woven crimson-and-ochre Norse banner in centre
+  x.fillStyle = '#7e241b'; x.fillRect(142, 16, 100, 178);
+  x.strokeStyle = '#d4a34a'; x.lineWidth = 4; x.strokeRect(148, 22, 88, 166);
+  // stylised raven silhouette
+  x.fillStyle = '#181412';
+  x.beginPath(); x.moveTo(192, 66); x.lineTo(160, 104); x.lineTo(182, 104); x.lineTo(192, 134); x.lineTo(202, 104); x.lineTo(224, 104); x.closePath(); x.fill();
+  // oak mead barrels stacked on left & right racks
+  for (const bx of [24, 82, 262, 318]) {
+    x.fillStyle = '#6d4a28'; x.fillRect(bx, 114, 42, 74);
+    x.fillStyle = '#36322f'; x.fillRect(bx, 128, 42, 6); x.fillRect(bx, 164, 42, 6);
+    x.fillStyle = '#8b6238'; x.fillRect(bx + 10, 114, 6, 74);
+  }
+  // hung drinking horns along top rail
+  for (const hx of [46, 98, 286, 336]) {
+    x.beginPath(); x.arc(hx, 64, 22, 0.2, 2.3); x.lineWidth = 8; x.strokeStyle = '#d8cba8'; x.stroke();
+  }
+  return new THREE.CanvasTexture(c);
+}
+
+// Painted Norse round wooden shield with iron boss & rim
+function makeVikingShieldTexture(i = 0) {
+  const c = newCanvas(200, 200), x = c.getContext('2d'), cx = 100, cy = 100;
+  x.clearRect(0, 0, 200, 200);
+  const pals = [['#8f2419', '#e2c574'], ['#1f4b6e', '#e5dec6'], ['#2f5a2c', '#d8a642']];
+  const [c1, c2] = pals[i % pals.length];
+  for (let q = 0; q < 8; q++) {
+    x.beginPath(); x.moveTo(cx, cy);
+    x.arc(cx, cy, 90, q * Math.PI / 4, (q + 1) * Math.PI / 4);
+    x.closePath(); x.fillStyle = q % 2 ? c1 : c2; x.fill();
+  }
+  x.strokeStyle = '#36383c'; x.lineWidth = 10;
+  x.beginPath(); x.arc(cx, cy, 88, 0, Math.PI * 2); x.stroke();
+  x.fillStyle = '#5a5f66'; x.beginPath(); x.arc(cx, cy, 22, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#8a9098'; x.beginPath(); x.arc(cx - 5, cy - 5, 9, 0, Math.PI * 2); x.fill();
+  return new THREE.CanvasTexture(c);
+}
+
 export class InnDecorLayer {
   // player is optional (verify harness constructs with 2 args) — the bragging
   // board simply doesn't build without one; every other prop is unaffected.
@@ -457,7 +498,8 @@ export class InnDecorLayer {
     const wz = inner.z + 0.5 - lat[1] * 0.45;
 
     const rows = gameStatsRows(this.player.gameRecord, formatBrass).slice(0, 4);
-    const lines = ['TAVERN GAMES', ...(rows.length ? rows : ["nowt won nor lost yet."])].slice(0, 5);
+    const vk = this.world?.gen?.era === 'viking';
+    const lines = [vk ? 'MEAD HALL TALLY' : 'TAVERN GAMES', ...(rows.length ? rows : ["nowt won nor lost yet."])].slice(0, 5);
     const tex = makeBoardTexture(lines);
     const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: false, side: THREE.DoubleSide });
     const geo = new THREE.PlaneGeometry(2.2, 1.5);
@@ -503,21 +545,35 @@ export class InnDecorLayer {
       this.scene.add(mesh); this.objects.push(mesh);
     };
 
-    // 1. back-bar bottles + mirror on the servery's far (+lat) wall, facing the hatch
+    const vk = this.world?.gen?.era === 'viking';
+    // 1. back-bar bottles + mirror (1900) OR mead barrels + raven banner (Viking)
     const sv = room('servery');
-    if (sv) wallProp(Math.round((sv.f0 + sv.f1) / 2), sv.l1, 0, -1, fY + 1.7, 2.6, 1.5, makeBackBarTexture(), 'ucProp');
-    // 2. dartboard on the games room's forward wall, facing back into the room
+    if (sv) wallProp(Math.round((sv.f0 + sv.f1) / 2), sv.l1, 0, -1, fY + 1.7, 2.6, 1.5, vk ? makeMeadWallTexture() : makeBackBarTexture(), 'ucProp');
+    // 2. dartboard (1900) OR painted Norse round shield (Viking)
     const gm = room('games');
-    if (gm) wallProp(gm.f1, Math.round((gm.l0 + gm.l1) / 2), -1, 0, fY + 1.9, 0.95, 0.95, makeDartboardTexture(), 'ucProp');
+    if (gm) wallProp(gm.f1, Math.round((gm.l0 + gm.l1) / 2), -1, 0, fY + 1.9, 0.95, 0.95, vk ? makeVikingShieldTexture(0) : makeDartboardTexture(), 'ucProp');
     // 3. a patchwork quilt laid on top of each letting bed (the WOOL block's top
     // face is at world y = floorY+2, so the coverlet sits a hair above it)
     (plan.furnish.beds || []).forEach((b, i) => flatProp(b.f, b.l, fY + 2.03, 0.92, makeQuiltTexture(i), 'ucProp'));
     // 3b. a chalked/inlaid game board on each table top, so a game table reads as a
     // game in play and can't be mistaken for a plain settle
     (par.tables || []).forEach(t => flatProp(t.f, t.l, fY + 2.03, 0.94, makeGameBoardTexture(t.game), 'ucProp'));
-    // 4. a plain-dial tavern clock high on the tap forward wall, beside the range
+    // 4. tavern wall clock (1900) OR second painted round shield (Viking)
     const tap = room('tap');
-    if (tap) wallProp(tap.f1, tap.l1 - 1, -1, 0, fY + 2.5, 0.8, 0.8, makeClockTexture(), 'ucProp');
+    if (tap) wallProp(tap.f1, tap.l1 - 1, -1, 0, fY + 2.5, 0.85, 0.85, vk ? makeVikingShieldTexture(1) : makeClockTexture(), 'ucProp');
+    // 5. Viking exterior heraldic shields flanking the Mead Hall entrance
+    if (vk) {
+      const d = doorWorld(plan);
+      const offX = Math.sin(d.yaw) * 0.08, offZ = Math.cos(d.yaw) * 0.08;
+      for (const side of [-1.25, 1.25]) {
+        const smat = new THREE.MeshBasicMaterial({ map: makeVikingShieldTexture(side < 0 ? 0 : 2), transparent: true });
+        const shield = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85), smat);
+        shield.rotation.y = d.yaw;
+        shield.position.set(d.x + 0.5 + offX - Math.cos(d.yaw) * side, plan.groundY + 2.3, d.z + 0.5 + offZ + Math.sin(d.yaw) * side);
+        shield.frustumCulled = false; shield.userData.ownGeometry = true; shield.userData.ucProp = true;
+        this.scene.add(shield); this.objects.push(shield);
+      }
+    }
   }
 
   clear() {

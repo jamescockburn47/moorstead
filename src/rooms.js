@@ -7,9 +7,14 @@ import { B, I } from './defs.js';
 // with 'moor-free', etc. as more free worlds are added.
 export const FREE_ROOMS = new Set(['bairns-free']);
 
-// Strip the relay's shard suffix: 'bairns-free-2' -> 'bairns-free', 'bairns' -> 'bairns'.
+// Strip the relay's shard suffix & optional '-viking' era suffix:
+// 'bairns-free-2' -> 'bairns-free', 'bairns-viking' -> 'bairns', 'moor-viking' -> 'moor'.
 export function baseRoom(room) {
-  return String(room || '').toLowerCase().replace(/-\d+$/, '');
+  return String(room || '').toLowerCase().replace(/-\d+$/, '').replace(/-viking$/, '');
+}
+
+export function isVikingRoom(room) {
+  return /-viking(?:-\d+)?$/i.test(String(room || ''));
 }
 
 // Is this room (or any shard of it) a relaxed-survival free world?

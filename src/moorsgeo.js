@@ -8,6 +8,7 @@ import { bilinear, blockToGrid } from './geo-grid.js';
 import { buildRailPath, samplePos as rpSample, railInfo as rpInfo } from './railpath.js';
 import { buildRoadNet, roadInfo as rdInfo } from './roadpath.js';
 import { WORKS } from './economy.js';
+import { eraForSeed, ERA_VIKING, eraTownName, eraLandmarkName } from './era.js';
 
 function smoothstep(t) { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); }
 
@@ -39,11 +40,12 @@ const BED_DEPTH = 2;   // full water depth downstream
 export class MoorsGeography {
   constructor(seed = 0) {
     this.seed = seed | 0;
+    this.era = eraForSeed(seed);
     this.realWorld = true;   // a real-OS world: suppresses stylised-only content (wild quarries, spawned folk)
     this.data = data;
     this.colCache = new Map();
     this.villages = data.towns.map(t => ({
-      x: t.x, z: t.z, name: t.name, tier: t.tier,
+      x: t.x, z: t.z, name: t.name, displayName: eraTownName(t.name, this.era), tier: t.tier,
       radius: t.tier === 1 ? 48 : 28, style: 'marker', buildings: [],
       ground: Math.max(this._baseMetresToBlock(t.x, t.z), WATER_LEVEL + 2),
     }));
@@ -426,9 +428,10 @@ export class MoorsGeography {
   }
 
   // ---------- railway (reusing the proven engine, now multi-line) ----------
-  railway() { return this.data.stations.filter(s => s.line === 'moors'); }   // the main line — trains/schedules use this
+  railway() { return this.era === ERA_VIKING ? [] : this.data.stations.filter(s => s.line === 'moors'); }   // the main line — trains/schedules use this
   // every line, resolved to its ordered station coords (by name, so shared stations work)
   railLines() {
+    if (this.era === ERA_VIKING) return (this._lines = []);
     if (this._lines) return this._lines;
     const byName = Object.fromEntries(this.data.stations.map(s => [s.name, s]));
     this._lines = (this.data.lines || []).map(l => {
@@ -503,6 +506,7 @@ export class MoorsGeography {
   // a built spline per line (cached); each splines through its route (stations + coast via),
   // bridges rivers + cardinal-aligns its real stations
   railPaths() {
+    if (this.era === ERA_VIKING) return (this._paths = []);
     if (this._paths) return this._paths;
     const hf = (x, z) => this.height(x, z);
     // lift the deck over rivers AND over open water (so a coast line crossing the Esk estuary
@@ -517,21 +521,26 @@ export class MoorsGeography {
   }
   // the MAIN line's spline (single-path consumers: trains, schedules, ride camera)
   railPath() {
+    if (this.era === ERA_VIKING) return null;
     if (this._path) return this._path;
     const m = this.railPaths().find(p => p.name === 'Whitby & Pickering') || this.railPaths()[0];
-    this._path = m.path;
+    this._path = m ? m.path : null;
     return this._path;
   }
-  samplePos(s) { return rpSample(this.railPath(), s); }
+  samplePos(s) { const p = this.railPath(); return p ? rpSample(p, s) : null; }
   samplePosOn(path, s) { return rpSample(path, s); }
   // nearest track across ALL lines — so the terrain (embankment/bridges/ballast), flora and
   // mob-avoidance treat every line, not just the main one
   railInfo(x, z) {
+    if (this.era === ERA_VIKING) return null;
     let best = null;
     for (const { path } of this.railPaths()) { const ri = rpInfo(path, x, z); if (ri && (!best || ri.d < best.d)) best = ri; }
     return best;
   }
-  nearStation(x, z, r = 8) { return this.data.stations.find(s => Math.hypot(s.x - x, s.z - z) < r) || null; }
+  nearStation(x, z, r = 8) {
+    if (this.era === ERA_VIKING) return null;
+    return this.data.stations.find(s => Math.hypot(s.x - x, s.z - z) < r) || null;
+  }
 
   // ---------- the parish lanes ----------
   // The road network (towns ↔ neighbours + station), built once from the layout and cached —
@@ -569,15 +578,24 @@ export class MoorsGeography {
       for (let x = x0 - clear; x <= x1 + clear; x++) for (let z = z0 - clear; z <= z1 + clear; z++) {
         const ri = this.railInfo(x, z); if (ri && ri.d < 3.5) return null;   // clear of the rails
       }
-      for (const st of this.data.stations) if (Math.abs((x0 + x1) / 2 - st.x) < 13 && Math.abs((z0 + z1) / 2 - st.z) < 13) return null;
+      if (this.era !== ERA_VIKING) {
+        for (const st of this.data.stations) if (Math.abs((x0 + x1) / 2 - st.x) < 13 && Math.abs((z0 + z1) / 2 - st.z) < 13) return null;
+      }
       for (const b of out) if (!(x1 < b.x0 || x0 > b.x1 || z1 < b.z0 || z0 > b.z1)) return null; // no overlap (allow touching)
       return Math.round((lo + hi) / 2);
     };
+    const isViking = this.era === ERA_VIKING;
     const add = (ccx, ccz, w, d, type) => {
       const x0 = Math.round(ccx - (w - 1) / 2), z0 = Math.round(ccz - (d - 1) / 2), x1 = x0 + w - 1, z1 = z0 + d - 1;
       const g = free(x0, z0, x1, z1, type === 'cottage' ? 2 : 3);
       if (g == null) return false;
       const biz = type !== 'cottage';
+      if (isViking) {
+        const wall = biz ? 'log' : 'wattle';
+        const roof = rnd() < 0.72 ? 'thatch' : 'slate';
+        out.push({ x0, z0, x1, z1, g, type, wallH: biz ? 4 : 3, roof, wall, biz, viking: true });
+        return true;
+      }
       const roof = type === 'chapel' ? 'slate' : (rnd() < 0.6 ? 'pantile' : 'slate');
       // `biz` buildings get a sign post + a cleared, levelled doorstep in the dressing pass
       out.push({ x0, z0, x1, z1, g, type, wallH: biz ? 5 : 4, roof, wall: biz ? 'stonebrick' : 'cobble', biz });
@@ -586,13 +604,19 @@ export class MoorsGeography {
     const R = v.radius, hero = v.name === 'Whitby';
     // PLACES OF BUSINESS — every town gets a CHURCH (with tower) and a PUB, then shops; worked out
     // in rings from the centre so they cluster on the high street and the player's led to them.
-    const wanted = [
-      { type: 'chapel', sizes: [[8, 6], [6, 5], [5, 4], [4, 4]] },  // a church (smaller if hemmed in)
-      { type: 'pub', sizes: [[7, 5], [6, 4], [5, 4], [4, 4]] },
-      { type: 'shop', sizes: [[6, 5], [5, 4], [4, 4]] },
-      { type: 'shop', sizes: [[6, 5], [5, 4]] },
-    ];
-    if (hero) for (let i = 0; i < 3; i++) wanted.push({ type: 'shop', sizes: [[7, 5], [6, 5], [5, 4]] });
+    const wanted = isViking
+      ? [
+          { type: 'pub', sizes: [[9, 5], [7, 5], [6, 4]] },          // Jarl's Mead Hall / Longhall
+          { type: 'shop', sizes: [[7, 4], [6, 4], [5, 4]] },         // Smithy / Trader's booth
+          { type: 'shop', sizes: [[6, 4], [5, 4]] },
+        ]
+      : [
+          { type: 'chapel', sizes: [[8, 6], [6, 5], [5, 4], [4, 4]] },  // a church (smaller if hemmed in)
+          { type: 'pub', sizes: [[7, 5], [6, 4], [5, 4], [4, 4]] },
+          { type: 'shop', sizes: [[6, 5], [5, 4], [4, 4]] },
+          { type: 'shop', sizes: [[6, 5], [5, 4]] },
+        ];
+    if (hero) for (let i = 0; i < (isViking ? 2 : 3); i++) wanted.push({ type: 'shop', sizes: [[7, 5], [6, 5], [5, 4]] });
     for (const { type, sizes } of wanted) {
       let done = false;
       for (const [w, d] of sizes) {
@@ -604,12 +628,15 @@ export class MoorsGeography {
           }
       }
     }
-    // TERRACED ROWS — streets every ~6 blocks, cottages set adjacent along the row wherever the
-    // ground's good; the rows break and re-form round water and cliff, so the town hugs the land.
-    const cap = hero ? 44 : (R >= 48 ? 22 : 13);
-    for (let dz = -R; dz <= R && out.length < cap; dz += 6)
-      for (let dx = -R; dx <= R && out.length < cap; dx += 4)
-        add(v.x + dx, v.z + dz, 4, 4, 'cottage');
+    // TERRACED ROWS (1900) or TIMBER LONGHOUSE CLUSTERS (Viking)
+    const cap = isViking
+      ? (hero ? 24 : (R >= 48 ? 14 : 9))
+      : (hero ? 44 : (R >= 48 ? 22 : 13));
+    const stepZ = isViking ? 8 : 6, stepX = isViking ? 7 : 4;
+    const cw = isViking ? 6 : 4, cd = 4;
+    for (let dz = -R; dz <= R && out.length < cap; dz += stepZ)
+      for (let dx = -R; dx <= R && out.length < cap; dx += stepX)
+        add(v.x + dx, v.z + dz, cw, cd, 'cottage');
     v._bld = out;
     return out;
   }
@@ -727,13 +754,14 @@ export class MoorsGeography {
     const rnd = () => { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; };
     const { x, z } = site;
     const blds = [];
-    // farmhouse: ~6x5, cobble walls, slate roof
+    // farmhouse: ~6x5, cobble walls, slate roof (or Norse timber/thatch steading in 900 AD)
+    const isViking = this.era === ERA_VIKING;
     const g0 = Math.round(this.height(x, z));
-    blds.push({ x0: x - 3, x1: x + 3, z0: z - 2, z1: z + 3, g: g0, type: 'farmhouse', wallH: 4, wall: 'cobble', roof: 'slate', biz: false });
+    blds.push({ x0: x - 3, x1: x + 3, z0: z - 2, z1: z + 3, g: g0, type: 'farmhouse', wallH: isViking ? 3 : 4, wall: isViking ? 'wattle' : 'cobble', roof: isViking ? 'thatch' : 'slate', biz: false, viking: isViking });
     // barn: ~5x4, set a few blocks east, planks walls
     const bx = x + 7 + ((rnd() * 3) | 0);
     const bg = Math.round(this.height(bx + 2, z));
-    blds.push({ x0: bx, x1: bx + 5, z0: z - 2, z1: z + 2, g: bg, type: 'barn', wallH: 4, wall: 'cobble', roof: 'slate', biz: false });
+    blds.push({ x0: bx, x1: bx + 5, z0: z - 2, z1: z + 2, g: bg, type: 'barn', wallH: isViking ? 3 : 4, wall: isViking ? 'log' : 'cobble', roof: isViking ? 'thatch' : 'slate', biz: false, viking: isViking });
     // fold: a fenced pen for stock, to the west of the yard
     const fx = x - 12 - ((rnd() * 4) | 0);
     const fg = Math.round(this.height(fx + 4, z));
@@ -1003,13 +1031,14 @@ export class MoorsGeography {
 
   // ---------- naming ----------
   locationName(x, z) {
-    for (const lm of this.data.landmarks) if (lm.kind !== 'causeway' && Math.hypot(x - lm.x, z - lm.z) < 36) return lm.name;
-    for (const v of this.villages) if (Math.hypot(x - v.x, z - v.z) < v.radius + 4) return v.name;
-    if (this.coastT(x, z) > 0.75) return 'T’ North Sea';
-    if (this.coastT(x, z) > 0.02) return 'T’ Heritage Coast';
-    if (this.onRoad(x, z)) return 'Wade’s Causey';
+    const vk = this.era === ERA_VIKING;
+    for (const lm of this.data.landmarks) if (lm.kind !== 'causeway' && Math.hypot(x - lm.x, z - lm.z) < 36) return vk ? eraLandmarkName(lm.name, this.era) : lm.name;
+    for (const v of this.villages) if (Math.hypot(x - v.x, z - v.z) < v.radius + 4) return vk ? eraTownName(v.name, this.era) : v.name;
+    if (this.coastT(x, z) > 0.75) return vk ? 'Norðrsjór' : 'T’ North Sea';
+    if (this.coastT(x, z) > 0.02) return vk ? 'Danelaw Coast' : 'T’ Heritage Coast';
+    if (this.onRoad(x, z)) return vk ? 'Wada’s Stone-Way' : 'Wade’s Causey';
     const rvn = this.riverColumn(x, z);
     if (rvn) return rvn.dale;
-    return this.heightRaw(x, z) >= WATER_LEVEL + 18 ? 'T’ High Moor' : 'T’ Dale';
+    return this.heightRaw(x, z) >= WATER_LEVEL + 18 ? (vk ? 'High Moor' : 'T’ High Moor') : (vk ? 'Dale' : 'T’ Dale');
   }
 }

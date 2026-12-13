@@ -5,6 +5,7 @@ import { B, CHUNK, WATER_LEVEL, isNaturalGround } from './defs.js';
 import { reportQuiet } from './feedback.js';
 import { idHash, innOpen, eveningAtInn, parlourCrowd, parlourSeatFor } from './parlour.js';
 import { moveEntity, boxCollides } from './physics.js';
+import { ERA_VIKING, eraTownName } from './era.js';
 
 // re-exported so existing callers of roster.js's idHash keep working — the
 // hash itself now lives in parlour.js (D3 2026-07-03) so parlour.js can stay
@@ -204,6 +205,7 @@ const RIDE_ROLE_BONUS = {
   drover: 0.26, farmer: 0.20, gentry: 0.22, doctor: 0.18, parson: 0.16, carrier: 0.24, squire: 0.22,
   ostler: 0.26, carter: 0.20, shepherd: 0.16, gamekeeper: 0.18, constable: 0.18,
   'market trader': 0.15, blacksmith: 0.12, postmistress: 0.14, rambler: 0.12,
+  jarl: 0.34, huscarl: 0.30, shieldmaiden: 0.28, skald: 0.22, trader: 0.24, runecarver: 0.16,
 };
 export function ridesThisLeg(npc, from, to, geo) {
   const a = townAnchor(from, geo), b = townAnchor(to, geo);
@@ -213,10 +215,11 @@ export function ridesThisLeg(npc, from, to, geo) {
   const id = (npc && npc.id) || '';
   const u = idHash(id + '|' + from + '>' + to) / 4294967296;   // stable 0..1 for this (id, leg)
   const roleBonus = (npc && RIDE_ROLE_BONUS[npc.role]) || 0;
+  const vikingBonus = (geo && geo.era === ERA_VIKING) ? 0.18 : 0;
   // a gentle distance ramp: a longer haul is a touch more likely to be worth saddling up for,
   // saturating by ~600 blocks so cross-moor treks don't all ride.
   const distBonus = 0.10 * clamp01((dist - RIDE_MIN_DIST) / 520);
-  return u < (RIDE_BASE + roleBonus + distBonus);
+  return u < (RIDE_BASE + roleBonus + vikingBonus + distBonus);
 }
 
 export const PLATFORM_CAP = 2;     // most NPCs allowed to gather on one platform at once (reduced to cut loitering)
@@ -659,60 +662,51 @@ export class RosterClient {
         continue;
       }
       const s = e.data.state;
-      // A committed ride shows the VISIBLE journey, but the BRAIN is the source of truth for where she
-      // should be — a ride must not outlive its leg and strand her loitering at a station. Once ABOARD
-      // (or walking off at 'done') the visible trip finishes past the brain's faster logical arrival;
-      // but a 'wait' that no longer matches a LIVE brain rail leg to the same place is dropped at once —
-      // she never boarded and the brain has moved her on, so she stops hanging about the platform. This
-      // is what stops dozens of stale waits piling up at stations when trains run slower than the brain.
-      if (e.ride) {
-        const matches = s && s.kind === 'rail' && e.ride.line === s.line && e.ride.from === s.fromStn && e.ride.to === s.toStn;
+      const isViking = this.geo && this.geo.era === ERA_VIKING;
+      // In c. 900 AD Viking Age there are NO railways — any brain rail leg becomes an
+      // overland road/pony journey between the two settlements instead.
+      const effState = (isViking && s && s.kind === 'rail')
+        ? { kind: 'walk', from: s.fromStn, to: s.toStn, started: s.dep || nowEff, eta: s.arr || (nowEff + 180) }
+        : s;
+      if (e.ride && !isViking) {
+        const matches = effState && effState.kind === 'rail' && e.ride.line === effState.line && e.ride.from === effState.fromStn && e.ride.to === effState.toStn;
         if (e.ride.phase !== 'wait' || matches) { if (e._pony) this._despawnMount(e); this._driveRail(e, m, dt, rankMap); continue; }
         e.ride = null;                                       // stale wait — fall through to her current brain state
+      } else if (isViking && e.ride) {
+        e.ride = null;
       }
-      if (s && s.kind === 'rail') {                         // commit a NEW ride (only when ride-less)
-        if (e._pony) this._despawnMount(e);                 // off the lane onto the rails — no orphan pony
-        e.ride = { line: s.line, from: s.fromStn, to: s.toStn, phase: 'wait', t: 0,
-                   dep: s.dep != null ? s.dep : null, arr: s.arr != null ? s.arr : null };
+      if (!isViking && effState && effState.kind === 'rail') { // commit a NEW ride (1900 only)
+        if (e._pony) this._despawnMount(e);
+        e.ride = { line: effState.line, from: effState.fromStn, to: effState.toStn, phase: 'wait', t: 0,
+                   dep: effState.dep != null ? effState.dep : null, arr: effState.arr != null ? effState.arr : null };
         this._driveRail(e, m, dt, rankMap);
         continue;
       }
-      if (s && s.kind === 'walk') {
-        const from = townAnchor(s.from, this.geo), to = townAnchor(s.to, this.geo);
+      if (effState && effState.kind === 'walk') {
+        const from = townAnchor(effState.from, this.geo), to = townAnchor(effState.to, this.geo);
         if (from && to) {
-          // reset the lane index when a NEW walk leg starts (changed from/to/started), so she
-          // never resumes a stale waypoint from her last errand. Decide ride-or-walk ONCE per leg
-          // (stable, no per-frame re-roll): saddle a pony up front, or drop a stale one from a past leg.
-          const legKey = s.from + '>' + s.to + '@' + s.started;
+          const legKey = effState.from + '>' + effState.to + '@' + effState.started;
           if (e._roadLeg !== legKey) {
             e._roadLeg = legKey; e._roadI = 0;
-            // resolve the lane ONCE per leg — it's stable for the whole leg. (It was being recomputed
-            // every frame for every walker, and a reverse-stored edge re-allocated a full copy of its
-            // path each time: needless work + GC churn across the moor.)
             e._roadLane = multiHopRoadWaypoints(from, to, this.geo);
-            if (ridesThisLeg(e.data, s.from, s.to, this.geo)) this._spawnMount(e, m.pos);
+            if (ridesThisLeg(e.data, effState.from, effState.to, this.geo)) this._spawnMount(e, m.pos);
             else this._despawnMount(e);
           }
-          // mounted -> drive the PONY along the lane at a trot; the rider follows on her back.
-          // afoot -> drive the rider mob herself, exactly as before.
           const drv = e._pony || m;
           const pace = e._pony ? RIDE_PACE : undefined;
           const lane = e._roadLane;
           if (lane) {
-            // follow the lane: steer to the current waypoint; advance once within a couple of blocks;
-            // past the last waypoint, make for the final `to` anchor (the lane ends near it). `ford`=true
-            // so she wades the beck + steps over the line on foot rather than refusing the crossing.
             let i = e._roadI | 0;
             if (i < lane.length) {
               const wp = lane[i];
               const goal = { x: wp.x, y: surfaceHeight(this.world, this.geo, wp.x, wp.z), z: wp.z };
-              if ((drv.pos.x - wp.x) ** 2 + (drv.pos.z - wp.z) ** 2 < 4) { e._roadI = ++i; }   // ~2 blocks -> next
-              steerWalk(drv, from, goal, s.started, s.eta, nowEff, this.world, this.geo, dt, pace, true);
+              if ((drv.pos.x - wp.x) ** 2 + (drv.pos.z - wp.z) ** 2 < 4) { e._roadI = ++i; }
+              steerWalk(drv, from, goal, effState.started, effState.eta, nowEff, this.world, this.geo, dt, pace, true);
             } else {
-              steerWalk(drv, from, to, s.started, s.eta, nowEff, this.world, this.geo, dt, pace, true);
+              steerWalk(drv, from, to, effState.started, effState.eta, nowEff, this.world, this.geo, dt, pace, true);
             }
           } else {
-            steerWalk(drv, from, to, s.started, s.eta, nowEff, this.world, this.geo, dt, pace, true);   // no lane -> direct (still mounted)
+            steerWalk(drv, from, to, effState.started, effState.eta, nowEff, this.world, this.geo, dt, pace, true);
           }
           if (e._pony) {
             // arrival: the moment the pony reaches the destination anchor she's dismounted on the
@@ -873,12 +867,14 @@ export class RosterClient {
     this._banterBusy = true;
     try {
       const A = eA.mob, B = eB.mob;
-      const home = e => e.data.home || (e.data.state && e.data.state.place) || 'the village';
-      const pa = { name: eA.data.name, role: eA.data.role, village: home(eA), mood: 'content' };
-      const pb = { name: eB.data.name, role: eB.data.role, village: home(eB), mood: 'content' };
+      const era = (this.geo && this.geo.era) || '1900';
+      const eraDesc = era === ERA_VIKING ? 'Danelaw North York Moors c. 900 AD (Viking Age)' : 'North York Moors about 1900';
+      const home = e => eraTownName(e.data.home || (e.data.state && e.data.state.place) || 'the village', era);
+      const pa = { name: eA.data.name, role: eA.data.role, village: home(eA), mood: 'content', era };
+      const pb = { name: eB.data.name, role: eB.data.role, village: home(eB), mood: 'content', era };
       this._faceEachOther(A, B); this._faceEachOther(B, A);
-      const ctxA = `You are ${pa.name}, a ${pa.role} in ${pa.village}. You meet your neighbour ${pb.name}, a ${pb.role}. Greet them or pass ONE brief neighbourly remark — a single short sentence, in character, North York Moors about 1900. No stage directions, no asterisks.`;
-      const r1 = await talkGeneric(pa, `${pb.name} the ${pb.role} stops beside you.`, null, ctxA);
+      const ctxA = `You are ${pa.name}, a ${pa.role} in ${pa.village}. You meet your neighbour ${pb.name}, a ${pb.role}. Greet them or pass ONE brief neighbourly remark — a single short sentence, in character, ${eraDesc}. No stage directions, no asterisks.`;
+      const r1 = await talkGeneric(pa, `${pb.name} the ${pb.role} stops beside you.`, null, ctxA, era);
       if (this._stopped || A.dead || B.dead || !r1 || !r1.reply) return;
       const _nearPlayer = (m) => {
         const p = this.game.player && this.game.player.pos;
@@ -892,8 +888,8 @@ export class RosterClient {
       if (!_banterSpeak(A, r1.reply)) return;   // parish is mid-natter — let this one lapse
       await this._sleep(2800);
       if (this._stopped || A.dead || B.dead) return;
-      const ctxB = `You are ${pb.name}, a ${pb.role} in ${pb.village}. Your neighbour ${pa.name} just said: "${r1.reply}". Reply briefly in character — a single short sentence, North York Moors about 1900. No stage directions, no asterisks.`;
-      const r2 = await talkGeneric(pb, r1.reply, null, ctxB);
+      const ctxB = `You are ${pb.name}, a ${pb.role} in ${pb.village}. Your neighbour ${pa.name} just said: "${r1.reply}". Reply briefly in character — a single short sentence, ${eraDesc}. No stage directions, no asterisks.`;
+      const r2 = await talkGeneric(pb, r1.reply, null, ctxB, era);
       if (!this._stopped && !B.dead && r2 && r2.reply) { this._faceEachOther(B, A); _banterSpeak(B, r2.reply); }
     } catch (e) { reportQuiet('banter', e); /* brain didn't answer — let the natter lapse quietly, but count it on the ledger */ }
     finally {

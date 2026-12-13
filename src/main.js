@@ -16,7 +16,9 @@ import { initMaterials, setSnowLevel, setFrozen, setGlintTime, setWaterTime, set
 import { SunShaftsShader, sunShaftStrength } from './sunshafts.js';
 import { stepGroundWet, stepSpate } from './wetness.js';
 import { stepAccumulation, accumulationTarget, isFrozen, overcastGrey } from './snow.js';
-import { getIconURL, retintAtlasForSeason, getCutoutAtlas } from './textures.js';
+import { getIconURL, retintAtlasForSeason, retintAtlasForEra, getCutoutAtlas } from './textures.js';
+import { ERA_1900, ERA_VIKING, seedForEra, eraForSeed, eraRoomName, eraTownName, VIKING_CAST } from './era.js';
+import { LongshipFleet } from './longship.js';
 import { World } from './world.js';
 import { Player } from './player.js';
 import * as npc from './npc.js';
@@ -788,17 +790,32 @@ class Game {
       warp(target) {
         const geo = G.world && G.world.gen && G.world.gen.geo;
         if (!geo || !G.player) return 'no world loaded';
-        const st = geo.railway().find(s => s.name.toLowerCase() === String(target).toLowerCase());
+        const needle = String(target).toLowerCase();
+        if (needle === 'longship' && G.longships && G.longships.ships.length) {
+          const s = G.longships.ships[G.longships.ships.length - 1];
+          G.player.pos = { x: s.x, y: s.y + 3.5, z: s.z };
+          G.player.vel = { x: 0, y: 0, z: 0 };
+          return `warped to ${s.name} (${Math.round(s.x)}, ${Math.round(s.z)})`;
+        }
+        const st = geo.railway().find(s => s.name.toLowerCase() === needle);
         if (st) {
           G.player.pos = { x: st.x + 0.5, y: geo.height(Math.floor(st.x), Math.floor(st.z)) + 2, z: st.z + 0.5 };
           G.player.vel = { x: 0, y: 0, z: 0 };
           return `warped to ${st.name} (${st.x}, ${st.z})`;
         }
+        const vil = (geo.villages || []).find(v =>
+          v.name.toLowerCase() === needle || (v.displayName && v.displayName.toLowerCase() === needle)
+        );
+        if (vil) {
+          G.player.pos = { x: vil.x + 0.5, y: geo.height(Math.floor(vil.x), Math.floor(vil.z)) + 2, z: vil.z + 0.5 };
+          G.player.vel = { x: 0, y: 0, z: 0 };
+          return `warped to ${vil.displayName || vil.name} (${vil.x}, ${vil.z})`;
+        }
         if (target === 'train' && G.trainState) {
           G.player.pos = { x: G.trainState.x, y: 60, z: G.trainState.z };
           return 'warped above the train';
         }
-        return `unknown target "${target}" — try a station name or "train"`;
+        return `unknown target "${target}" — try a village/station name, "train", or "longship"`;
       },
       // dev: force a season by year phase 0..1 (0.45 = late summer, 0.875 = deep
       // winter), or null to resume real wall-clock time.
@@ -892,15 +909,17 @@ class Game {
   }
 
   // ---------------- world lifecycle ----------------
-  async newWorld() {
+  async newWorld(_unused, era = ERA_1900) {
+    const targetEra = era === ERA_VIKING ? ERA_VIKING : ERA_1900;
     if (this.net) { this.net.disconnect(); this.net = null; }
     this.netActive = false;
     const { clearSave } = await import('./save.js');
-    await clearSave();
-    // The real-Moors c.1900 world is THE world now — a fresh solo world always starts it.
-    // (The old stylised world has been retired, James 2026-07-04.)
-    this.startWorld(strSeed('t-moors-1900'), null, new Map());
+    await clearSave(targetEra);
+    this.startWorld(seedForEra(targetEra), null, new Map());
     this.ensureDaemon();   // thi daemon walks every world wi' thee, solo or shared
+    if (targetEra === ERA_VIKING) {
+      this.ui.toast('<b>c. 900 AD · Danelaw</b> — Welcome to Viking-Age Northumbria! Longships sail off <b>Hvítrbýr</b>; trade in <b>⚖ øre</b>.', 9000);
+    }
   }
 
   // The real-Moors world (c.1900), solo. Reachable via window.game.startMoorsWorld()
@@ -913,18 +932,17 @@ class Game {
     this.ensureDaemon();
   }
 
-  async continueGame() {
+  async continueGame(era = ERA_1900) {
+    const targetEra = era === ERA_VIKING ? ERA_VIKING : ERA_1900;
     const { loadGame, migrateSave } = await import('./save.js');
-    const saved = await loadGame();
-    if (!saved) { this.ui.toast('No saved world found, love.'); return; }
-    // step the save up to the current format; REFUSE a save from a newer build outright —
-    // loading it anyway could quietly corrupt what a newer Moorstead wrote
+    const saved = await loadGame(targetEra);
+    if (!saved) { this.ui.toast(targetEra === ERA_VIKING ? 'No saved Viking world found yet.' : 'No saved world found, love.'); return; }
     const mig = migrateSave(saved);
     if (!mig.ok) {
       this.ui.toast(mig.reason === 'future'
         ? 'This save’s from a <b>newer Moorstead</b> — refresh t’ page to update afore tha carries on.'
         : 'This save’s in a shape t’ game can’t read — best start a fresh world, love.', 9000);
-      this.state = 'title';           // back to the title/new-world flow, save untouched
+      this.state = 'title';
       this.ui.show('titleScreen');
       this.refreshContinue();
       return;
@@ -934,7 +952,7 @@ class Game {
       this.ui.toast('That world&rsquo;s from afore t&rsquo; moors moved &mdash; expect odd seams. A fresh world&rsquo;s best.', 7000);
     }
     this.startWorld(meta.seed, meta, chunks);
-    this.ensureDaemon();   // thi daemon (first pet) is at thi heel in solo worlds an' all
+    this.ensureDaemon();
   }
 
   startWorld(seed, meta, chunks) {
@@ -944,6 +962,9 @@ class Game {
     this.ride = null; // drop any title ride-camera state
     this.moorsPreview = false; // cleared for normal worlds; set by startMoorsWorld()
     this.seed = seed;
+    this.era = eraForSeed(seed);
+    retintAtlasForEra(this.era);
+    this._seasonBucket = -1; // re-apply season tint cleanly on era switch
     this.world = new World(this.scene, seed, chunks);
     // T' held storm lantern counts as a BURNING light to owt that reads world.nearLight
     // (entities.js: lightWarded + spawn gating) — so in thi fist it wards boggarts AND
@@ -984,8 +1005,20 @@ class Game {
     this.quests = new Quests(this);
     this.economy = new Economy(this);
     this.milestones = new Milestones(this);
-    if (this.rails) this.rails.dispose();
-    this.rails = new Rails(this.scene, this.world.gen.geo); // t' permanent way, drawn proper
+    if (this.rails) { this.rails.dispose(); this.rails = null; }
+    if (this.longships) { this.longships.dispose(); this.longships = null; }
+    if (this.era === ERA_VIKING) {
+      this.longships = new LongshipFleet(this.scene, this.world.gen.geo);
+      // Seed the curated Norse cast (Jarl Haldan, Völva Astrid, Skipper Ulf, etc.) across settlements
+      for (const vc of VIKING_CAST) {
+        const v = (this.world.gen.geo.villages || []).find(t => t.name === vc.village);
+        if (!v) continue;
+        const [sx, sz] = this.world.gen.geo.npcSpot(vc.name, v);
+        this.entities.spawnVillager(vc.id, vc.name, sx, sz, v.name, { role: vc.role, roam: vc.roam });
+      }
+    } else {
+      this.rails = new Rails(this.scene, this.world.gen.geo); // t' permanent way, drawn proper
+    }
     if (this.roads) this.roads.dispose();
     this.roads = new RoadLayer(this.scene, this.world, this.world.gen.geo); // t' parish lanes — needs the chunk world for surfaceHeight
     if (this.floraLayer) this.floraLayer.clear();
@@ -1066,6 +1099,19 @@ class Game {
   teardownWorld() {
     if (this.rosterClient) { this.rosterClient.stop(); this.rosterClient = null; }
     if (this.rails) { this.rails.dispose(); this.rails = null; }
+    if (this.longships) { this.longships.dispose(); this.longships = null; }
+    if (this.train) {
+      for (const part of this.train.parts) if (part.group.parent) this.scene.remove(part.group);
+      this.train = null;
+    }
+    if (this.branchTrains) {
+      for (const bt of this.branchTrains) {
+        if (bt.train) for (const part of bt.train.parts) if (part.group.parent) this.scene.remove(part.group);
+      }
+      this.branchTrains = null;
+    }
+    this.trainState = null;
+    this._legGeo = null; this._legs = null;
     if (this.roads) { this.roads.dispose(); this.roads = null; }
     if (this.floraLayer) { this.floraLayer.clear(); this.floraLayer = null; }
     if (this.seasonalLayer) { this.seasonalLayer.clear(); this.seasonalLayer = null; }
@@ -1104,61 +1150,94 @@ class Game {
   // moor on a snowy winter sunrise; the title render branch then flies a slow
   // orbit following the steam train across the moors. Falls back to the plain
   // gradient if it can't load.
-  startTitlePreview() {
+  startTitlePreview(initialIdx = 0) {
     if (this.world || this.titlePreview || this.titlePreviewFailed) return;
     try {
-      this.startWorld(strSeed('t-moors-1900'), null, new Map()); // the real moors world as the backdrop
-      this.state = 'title';        // keep the title up (startWorld switched to 'loading')
-      this.ui.show('titleScreen'); // and its UI (startWorld showed the loading panel)
-      this.titlePreview = true;
-      this.titleT = 0;
-      // the backdrop flips between line+season vignettes, alternating an aerial ORBIT with a
-      // FRONT-of-the-train view, so every line is shown both ways across the loop (driven in frame()).
       const golden  = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.705, lampGlow: 0.72, mist: 0.36, plateTint: [1.06, 1.00, 0.91] };
       const dusk    = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.795, lampGlow: 1.0,  mist: 0.32, plateTint: [1.02, 0.96, 1.05] };
       const summer  = { phase: 0.35,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.34,  lampGlow: 0.16, mist: 0.12, plateTint: [1.04, 1.01, 0.96] };
       const winter  = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.42,  lampGlow: 0.82, mist: 0.20, plateTint: [0.96, 0.99, 1.05] };
+      const vkDusk  = { phase: 0.58,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.72,  lampGlow: 0.92, mist: 0.34, plateTint: [1.08, 0.97, 0.88] };
+      const vkNight = { phase: 0.80,  snow: 0.2, precip: 0, snowing: false, skyTime: 0.82,  lampGlow: 1.0,  mist: 0.28, plateTint: [0.96, 0.98, 1.08] };
       this._titleScenes = [
-        { line: 'Esk Valley', ...golden, cam: 'hero',   label: 'Golden Hour',  caption: 'Eskdale · Golden Hour' },
-        { line: null,         ...dusk,   cam: 'hero',   label: 'Lantern Dusk', caption: 'Goathland · Lantern Dusk' },
-        { line: 'Coast Line', ...summer, cam: 'orbit',  label: 'Whitby Coast', caption: 'Whitby Coast · North Sea Swell' },
-        { line: 'Esk Valley', ...winter, cam: 'hero',   label: 'Deep Winter',  caption: 'Eskdale · Deep Winter' },
+        { era: ERA_VIKING, anchor: 'longship',     ...vkDusk,  cam: 'viking', label: '⚔️ 900 · Hvítrbýr Longship', caption: 'Hvítrbýr · 900 AD Longship Dusk' },
+        { era: ERA_1900,   line: 'Esk Valley',     ...golden,  cam: 'hero',   label: '🚂 1900 · Golden Hour',      caption: 'Eskdale · Golden Hour' },
+        { era: ERA_VIKING, anchor: 'danby',        ...summer,  cam: 'viking', label: '🔥 900 · Danabýr Hall',      caption: 'Danabýr · 900 AD Timber Longhouses' },
+        { era: ERA_1900,   line: null,             ...dusk,    cam: 'hero',   label: '🏮 1900 · Lantern Dusk',     caption: 'Goathland · Lantern Dusk' },
+        { era: ERA_VIKING, anchor: 'whitby-night', ...vkNight, cam: 'viking', label: '✨ 900 · Signal Beacon',     caption: 'Streoneshalh · 900 AD Signal Beacon' },
+        { era: ERA_1900,   line: 'Esk Valley',     ...winter,  cam: 'hero',   label: '❄️ 1900 · Deep Winter',      caption: 'Eskdale · Deep Winter' },
       ];
-      this._titleSceneIdx = 0;
+      this._titleSceneIdx = ((initialIdx % this._titleScenes.length) + this._titleScenes.length) % this._titleScenes.length;
+      const firstScene = this._titleScenes[this._titleSceneIdx];
+      this.startWorld(seedForEra(firstScene.era), null, new Map());
+      this.state = 'title';
+      this.ui.show('titleScreen');
+      this.titlePreview = true;
+      this.titleT = 0;
       this._titleSceneT = 0;
-      this._titleRevealT = null;   // when the current scene finished streaming (gates the fade-in)
-      this._titleRideYaw = null;   // smoothed, low-passed heading for the driver/passenger ride camera
-      this.titleCamY = null;       // re-anchor the orbit height cleanly on (re)start
-      this.sky.time = golden.skyTime;
-      this.sky.forceClear = true;  // keep golden hour & summer skies rich and crisp (winter overrides via stormPrecip)
+      this._titleRevealT = null;
+      this._titleRideYaw = null;
+      this.titleCamY = null;
+      this.sky.time = firstScene.skyTime;
+      this.sky.forceClear = !firstScene.snowing;
       if (this.ui && typeof this.ui.setTitlePlates === 'function') {
         this.ui.setTitlePlates(this._titleScenes, (idx) => this.selectTitleScene(idx));
+        this.ui.setActiveTitlePlate(this._titleSceneIdx, firstScene.era);
       }
-      const geo = this.world.gen.geo;
-      // open down Eskdale (the Esk valley) — Grosmont, where the line drops into the dale
-      const v = (geo.villages && (geo.villages.find(x => x.name === 'Grosmont') || geo.villages.find(x => x.name === 'Glaisdale'))) || geo.village || geo.railway()[0];
-      this.player.pos = { x: v.x + 0.5, y: this.world.gen.height(Math.floor(v.x), Math.floor(v.z)) + 2, z: v.z + 0.5 };
+      this._anchorTitlePreview(firstScene);
     } catch (e) {
       this.titlePreview = false; this.titlePreviewFailed = true;
-      reportQuiet('title-preview', e); // the whole title backdrop just silently degraded to the flat gradient
+      reportQuiet('title-preview', e);
     }
+  }
+
+  _anchorTitlePreview(scene) {
+    const geo = this.world && this.world.gen && this.world.gen.geo;
+    if (!geo || !this.player) return;
+    if (scene.era === ERA_VIKING) {
+      if (scene.anchor === 'longship' && this.longships && this.longships.ships.length) {
+        const s = this.longships.ships[this.longships.ships.length - 1];
+        this.player.pos = { x: s.x, y: WATER_LEVEL + 2, z: s.z };
+        return;
+      }
+      const targetName = scene.anchor === 'danby' ? 'Danby' : 'Whitby';
+      const v = (geo.villages || []).find(x => x.name === targetName) || geo.village;
+      if (v) {
+        this.player.pos = { x: v.x + 0.5, y: this.world.gen.height(Math.floor(v.x), Math.floor(v.z)) + 2, z: v.z + 0.5 };
+        return;
+      }
+    }
+    const v = (geo.villages && (geo.villages.find(x => x.name === 'Grosmont') || geo.villages.find(x => x.name === 'Glaisdale'))) || geo.village || geo.railway()[0];
+    if (v) this.player.pos = { x: v.x + 0.5, y: this.world.gen.height(Math.floor(v.x), Math.floor(v.z)) + 2, z: v.z + 0.5 };
   }
 
   selectTitleScene(idx) {
     if (!this._titleScenes || !this._titleScenes.length) return;
-    this._titleSceneIdx = ((idx % this._titleScenes.length) + this._titleScenes.length) % this._titleScenes.length;
+    const nextIdx = ((idx % this._titleScenes.length) + this._titleScenes.length) % this._titleScenes.length;
+    const ns = this._titleScenes[nextIdx];
+    // Seamless live era switch on the front page: rebuild preview world when toggling 900 AD <-> 1900!
+    if (this.titlePreview && ns.era !== this.era) {
+      const savedScenes = this._titleScenes;
+      this.startWorld(seedForEra(ns.era), null, new Map());
+      this.state = 'title';
+      this.ui.show('titleScreen');
+      this.titlePreview = true;
+      this._titleScenes = savedScenes;
+    }
+    this._titleSceneIdx = nextIdx;
     this._titleSceneT = 0;
     this._titleRevealT = null;
     this.titleCamY = null;
     this._titleRideYaw = null;
     this.rideSmoothYaw = undefined; this.rideYawSet = false;
-    const ns = this._titleScenes[this._titleSceneIdx];
+    this._anchorTitlePreview(ns);
     if (this.sky) {
+      this.sky.time = ns.skyTime;
       this.sky.snowAmount = ns.snowing ? 1 : 0;
       this.sky.forceClear = !ns.snowing;
     }
     if (this.ui && typeof this.ui.setActiveTitlePlate === 'function') {
-      this.ui.setActiveTitlePlate(this._titleSceneIdx);
+      this.ui.setActiveTitlePlate(this._titleSceneIdx, ns.era);
     }
   }
 
@@ -1219,6 +1298,7 @@ class Game {
     const { saveGame, SAVE_VERSION } = await import('./save.js');
     const meta = {
       version: SAVE_VERSION,
+      era: this.era || ERA_1900,
       seed: this.seed,
       player: this.player.serialize(),
       sky: this.sky.serialize(),
@@ -1232,7 +1312,7 @@ class Game {
       strongboxes: [...(this.world.strongboxes || new Map())], // oak strongbox contents, keyed by block coord
       savedAt: Date.now(),
     };
-    await saveGame(meta, this.world.collectModified());
+    await saveGame(meta, this.world.collectModified(), this.era || ERA_1900);
     if (toast) this.ui.toast('World saved. Champion.');
   }
 
@@ -1254,7 +1334,8 @@ class Game {
 
   async refreshContinue() {
     const { hasSave } = await import('./save.js');
-    this.ui.btnContinue.disabled = !(await hasSave());
+    this.ui.btnContinue.disabled = !(await hasSave(ERA_1900));
+    if (this.ui.btnContinueViking) this.ui.btnContinueViking.disabled = !(await hasSave(ERA_VIKING));
   }
 
   // ---------------- input ----------------
@@ -1283,8 +1364,13 @@ class Game {
     ui.feedbackBtn.addEventListener('click', () => this.openFeedback('title'));
     ui.btnFeedbackClose.addEventListener('click', () => ui.show(this.feedbackReturn || 'titleScreen'));
     ui.btnFeedbackSend.addEventListener('click', () => this.sendFeedback());
-    ui.btnNew.addEventListener('click', () => { this.audio.init(); this.newWorld(''); }); // blank → the real moors (v2, the main game)
-    ui.btnShared.addEventListener('click', () => { this.audio.init(); this.joinShared(); });
+    ui.btnNew.addEventListener('click', () => { this.audio.init(); this.newWorld('', ERA_1900); });
+    ui.btnShared.addEventListener('click', () => { this.audio.init(); this.joinShared(ERA_1900); });
+    if (ui.btnNewViking) ui.btnNewViking.addEventListener('click', () => { this.audio.init(); this.newWorld('', ERA_VIKING); });
+    if (ui.btnContinueViking) ui.btnContinueViking.addEventListener('click', () => { this.audio.init(); this.continueGame(ERA_VIKING); });
+    if (ui.btnSharedViking) ui.btnSharedViking.addEventListener('click', () => { this.audio.init(); this.joinShared(ERA_VIKING); });
+    if (ui.btnPreviewViking) ui.btnPreviewViking.addEventListener('click', () => this.selectTitleScene(0));
+    if (ui.btnPreview1900) ui.btnPreview1900.addEventListener('click', () => this.selectTitleScene(1));
     ui.netChatInput.addEventListener('keydown', e => {
       e.stopPropagation();
       if (e.code === 'Enter') {
@@ -2769,7 +2855,7 @@ class Game {
         if (this.entities.lastBuild && performance.now() - this.entities.lastBuild.t < 120000) {
           ctx += '\nThe visitor has been building something on the land near here.';
         }
-        const res = await npc.talkGeneric(persona, text, this.player.name, ctx);
+        const res = await npc.talkGeneric(persona, text, this.player.name, ctx, this.era || ERA_1900);
         this.brainUp = true;
         v.chatLog.push({ who: 'them', text: res.reply });
         if (v.memory) { v.memory.push(text.slice(0, 60)); if (v.memory.length > 4) v.memory.shift(); }
@@ -2789,7 +2875,7 @@ class Game {
     this.ui.chatWaiting = true;
     this.ui.renderChatLog();
     try {
-      const res = await npc.talk(v.charId, text, this.player.name, this.playerId(), this.quests.chatContext(v));
+      const res = await npc.talk(v.charId, text, this.player.name, this.playerId(), this.quests.chatContext(v), this.era || ERA_1900);
       this.brainUp = true;
       v.chatLog.push({ who: 'them', text: res.reply });
       v.tier = res.tier;
@@ -3193,28 +3279,26 @@ class Game {
   }
 
   // ---------------- t' shared moor ----------------
-  async joinShared() {
+  async joinShared(era = ERA_1900) {
+    const targetEra = era === ERA_VIKING ? ERA_VIKING : ERA_1900;
     const { strSeed: ss, hash2i } = await import('./noise.js');
     this.netActive = true;
-    // each group gets its own moor: t' room comes frae thi account
-    // ('moor' = t' original world; owt else gets its own seed an' all)
     await this.refreshAuth();
     let room = ((this.auth && this.auth.room) || 'moor').toLowerCase();
-    // t' warden may walk onto any world — bairns or adults, not just their own
     if (this.isAdmin()) room = (await this.ui.pickWorld(room)) || room;
-    this.netRoom = room;
-    // EVERY shared world now plays the real c.1900 North York Moors. The old stylised
-    // world has been retired (James 2026-07-04): no room falls through to a t-shared-moor:<room>
-    // seed any more, so a custom-invite room can't land on the old terrain. The relay is
-    // seed-agnostic (it only relays per-room edits), so terrain is decided here, client-side.
-    this.startWorld(ss('t-moors-1900'), null, new Map());
-    // folk wake spread across t' villages, same one each visit
+    this.netRoom = eraRoomName(room, targetEra);
+    this.startWorld(seedForEra(targetEra), null, new Map());
     const who = (this.auth && this.auth.acct) || this.devicePid();
     const idx = Math.floor(hash2i(ss(who), 7, 99) * this.world.gen.geo.villages.length);
     this.spawn = this.world.gen.findSpawnAt(idx);
     this.player.pos = { ...this.spawn };
-    this.loadNetStrongboxes(); // thi stashes on this moor, frae this browser's memory (local-only v1)
-    this.ui.toast(`Walking up onto <b>T\u2019 Shared Moor</b> \u2014 tha wakes in <b>${this.spawn.village}</b>. Builds, pockets an\u2019 ventures all keep. <b>T</b> to talk (speech carries ~60m).`, 10000);
+    this.loadNetStrongboxes();
+    const townLabel = eraTownName(this.spawn.village, targetEra);
+    if (targetEra === ERA_VIKING) {
+      this.ui.toast(`<b>⚔️ Shared Viking Moor (c. 900 AD)</b> — Thou wakest in <b>${townLabel}</b>. Builds, hacksilver &amp; longhouses endure across visits. <b>T</b> to speak.`, 10000);
+    } else {
+      this.ui.toast(`Walking up onto <b>T\u2019 Shared Moor</b> \u2014 tha wakes in <b>${townLabel}</b>. Builds, pockets an\u2019 ventures all keep. <b>T</b> to talk (speech carries ~60m).`, 10000);
+    }
     this.enforceBairnRules();
   }
 
@@ -3284,6 +3368,7 @@ class Game {
     const geo = this.world.gen.geo;
     if (this._legGeo === geo) return this._legs;
     const path = geo.railPath();
+    if (!path) { this._legGeo = geo; this._legs = []; return this._legs; }
     const legs = [];
     for (let i = 0; i < path.stationS.length - 1; i++) {
       const len = path.stationS[i + 1] - path.stationS[i];
@@ -4249,7 +4334,9 @@ class Game {
   updateTrainWorld(dt) {
     if (!this.world || this.state === 'loading' || (this.state === 'title' && !this.titlePreview)) return;
     const geo = this.world.gen.geo;
+    if (this.era === ERA_VIKING || !geo.railPath || !geo.railPath()) return;
     const st = geo.railway();
+    if (!st || st.length < 2) return;
     const driving = this.state === 'driving' && this.drive;
     const s = driving
       ? { s: this.drive.s, mode: Math.abs(this.drive.v) > 0.08 ? 'run' : 'dwell', dir: 0, speed: Math.abs(this.drive.v) }
@@ -4414,7 +4501,7 @@ class Game {
   updateBranchTrains(dt) {
     if (!this.world || this.state === 'loading' || (this.state === 'title' && !this.titlePreview)) return;
     const geo = this.world.gen.geo;
-    if (!geo.realWorld || !geo.railPaths) return;
+    if (this.era === ERA_VIKING || !geo.realWorld || !geo.railPaths) return;
     this._ensureBranchTrains();
     const pp = this.player.pos, RAKE = 11.2;
     for (const bt of this.branchTrains) {
@@ -5608,23 +5695,37 @@ class Game {
       if (this.titlePreview && this.world) {
         this.titleT += dt;
         this._titleSceneT += dt;
-        this.updateTrainWorld(dt);   // keep the main-line train running on its schedule
-        this.updateBranchTrains(dt); // …and a train on every branch — the whole network's alive
-        const SCENE_DUR = 18, FADE = 0.65;
-        // flip to the next vignette when this one's had its turn (it's faded out by now — see below)
+        this.updateTrainWorld(dt);   // keep the main-line train running on its schedule (1900)
+        this.updateBranchTrains(dt); // …and branch trains (1900)
+        if (this.longships) this.longships.update(dt, Date.now() / 1000, this.player.pos, this.rippleLayer, null);
+        const SCENE_DUR = 20, FADE = 0.65;
+        // Cycle within the current era unless user clicks another vista pill (so preview stays smooth!)
         if (this._titleSceneT >= SCENE_DUR) {
-          this.selectTitleScene((this._titleSceneIdx + 1) % this._titleScenes.length);
+          const sameEraIdxs = this._titleScenes.map((s, i) => s.era === this.era ? i : -1).filter(i => i >= 0);
+          const curPos = sameEraIdxs.indexOf(this._titleSceneIdx);
+          const nextInEra = sameEraIdxs[(curPos + 1) % sameEraIdxs.length];
+          this.selectTitleScene(nextInEra != null ? nextInEra : (this._titleSceneIdx + 1) % this._titleScenes.length);
         }
         const scene = this._titleScenes[this._titleSceneIdx];
-        // follow THIS scene's train: a named branch (Esk Valley / Coast Line), else the main line (the moors)
-        const br = scene.line ? (this.branchTrains || []).find(b => b.name === scene.line && b.state) : null;
-        const ts = br ? br.state : this.trainState;
-        const ax = ts ? ts.x : this.player.pos.x, az = ts ? ts.z : this.player.pos.z;
-        // Follow the SMOOTH rail deck under the train (not the stepped raw terrain), then damp it —
-        // so the orbit glides over cuttings an' embankments instead of jolting at every gradient.
-        const cs = ts && ts.s && typeof ts.s.s === 'number' ? ts.s.s : null;
-        const anchorY = cs != null ? (br ? this.world.gen.geo.samplePosOn(br.path, cs).deck : this.world.gen.geo.samplePos(cs).deck)
-                                   : this.world.gen.height(Math.floor(ax), Math.floor(az));
+        let ax, az, anchorY;
+        let br = null;
+        if (scene.era === ERA_VIKING) {
+          if (scene.anchor === 'longship' && this.longships && this.longships.ships.length) {
+            const ship = this.longships.ships[this.longships.ships.length - 1];
+            ax = ship.x; az = ship.z; anchorY = WATER_LEVEL + 1.2;
+          } else {
+            ax = this.player.pos.x; az = this.player.pos.z;
+            anchorY = this.world.gen.height(Math.floor(ax), Math.floor(az));
+          }
+        } else {
+          // follow THIS scene's train: a named branch (Esk Valley / Coast Line), else the main line (the moors)
+          br = scene.line ? (this.branchTrains || []).find(b => b.name === scene.line && b.state) : null;
+          const ts = br ? br.state : this.trainState;
+          ax = ts ? ts.x : this.player.pos.x; az = ts ? ts.z : this.player.pos.z;
+          const cs = ts && ts.s && typeof ts.s.s === 'number' ? ts.s.s : null;
+          anchorY = cs != null ? (br ? this.world.gen.geo.samplePosOn(br.path, cs).deck : this.world.gen.geo.samplePos(cs).deck)
+                               : this.world.gen.height(Math.floor(ax), Math.floor(az));
+        }
         this.titleCamY = this.titleCamY == null ? anchorY : this.titleCamY + (anchorY - this.titleCamY) * Math.min(1, dt * 3);
         const gy = this.titleCamY;
         this.player.pos.x = ax; this.player.pos.y = gy + 2; this.player.pos.z = az; // centre everything on the train
@@ -5663,6 +5764,8 @@ class Game {
           setCloudShadow(scene.snowing ? 0 : 0.22);
         }
         if (this.hearthLayer) this.hearthLayer.update(dt, this.player.pos, this.sky.time);
+        if (this.innDecor) this.innDecor.update(dt, this.player.pos, this.sky, lightSeason);
+        if (this.harbourLight) this.harbourLight.update(dt, this.camera, this.sky);
         if (this.summerAir) this.summerAir.update(dt, this.player.pos, lightSeason, this.sky.sol?.dayness ?? 0.6, this.sky.sol?.golden ?? 0.6, scene.precip);
         if (this.rails) this.rails.update(dt, { x: ax, z: az });
         if (this.roads) this.roads.update(dt, { x: ax, z: az }, this.groundWet);
@@ -5701,10 +5804,32 @@ class Game {
           this.camera.position.set(camX, Math.max(gy + elev, groundUnderCam + 13), camZ);
           this.camera.lookAt(ax - Math.sin(a) * 4.5, gy + 2.5, az + Math.cos(a) * 4.5);
         };
+        const vikingCam = () => {
+          const u = Math.max(0, Math.min(1, this._titleSceneT / SCENE_DUR));
+          const ease = u * u * (3 - 2 * u);
+          if (scene.anchor === 'longship') {
+            // Sweeping golden-dusk arc over open sea framing the dragon-prowed Drakkar + Hvítrbýr cliffs behind
+            const a = -0.35 + ease * 0.95;
+            const rad = 16.5 + ease * 3.5;
+            const camX = ax + Math.cos(a) * rad, camZ = az + Math.sin(a) * rad;
+            const camY = WATER_LEVEL + 5.2 + ease * 2.8;
+            this.camera.position.set(camX, camY, camZ);
+            this.camera.lookAt(ax, WATER_LEVEL + 3.4, az);
+          } else {
+            const a = 0.4 + ease * 1.1;
+            const rad = 20 + ease * 6;
+            const camX = ax + Math.cos(a) * rad, camZ = az + Math.sin(a) * rad;
+            const groundUnderCam = this.world.gen.height(Math.floor(camX), Math.floor(camZ));
+            this.camera.position.set(camX, Math.max(gy + 10 + ease * 4, groundUnderCam + 6), camZ);
+            this.camera.lookAt(ax, gy + 3.0, az);
+          }
+        };
         const tm = br ? br.train : this.train;
         const carr = tm && tm.carriage && tm.carriage.group;
         const meshReady = carr && carr.parent;
-        if (scene.cam === 'hero') {
+        if (scene.cam === 'viking') {
+          vikingCam();
+        } else if (scene.cam === 'hero') {
           heroCam();
         } else if (scene.cam === 'front' && meshReady) {
           // THE in-game driver camera (the one players choose riding a train) — it follows the loco
@@ -5766,6 +5891,7 @@ class Game {
       // t' one true train: always running, visible to all
       this.updateTrainWorld(dt);
       this.updateBranchTrains(dt); // …an' a train on every other line — the whole network's alive
+      if (this.longships) this.longships.update(dt, Date.now() / 1000, this.player.pos, this.rippleLayer, this.audio);
       if (this.rails) this.rails.update(dt, this.player.pos);
       if (this.roads) this.roads.update(dt, this.player.pos, this.groundWet);
       if (this.state === 'riding' && this.ride) {
@@ -6441,10 +6567,10 @@ class Game {
         // through t' brain's generic passer-by voice instead.
         const personaHail = m.charId && !(typeof m.charId === 'string' && m.charId.startsWith('pop-'));
         const call = personaHail
-          ? npc.talk(m.charId, hailMsg, this.player.name, this.playerId(), this.quests.chatContext(m))
+          ? npc.talk(m.charId, hailMsg, this.player.name, this.playerId(), this.quests.chatContext(m), this.era || ERA_1900)
           : npc.talkGeneric(
-              { name: m.displayName || m.t.name, role: m.role, village: m.village, mood: moodWord(m.mood == null ? 0.5 : m.mood) },
-              hailMsg, this.player.name, this.quests.chatContext(m)
+              { name: m.displayName || m.t.name, role: m.role, village: m.village, mood: moodWord(m.mood == null ? 0.5 : m.mood), era: this.era || ERA_1900 },
+              hailMsg, this.player.name, this.quests.chatContext(m), this.era || ERA_1900
             );
         call.then(res => {
           this.hailInFlight = false;

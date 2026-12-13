@@ -639,6 +639,21 @@ export const WARDROBE = {
                   extras: [{ kind: 'waistcoat', color: 0x33302a }, { kind: 'apron', color: 0xcac2ae }] },
   child:        { jacket: [0x7a6a4a, 0x5a6a7a, 0x8a5a4a, 0x8a7a5a], legs: [0x4a4438, 0x3f3f4a],
                   extras: [], scaleBase: 0.6 },
+  // ---- c. 900 AD Viking Age / Danelaw Norse roles (all <= 4 extra boxes, natural dyes) ----
+  jarl:         { jacket: [0x7a251d, 0x22415c, 0x6b3a1e], legs: [0x3d3328, 0x342c24],
+                  extras: [{ kind: 'shawl', color: 0x4f4338 }, { kind: 'beltrope', color: 0xb8933e }, { kind: 'helmet', color: 0x5c6066 }] },
+  huscarl:      { jacket: [0x4c4f54, 0x6e2b22, 0x2a4559], legs: [0x39342e, 0x302c26],
+                  extras: [{ kind: 'beltrope', color: 0x5e4228 }, { kind: 'helmet', color: 0x666c72 }] },
+  seeress:      { jacket: [0x263f54, 0x3b2c4a, 0x324738], legs: [0x232d3a, 0x2c2434],
+                  extras: [{ kind: 'skirt', match: 'legs' }, { kind: 'shawl', color: [0x584638, 0x48384e] }, { kind: 'beltrope', color: 0x9e8452 }] },
+  skald:        { jacket: [0x824424, 0x7a5c28, 0x5f3848], legs: [0x453b2e, 0x3a3228],
+                  extras: [{ kind: 'scarf', color: 0x9e7d36 }, { kind: 'beltrope', color: 0x4a3520 }] },
+  shipwright:   { jacket: [0x4e4030, 0x3d4b52], legs: [0x383028],
+                  extras: [{ kind: 'apron', color: 0x5a432c }, { kind: 'beltrope', color: 0x7c6a4a }] },
+  runecarver:   { jacket: [0x524b42, 0x4a463c], legs: [0x38342e],
+                  extras: [{ kind: 'shawl', color: 0x5c4c3a }, { kind: 'beltrope', color: 0x826a44 }] },
+  weaver:       { jacket: [0x6e3a2c, 0x4f5e42, 0x3c4e62], legs: [0x463d34, 0x3d3832],
+                  extras: [{ kind: 'skirt', match: 'legs' }, { kind: 'apron', color: 0xd2c4a2 }, { kind: 'shawl', color: 0x78563c }] },
 };
 
 // every role string the game (or the brain's roster sim) actually uses, mapped
@@ -666,6 +681,11 @@ const ROLE_ALIAS = {
   grocer: 'trader', pedlar: 'trader', tinker: 'trader', chandler: 'trader', shipschandler: 'trader',
   lad: 'child', lass: 'child', boy: 'child', girl: 'child',
   rambler: 'villager', labourer: 'villager',
+  shieldmaiden: 'huscarl', raider: 'huscarl', warrior: 'huscarl', berserker: 'huscarl',
+  volva: 'seeress', spaewife: 'seeress',
+  kaupmadr: 'trader', merchant: 'trader',
+  smidr: 'craftsman', skipper: 'shipwright', steersman: 'shipwright',
+  meadwife: 'weaver',
 };
 
 export function canonicalRole(role) {

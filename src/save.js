@@ -44,9 +44,13 @@ export function migrateSave(saved) {
   return { ok: true, saved };
 }
 
-function openDB() {
+function dbNameForEra(era) {
+  return era === 'viking' ? 'moorcraft-viking' : DB_NAME;
+}
+
+function openDB(era = '1900') {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    const req = indexedDB.open(dbNameForEra(era), DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks');
@@ -67,8 +71,8 @@ function tx(db, store, mode, fn) {
   });
 }
 
-export async function saveGame(meta, chunkMap) {
-  const db = await openDB();
+export async function saveGame(meta, chunkMap, era = '1900') {
+  const db = await openDB(era || (meta && meta.era) || '1900');
   await tx(db, 'meta', 'readwrite', s => s.put(meta, 'game'));
   await tx(db, 'chunks', 'readwrite', s => {
     for (const [k, data] of chunkMap) s.put(data, k);
@@ -76,8 +80,8 @@ export async function saveGame(meta, chunkMap) {
   db.close();
 }
 
-export async function loadGame() {
-  const db = await openDB();
+export async function loadGame(era = '1900') {
+  const db = await openDB(era);
   const meta = await new Promise((resolve, reject) => {
     const t = db.transaction('meta', 'readonly');
     const req = t.objectStore('meta').get('game');
@@ -103,8 +107,8 @@ export async function loadGame() {
   return { meta, chunks };
 }
 
-export async function clearSave() {
-  const db = await openDB();
+export async function clearSave(era = '1900') {
+  const db = await openDB(era);
   await tx(db, 'meta', 'readwrite', s => s.clear());
   await tx(db, 'chunks', 'readwrite', s => s.clear());
   db.close();
@@ -199,8 +203,8 @@ export function spillBox(box) {
   return { drops, brass };
 }
 
-export async function hasSave() {
-  const db = await openDB();
+export async function hasSave(era = '1900') {
+  const db = await openDB(era);
   const meta = await new Promise(resolve => {
     const t = db.transaction('meta', 'readonly');
     const req = t.objectStore('meta').get('game');

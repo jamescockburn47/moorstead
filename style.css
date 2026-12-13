@@ -138,29 +138,126 @@ input.seed:focus { outline: none; border-color: var(--gold); }
 }
 
 #title-screen {
-  /* single screen — brass-framed Victorian launch card on the left, wide-open 3D golden-hour
-     showcase on the right two-thirds */
-  align-items: flex-start; justify-content: center; gap: 6px; padding: 14px 24px 38px 26px; overflow-y: auto;
+  /* Split-Screen Dual-Era Portal: Left = c. 900 AD Viking Age, Open 3D Window in Centre, Right = 1900 Victorian Moors */
+  display: flex; flex-direction: column; align-items: stretch; justify-content: space-between;
+  gap: 8px; padding: 12px 20px 68px; overflow-y: auto;
   background:
-    radial-gradient(ellipse at 65% 45%, rgba(196, 122, 66, 0.32), transparent 58%),
-    linear-gradient(#1a1d26 0%, #2b2936 45%, #4a3a3c 72%, #282c26 100%);
+    radial-gradient(ellipse at 25% 45%, rgba(168, 78, 36, 0.28), transparent 52%),
+    radial-gradient(ellipse at 75% 45%, rgba(196, 132, 66, 0.28), transparent 52%),
+    linear-gradient(#141820 0%, #22232c 48%, #342b29 76%, #1c201b 100%);
 }
 #title-screen.world-shown { background: none; }
-.title-card {
-  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
-  width: 396px; max-width: calc(100vw - 44px);
-  padding: 13px 18px 12px;
-  background: linear-gradient(180deg, rgba(16, 17, 14, 0.85) 0%, rgba(12, 13, 11, 0.80) 100%);
-  border: 1px solid rgba(223, 192, 104, 0.44);
-  border-top: 2px solid rgba(242, 212, 126, 0.80);
-  border-radius: 6px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 244, 214, 0.12);
-  backdrop-filter: blur(8px);
+.title-top {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding-right: 300px; z-index: 4;
 }
-.title-card h1.title { font-size: 31px; letter-spacing: 4.2px; white-space: nowrap; }
-.title-card .title-lede { font-size: 11.8px; line-height: 1.4; }
-.title-card .title-credit { font-size: 11.5px; padding: 4px 10px; }
-.title-card .login-box { gap: 4px; }
+.title-brand {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 3px;
+  padding: 9px 15px 8px; border-radius: 7px;
+  background: rgba(13, 15, 12, 0.72);
+  border: 1px solid rgba(223, 192, 104, 0.36);
+  backdrop-filter: blur(7px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+}
+.title-brand-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.title-brand h1.title { font-size: clamp(24px, 3.6vh, 32px); letter-spacing: 5px; white-space: nowrap; }
+.title-brand .title-credit { font-size: 11px; padding: 3px 9px; margin: 1px 0 0; }
+.title-brand .freeplay-entry { margin: 0; padding: 5px 12px; font-size: 12px; width: auto; }
+
+.era-split-stage {
+  display: grid; grid-template-columns: minmax(270px, 330px) minmax(240px, 1fr) minmax(270px, 330px);
+  align-items: center; gap: 14px; flex: 1; z-index: 4; pointer-events: none;
+}
+.era-card, .era-auth-card, .era-account-pill { pointer-events: auto; }
+.era-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 15px 17px 14px;
+  border-radius: 8px; backdrop-filter: blur(8px);
+  background: linear-gradient(180deg, rgba(16, 17, 15, 0.84) 0%, rgba(12, 13, 12, 0.78) 100%);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(255, 244, 214, 0.10);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.16s ease;
+}
+.era-viking {
+  border: 1px solid rgba(214, 118, 56, 0.50);
+  border-top: 3px solid rgba(232, 134, 62, 0.90);
+}
+.era-1900 {
+  border: 1px solid rgba(223, 192, 104, 0.46);
+  border-top: 3px solid rgba(242, 212, 126, 0.88);
+}
+.era-card.previewing {
+  transform: translateY(-2px);
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.68), 0 0 24px rgba(232, 186, 92, 0.24);
+}
+.era-badge {
+  font-family: Georgia, serif; font-size: 10px; letter-spacing: 1.8px; text-transform: uppercase; font-weight: 700;
+}
+.era-badge-viking { color: #f0a464; }
+.era-badge-1900 { color: #ebd082; }
+.era-title {
+  font-family: Georgia, 'Times New Roman', serif; font-size: 25px; font-weight: normal;
+  letter-spacing: 1.5px; color: #f7efda; line-height: 1.1; margin: 0;
+}
+.era-sub { font-family: Georgia, serif; font-size: 12px; font-style: italic; color: #cbc2ac; }
+.era-desc { font-size: 12px; line-height: 1.45; color: #d8d1be; margin: 2px 0 4px; }
+.era-preview-btn {
+  padding: 6px 12px; border-radius: 99px; font-family: Georgia, serif; font-size: 11.5px;
+  cursor: pointer; color: #efe5cc; background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(223, 192, 104, 0.36); transition: background 0.14s, border-color 0.14s;
+}
+.era-preview-btn:hover { background: rgba(223, 192, 104, 0.22); border-color: #f4d88c; }
+.era-actions { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.era-actions button.mc { width: 100%; margin: 2px 0; padding: 9px 12px; font-size: 13.5px; }
+.mc-viking {
+  background: linear-gradient(180deg, #8b3b22, #5e2414) !important;
+  border-color: #c86f3b !important; color: #fff1dc !important;
+}
+.mc-viking:hover { background: linear-gradient(180deg, #a34729, #712c18) !important; }
+.mc-viking-sec {
+  background: linear-gradient(180deg, #4b382c, #35271e) !important;
+  border-color: rgba(214, 126, 68, 0.45) !important;
+}
+.mc-1900 {
+  background: linear-gradient(180deg, #4e6340, #384a2d) !important;
+  border-color: rgba(223, 192, 104, 0.65) !important; color: #f6f1de !important;
+}
+.mc-1900:hover { background: linear-gradient(180deg, #5d754d, #445937) !important; }
+.mc-1900-sec {
+  background: linear-gradient(180deg, #575043, #403b30) !important;
+}
+
+.era-center-col {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  gap: 8px; align-self: end; padding-bottom: 6px;
+}
+.era-auth-card {
+  width: 310px; max-width: 100%; padding: 12px 15px; border-radius: 8px;
+  background: rgba(14, 16, 13, 0.86); border: 1px solid rgba(223, 192, 104, 0.44);
+  backdrop-filter: blur(8px); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.60);
+  align-items: stretch;
+}
+.era-auth-card input.seed, .era-auth-card button.mc { width: 100%; }
+.era-account-pill {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 7px 14px; border-radius: 7px;
+  background: rgba(13, 15, 12, 0.72); border: 1px solid rgba(223, 192, 104, 0.34);
+  backdrop-filter: blur(6px);
+}
+.era-how-btn {
+  padding: 5px 14px; font-size: 12px; font-weight: 600; color: #ece5d2; cursor: pointer;
+  background: rgba(90, 82, 66, 0.65); border: 1px solid rgba(223, 192, 104, 0.38); border-radius: 4px;
+}
+.era-how-btn:hover { background: rgba(114, 104, 84, 0.82); border-color: #f0d482; }
+.era-account-pill .steads-strip { font-size: 10px; letter-spacing: 1.4px; opacity: 0.8; text-align: center; }
+.era-account-pill .steads-strip a { color: #e8c46a; text-decoration: none; }
+.title-plate-btn.plate-viking { border-color: rgba(232, 134, 62, 0.56); }
+.title-plate-btn.plate-viking.active {
+  background: linear-gradient(180deg, rgba(224, 118, 56, 0.94), rgba(168, 72, 28, 0.94));
+  border-color: #f5b982; color: #fff6ea;
+}
+@media (max-width: 960px) {
+  .title-top { padding-right: 0; }
+  .era-split-stage { grid-template-columns: 1fr; align-items: stretch; }
+}
 .title-crest {
   font-family: Georgia, serif; font-size: 9px; letter-spacing: 2px;
   color: rgba(232, 200, 112, 0.88); text-transform: uppercase;
@@ -170,7 +267,7 @@ input.seed:focus { outline: none; border-color: var(--gold); }
   background: linear-gradient(90deg, rgba(223, 192, 104, 0.75), rgba(223, 192, 104, 0.15) 75%, transparent);
 }
 .title-foot {
-  position: absolute; left: 28px; bottom: 12px; z-index: 3; max-width: 55vw;
+  position: absolute; left: 20px; bottom: 12px; z-index: 3; max-width: 44vw;
   font-size: 10.5px; color: rgba(214, 206, 188, 0.8); text-shadow: 0 1px 3px rgba(0,0,0,0.9);
 }
 /* [37] Bottom-right engraved plate caption + interactive vista switcher */
@@ -315,6 +412,12 @@ input.seed:focus { outline: none; border-color: var(--gold); }
 }
 #title-screen .freeplay-entry:hover { filter: brightness(1.08); }
 #title-screen .freeplay-entry:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+#title-screen .title-brand .freeplay-entry {
+  display: inline-block; width: auto; max-width: none; min-height: 0;
+  margin: 0; padding: 5px 14px; font-size: 12.5px; letter-spacing: 0.6px;
+}
+#title-screen .title-plate-btn { padding: 4px 9px; font-size: 10.5px; }
+#title-screen .title-foot { max-width: 28vw; font-size: 9.5px; }
 #title-screen .login-title, #title-screen .login-who { font-family: Georgia, serif; }
 #title-screen .moors-note {
   max-width: 100%; margin: 2px 0 0; text-align: left;

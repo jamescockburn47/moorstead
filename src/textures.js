@@ -1342,6 +1342,118 @@ export function retintAtlasForSeason(season) {
   tileColorCache.clear();
 }
 
+// ---- Era architectural tile painters (c. 900 AD Viking Age vs c. 1900 Victorian) ----
+// Non-destructive: 1900 restores directly from baseCanvas; Viking paints over the
+// 6 era-distinct architectural tiles (disjoint from SEASON_TILES) + replicates gutters.
+const VIKING_TILE_PAINTERS = {
+  [TILE.SLATE](p) {
+    // Norse turf-and-shingle roof: dark weathered oak shakes + olive moss tufts
+    p.speckle(0x463928, 0.14);
+    for (let row = 0; row < 4; row++) {
+      const y0 = row * 4;
+      p.rect(0, y0, T, 1, shade(0x2d2217, 1));
+      for (let x = ((row % 2) * 2); x < T; x += 4) {
+        p.rect(x, y0 + 1, 1, 3, shade(0x302418, 1));
+      }
+    }
+    p.dots(0x526534, 24); p.dots(0x63783d, 14); p.dots(0x364622, 10);
+  },
+  [TILE.RBRICK](p) {
+    // Timber-framed wattle-and-daub plaster (warm lime-ochre clay + dark oak beams)
+    p.speckle(0xc5b28c, 0.12);
+    p.dots(0xab9770, 22); p.dots(0xd8c9a6, 16);
+    // oak posts, sill, top beam & diagonal brace
+    p.rect(0, 0, T, 2, shade(0x4d3721, 1));
+    p.rect(0, 14, T, 2, shade(0x4d3721, 1));
+    p.rect(0, 0, 2, T, shade(0x4a341e, 1));
+    p.rect(14, 0, 2, T, shade(0x4a341e, 1));
+    for (let i = 2; i < 14; i++) {
+      p.px(i, i, shade(0x5a4026, 0.96));
+      if (i + 1 < 14) p.px(i + 1, i, shade(0x422d19, 0.96));
+    }
+  },
+  [TILE.WINDOW](p) {
+    // Carved oak shutter slit with warm glowing oiled-horn pane
+    p.speckle(0x533c24, 0.12);
+    p.rect(0, 0, T, 2, shade(0x3a2817, 1));
+    p.rect(0, 14, T, 2, shade(0x3a2817, 1));
+    p.rect(0, 0, 3, T, shade(0x47321d, 1));
+    p.rect(13, 0, 3, T, shade(0x47321d, 1));
+    // warm horn/hearth glow inside the narrow embrasure
+    p.rect(4, 3, 8, 10, '#d89b44');
+    p.rect(5, 4, 6, 8, '#f0bb5a');
+    p.rect(6, 5, 4, 5, '#ffe092');
+    // heavy iron vertical bar & oak crossbar
+    p.rect(7, 3, 2, 10, '#3e2c1a');
+    p.rect(4, 7, 8, 1, '#4c3620');
+  },
+  [TILE.BOARD](p) {
+    // Carved Norse rune-board (dark seasoned oak plank with crimson-ochre elder futhark strokes)
+    p.speckle(0x5a4128, 0.12);
+    p.rect(0, 0, T, 1, '#322214'); p.rect(0, 15, T, 1, '#322214');
+    p.rect(0, 0, 1, T, '#322214'); p.rect(15, 0, 1, T, '#322214');
+    // knotwork border & angular rune incisions
+    p.rect(2, 2, 12, 1, '#a9532b'); p.rect(2, 13, 12, 1, '#a9532b');
+    for (const rx of [4, 8, 12]) {
+      p.rect(rx, 4, 1, 8, '#c76c3a');
+      p.px(rx + 1, 5, '#c76c3a'); p.px(rx + 1, 8, '#c76c3a');
+    }
+    p.px(5, 6, '#e29855'); p.px(9, 7, '#e29855');
+  },
+  [TILE.LANTERN](p) {
+    // Wrought-iron Viking fire-brazier with glowing coals & orange flame
+    p.speckle(0x3c342b, 0.14);
+    p.rect(2, 10, 12, 5, '#2b2826'); // iron basket
+    p.rect(4, 11, 8, 3, '#c84b18');  // glowing embers
+    p.rect(5, 4, 6, 7, '#f28c28');   // flame body
+    p.rect(6, 2, 4, 6, '#ffd258');   // flame core
+    p.rect(7, 5, 2, 4, '#fff2b0');   // white-hot heart
+    // iron cage bars
+    p.rect(3, 4, 1, 10, '#22201e'); p.rect(12, 4, 1, 10, '#22201e');
+    p.rect(2, 9, 12, 1, '#3a3632');
+  },
+  [TILE.STONEBRICK](p) {
+    // Weathered moorland dressed stone with carved Norse knotwork / runic band
+    p.speckle(0x6e685d, 0.14);
+    for (const y of [0, 5, 10, 15]) p.rect(0, y, T, 1, shade(0x423e36, 1));
+    p.rect(7, 1, 1, 4, shade(0x423e36, 1));
+    p.rect(3, 6, 1, 4, shade(0x423e36, 1));
+    p.rect(11, 6, 1, 4, shade(0x423e36, 1));
+    p.rect(6, 11, 1, 4, shade(0x423e36, 1));
+    // subtle carved knot-band + lichen
+    for (let x = 2; x < 14; x += 3) {
+      p.px(x, 7, '#8d8576'); p.px(x + 1, 8, '#555046');
+    }
+    p.dots(0x5b6b45, 9);
+  },
+};
+
+let currentAtlasEra = '1900';
+export function retintAtlasForEra(era = '1900') {
+  const next = era === 'viking' ? 'viking' : '1900';
+  if (!atlasCanvas || !baseCanvas || !atlasTexture) { currentAtlasEra = next; return; }
+  if (next === currentAtlasEra) return;
+  currentAtlasEra = next;
+  const ctx = atlasCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = false;
+  for (const [tileId, fn] of Object.entries(VIKING_TILE_PAINTERS)) {
+    const id = +tileId;
+    const cx = (id % ATLAS_TILES) * CELL, cy = Math.floor(id / ATLAS_TILES) * CELL;
+    ctx.clearRect(cx, cy, CELL, CELL);
+    if (next === 'viking') {
+      const [tx, ty] = tilePx(id);
+      fn(new Painter(ctx, tx, ty, 2000 + id * 13));
+      replicateGutters(ctx, atlasCanvas, id);
+    } else {
+      ctx.drawImage(baseCanvas, cx, cy, CELL, CELL, cx, cy, CELL, CELL);
+    }
+  }
+  atlasTexture.needsUpdate = true;
+  if (cutoutAtlasTexture) cutoutAtlasTexture.needsUpdate = true;
+  tileColorCache.clear();
+  iconCache.clear();
+}
+
 // UV rect for a tile: returns [u0, v0, u1, v1] (v0 = bottom),
 // inset to t' 16px payload inside its 24px gutter-padded cell
 export function tileUV(tile) {

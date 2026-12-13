@@ -61,7 +61,7 @@ export async function rosterState() {
 
 // -> {reply, character, trust, tier, events} (throws when offline)
 // context: optional situational knowledge (quests, clues) injected into t' prompt
-export function talk(characterId, message, playerName, playerId, context) {
+export function talk(characterId, message, playerName, playerId, context, era = '1900') {
   return req('/api/talk', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -71,6 +71,7 @@ export function talk(characterId, message, playerName, playerId, context) {
       player_name: playerName || null,
       player_id: playerId || null,
       context: withFacts(message, context),
+      era: era || '1900',
     }),
   });
 }
@@ -78,7 +79,7 @@ export function talk(characterId, message, playerName, playerId, context) {
 // -> {reply, name} (throws when offline). A stateless "passer-by" voice for
 // villagers with no brain character of their own — full AI dialogue, but no
 // stored memory or trust. The persona (name/role/village/mood) is sent each call.
-export function talkGeneric(persona, message, playerName, context) {
+export function talkGeneric(persona, message, playerName, context, era = null) {
   return req('/api/talk/generic', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -90,6 +91,7 @@ export function talkGeneric(persona, message, playerName, context) {
       message,
       player_name: playerName || null,
       context: withFacts(message, context, villagerAffinity(persona.name, persona.village)),
+      era: era || persona.era || '1900',
     }),
   });
 }

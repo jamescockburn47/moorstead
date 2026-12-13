@@ -16,6 +16,7 @@ import {
   PLAYER_OUTFITS, PLAYER_JACKETS, PLAYER_HATS, PLAYER_SKINS, PLAYER_HAIRS,
   validatePlayerLook,
 } from './entities.js';
+import { ERA_VIKING, formatCurrency, eraItemLabel } from './era.js';
 
 // pretty labels for the "Dress thissen" outfit list (period trades)
 const OUTFIT_LABELS = {
@@ -438,21 +439,22 @@ export class UI {
       }
     });
 
-    // ---------- title ----------
+    // ---------- title (Split-Screen Dual-Era Portal: c. 900 AD Viking Age <-> 1900 Victorian Moors) ----------
     this.titleScreen = this.el('div', 'overlay', body); this.titleScreen.id = 'title-screen';
-    const titleCard = this.el('div', 'title-card', this.titleScreen);
-    this.el('div', 'title-crest', titleCard, 'NORTH YORK MOORS &middot; 1900 &middot; LIVE GRAPHICS &amp; AI EDITION');
-    this.el('h1', 'title', titleCard, 'Moorstead 1900');
-    this.el('div', 'title-rule', titleCard);
-    const freeplayEntry = this.el('a', 'freeplay-entry', titleCard, 'Free Play &mdash; Henry &amp; James');
+    const scene = this.el('div', 'title-scene', this.titleScreen);
+    this.flyoverCanvas = this.el('canvas', 'title-flyover', scene);
+    this.el('div', 'title-scrim', scene);
+
+    // Top compact masthead + links
+    const titleTop = this.el('div', 'title-top', this.titleScreen);
+    const titleBrand = this.el('div', 'title-brand', titleTop);
+    this.el('div', 'title-crest', titleBrand, 'THE REAL NORTH YORK MOORS &middot; TWO AGES &middot; ONE LANDSCAPE');
+    const brandRow = this.el('div', 'title-brand-row', titleBrand);
+    this.el('h1', 'title', brandRow, 'Moorstead');
+    const freeplayEntry = this.el('a', 'freeplay-entry', brandRow, 'Free Play &mdash; Henry &amp; James');
     freeplayEntry.href = '/freeplay';
-    this.el('div', 'subtitle', titleCard, 't&rsquo; moor knows thy name');
-    this.el('p', 'title-lede', titleCard,
-      'The real North York Moors of 1900, rebuilt to scale from OS maps &mdash; crofts, ' +
-      'quarries, gleaming steam trains, and a hundred villagers with minds of their own ' +
-      '(a local AI gives every one a voice). Drawn entirely by code &mdash; free, no downloads.');
-    this.el('div', 'title-credit', titleCard, '&#x1F6E0;&#xFE0F; Co-developed &amp; playtested by <b>Henry (8)</b> &amp; <b>James (12)</b>');
-    // Top-right corner links including a clickable "What's New" visual guide
+    this.el('div', 'title-credit', titleBrand, '&#x1F6E0;&#xFE0F; Co-developed &amp; playtested by <b>Henry (8)</b> &amp; <b>James (12)</b>');
+
     const titleLinks = this.el('div', 'title-links', this.titleScreen);
     this.whatsNewBtn = this.el('button', 'about-btn whatsnew-btn', titleLinks, '&#x2726; What&rsquo;s New');
     this.aboutBtn = this.el('a', 'about-btn', titleLinks, 'About');
@@ -460,25 +462,25 @@ export class UI {
     this.feedbackBtn = this.el('button', 'about-btn feedback-btn', titleLinks, 'Feedback &amp; bugs');
     this.btnAdminLink = this.el('button', 'about-btn', titleLinks, 'Admin');
 
-    // "What's New" showcase modal (tells players exactly what changed and how to spot it)
+    // "What's New" showcase modal (highlights Viking Age relaunch + Graphics + Free Play NPCs)
     this.whatsNewOverlay = this.el('div', 'overlay hidden', body);
     const wnPanel = this.el('div', 'panel whatsnew-panel', this.whatsNewOverlay);
     this.el('div', 'inv-title', wnPanel, '&#x2726; What&rsquo;s New in Moorstead');
-    this.el('div', 'muted-note', wnPanel, 'Every upgrade is 100% procedural &mdash; here is what changed and where to spot it:');
+    this.el('div', 'muted-note', wnPanel, 'Now spanning two ages on the exact same North York Moors &mdash; 100% procedural:');
     const wnGrid = this.el('div', 'whatsnew-grid', wnPanel);
     for (const [tag, heading, bodyTxt] of [
+      ['NEW · c. 900 AD', 'Peak Viking Age (Danelaw & Kingdom of Jórvík)',
+        'Play the entire North York Moors a thousand years earlier: zero railways, denser oak forests, timber longhouses, mead halls with heraldic shields, bog-iron bloomeries, runestones, Hacksilver (⚖ øre), and a coastal timber signal beacon.'],
+      ['NEW · Longships', 'Coastal Viking Drakkars & Viking Multiplayer',
+        'Dragon-prowed longships with striped wool sails, 12 shields, dipping oars, stern braziers, and Lur horns sail between Stǫð, Hvítrbýr & Fylingavíkr — plus dedicated Viking Multiplayer rooms!'],
       ['Sky & Light', 'Golden Hour, Volumetric Clouds & Valley Mist',
-        'Watch the front-page sunset or dusk in-game: cumulus clouds now self-shadow in sunlight, copper god rays break through low sun, and luminous mist pools in low dales while moor tops stay crisp.'],
-      ['Night & Villages', 'Baked Amber Lantern Pools & Mullioned Windows',
-        'Walk any village at dusk or night (or switch the title vista to Lantern Dusk): torches and station lamps cast real warm amber pools onto stone and grass, and cottage windows glow with 4-pane candlelight mullions.'],
+        'Self-shadowing cumulus clouds, copper golden-hour sun shafts, valley mist pooling in low dales, baked amber lantern light pools, and 4-pane mullioned candlelight windows.'],
       ['Living Water', 'Weirs, North Sea Surf, Rain-Rings & Wakes',
-        'Visit Whitby Sands for rolling shoreward sea swell and breaking surf foam; watch becks foam over weirs, darken in rain spate, and ripple when wading or rowing a coble.'],
-      ['Textures & Train', 'Yorkshire Ashlar, Wheel-Rut Lanes & Brass NER Loco',
-        'Look closely at village stonework, dappled tree foliage, textured packed-earth lanes, Swaledale sheep horns, grounded shadows, and the gleaming brass-banded NER steam locomotive with glowing headlamp & firebox.'],
-      ['Living Travel', 'Horses on the Lanes & Calm Stations',
-        'Villagers now split errands realistically between parish lanes (riding moorland ponies across multi-village roads) and longer train trips, with strict platform caps so stations stay natural instead of crowding.'],
-      ['Free Play Towns', 'Spawnable Town Folk & Live 4B AI Speech',
-        'In Free Play, press P (or click People) to populate towns you build with 15 roles & animals (including mounted Horse Riders, Constables, Blacksmiths & Guards), then press T near any townsperson to talk via the local 4B AI.'],
+        'Shoreward North Sea swell and breaking surf foam off Whitby/Hvítrbýr, foaming river weirs, rain-spate darkening, concentric raindrop rings, and boat/longship stern wakes.'],
+      ['Living Travel', 'Mounted Riders & Calm Stations',
+        'Villagers ride moorland ponies across multi-village lanes (even more in 900 AD!) while 1900 train stations stay natural with strict platform caps.'],
+      ['Free Play Towns', '20 Spawnable Town Folk (inc. Vikings!) & Local 4B AI',
+        'Press P in Free Play to populate your builds with Victorian & Viking folk (Jarl, Huscarl, Shieldmaiden, Skald, Völva Seeress, Horse Rider & animals), then press T to talk via the local 4B AI.'],
     ]) {
       const card = this.el('div', 'wn-card', wnGrid);
       this.el('div', 'wn-tag', card, tag);
@@ -490,24 +492,33 @@ export class UI {
     this.whatsNewBtn.addEventListener('click', () => this.whatsNewOverlay.classList.remove('hidden'));
     this.whatsNewOverlay.addEventListener('click', (e) => { if (e.target === this.whatsNewOverlay) this.whatsNewOverlay.classList.add('hidden'); });
 
-    this.adminLoginBox = this.el('div', 'admin-login-box hidden', titleCard);
+    // Split-Screen Dual-Era Stage: Left = c. 900 AD Viking Age | Open 3D Window | Right = 1900 Victorian Moors
+    const splitStage = this.el('div', 'era-split-stage', this.titleScreen);
+
+    // ---- LEFT PORTAL: c. 900 AD VIKING AGE ----
+    this.eraCardViking = this.el('div', 'era-card era-viking', splitStage);
+    this.el('div', 'era-badge era-badge-viking', this.eraCardViking, '&#x2694;&#xFE0F; c. 900 AD &middot; DANELAW');
+    this.el('h2', 'era-title', this.eraCardViking, 'Viking Age');
+    this.el('div', 'era-sub', this.eraCardViking, 'Kingdom of J&oacute;rv&iacute;k &middot; Hvítrbýr &amp; Danabýr');
+    this.el('p', 'era-desc', this.eraCardViking,
+      'Wilder oak dales, timber longhouses, mead halls, dragon longships sailing the North Sea, bog-iron bloomeries, runestones, Hacksilver (&oslash;re), and Norse 4B AI folk.');
+    this.btnPreviewViking = this.el('button', 'era-preview-btn', this.eraCardViking, '&#x1F441; Preview 900 AD Live');
+    this.vikingPlayBox = this.el('div', 'era-actions hidden', this.eraCardViking);
+    this.btnSharedViking = this.el('button', 'mc mc-viking', this.vikingPlayBox, '&#x2694;&#xFE0F; Multiplayer &mdash; Viking Moor');
+    this.btnContinueViking = this.el('button', 'mc mc-viking-sec', this.vikingPlayBox, '&#x1F6E1;&#xFE0F; Continue Viking Solo');
+    this.btnNewViking = this.el('button', 'mc mc-viking-sec', this.vikingPlayBox, '&#x26F5; New Viking World');
+
+    // ---- CENTER AUTH / ACCOUNT OVERLAY (between the two portals, unlocked once for BOTH eras) ----
+    const centerCol = this.el('div', 'era-center-col', splitStage);
+    this.adminLoginBox = this.el('div', 'admin-login-box era-auth-card hidden', centerCol);
     this.adminLoginKey = this.el('input', 'seed', this.adminLoginBox);
     this.adminLoginKey.placeholder = 'Warden key';
     this.adminLoginKey.type = 'password';
     this.btnAdminGo = this.el('button', 'mc', this.adminLoginBox, 'Enter as Warden');
     this.adminLoginErr = this.el('div', 'login-err', this.adminLoginBox, '');
-    const scene = this.el('div', 'title-scene', this.titleScreen);
-    this.flyoverCanvas = this.el('canvas', 'title-flyover', scene);
-    this.el('div', 'title-scrim', scene);
-    const steadsStrip = this.el('div', 'steads-strip', titleCard);
-    steadsStrip.innerHTML = 'part of THE STEADS &mdash; '
-      + '<a href="https://www.saltstead.app" rel="noopener">saltstead.app</a> &middot; '
-      + '<a href="https://www.marsstead.app" rel="noopener">marsstead.app</a> &middot; '
-      + '<a href="https://www.steadgames.com" rel="noopener">steadgames.com</a>';
-    steadsStrip.style.cssText = 'font-size:10.5px;letter-spacing:1.6px;opacity:.75;margin:4px 0 2px;text-align:left;';
-    for (const a of steadsStrip.querySelectorAll('a')) a.style.cssText = 'color:#e8c46a;text-decoration:none;';
-    this.loginBox = this.el('div', 'login-box', titleCard);
-    this.el('div', 'login-title', this.loginBox, 'Tha&rsquo;ll need thi invite to settle in Moorstead');
+
+    this.loginBox = this.el('div', 'login-box era-auth-card', centerCol);
+    this.el('div', 'login-title', this.loginBox, 'Choose thy name to enter 900 AD or 1900');
     this.loginCode = this.el('input', 'seed', this.loginBox);
     this.loginCode.placeholder = 'Invite code (like heather-yow-42)';
     this.loginName = this.el('input', 'seed', this.loginBox);
@@ -515,12 +526,12 @@ export class UI {
     this.loginName.maxLength = 24;
     this.btnLogin = this.el('button', 'mc', this.loginBox, 'Come On In');
     this.loginErr = this.el('div', 'login-err', this.loginBox, '');
-    this.loginGuest = this.el('div', 'muted-note login-guest', this.loginBox, 'no invite? <u>play as a passing rambler</u> (villagers won&rsquo;t remember thee proper)');
+    this.loginGuest = this.el('div', 'muted-note login-guest', this.loginBox, 'no invite? <u>play as a passing rambler</u>');
     this.wardenKey = this.el('input', 'seed hidden', this.loginBox);
     this.wardenKey.placeholder = 'Warden key';
     this.btnWarden = this.el('button', 'mc hidden', this.loginBox, 'Enter as Warden');
     this.requestToggle = this.el('div', 'muted-note login-request-toggle', this.loginBox,
-      'want a proper invite? <u>request one</u> (adult shared moor only)');
+      'want a proper invite? <u>request one</u>');
     this.requestBox = this.el('div', 'request-box hidden', this.loginBox);
     this.el('div', 'login-title', this.requestBox, 'Ask for an adult invite');
     this.el('div', 'muted-note', this.requestBox,
@@ -539,14 +550,29 @@ export class UI {
     this.requestErr = this.el('div', 'login-err', this.requestBox, '');
     this.requestOk = this.el('div', 'request-ok hidden', this.loginBox, '');
 
-    this.whoBox = this.el('div', 'login-who hidden', titleCard, '');
+    const accountPill = this.el('div', 'era-account-pill', centerCol);
+    this.whoBox = this.el('div', 'login-who hidden', accountPill, '');
+    this.btnHow = this.el('button', 'era-how-btn', accountPill, 'Ow Ter Play');
+    const steadsStrip = this.el('div', 'steads-strip', accountPill);
+    steadsStrip.innerHTML = 'THE STEADS &mdash; '
+      + '<a href="https://www.saltstead.app" rel="noopener">saltstead</a> &middot; '
+      + '<a href="https://www.marsstead.app" rel="noopener">marsstead</a> &middot; '
+      + '<a href="https://www.steadgames.com" rel="noopener">steadgames</a>';
 
-    this.btnShared = this.el('button', 'mc', titleCard, '&#x1F310; Re-enter Multiplayer &mdash; T&rsquo; Shared Moor');
-    this.btnContinue = this.el('button', 'mc', titleCard, '&#x1F3E1; Re-enter Single-Player');
-    this.btnNew = this.el('button', 'mc', titleCard, '&#x2728; New Single-Player World');
-    this.btnHow = this.el('button', 'mc', titleCard, 'Ow Ter Play');
-    this.el('div', 'moors-note', titleCard, 'No levels to clear, no timer running: Moorstead is a <b>place to live in</b>, not a game to win.');
-    // Bottom-right interactive Vista Switcher + Engraved Plate Caption
+    // ---- RIGHT PORTAL: c. 1900 VICTORIAN MOORS ----
+    this.eraCard1900 = this.el('div', 'era-card era-1900', splitStage);
+    this.el('div', 'era-badge era-badge-1900', this.eraCard1900, '&#x1F682; c. 1900 &middot; VICTORIAN MOORS');
+    this.el('h2', 'era-title', this.eraCard1900, '1900 Moors');
+    this.el('div', 'era-sub', this.eraCard1900, 'North Eastern Railway &middot; Whitby &amp; Eskdale');
+    this.el('p', 'era-desc', this.eraCard1900,
+      'Steam trains on OS-surveyed lines, stone cottages, cosy pubs, moorland ponies, shillings (&#x00A4;), quarries, and a hundred Victorian 4B AI villagers.');
+    this.btnPreview1900 = this.el('button', 'era-preview-btn', this.eraCard1900, '&#x1F441; Preview 1900 Live');
+    this.vicPlayBox = this.el('div', 'era-actions hidden', this.eraCard1900);
+    this.btnShared = this.el('button', 'mc mc-1900', this.vicPlayBox, '&#x1F310; Multiplayer &mdash; 1900 Moor');
+    this.btnContinue = this.el('button', 'mc mc-1900-sec', this.vicPlayBox, '&#x1F3E1; Continue 1900 Solo');
+    this.btnNew = this.el('button', 'mc mc-1900-sec', this.vicPlayBox, '&#x2728; New 1900 World');
+
+    // Bottom Dual-Era Interactive Vista Switcher + Engraved Plate Caption
     const plateDock = this.el('div', 'title-plate-dock', this.titleScreen);
     this.titlePlateCaption = this.el('div', 'title-plate-caption', plateDock, '');
     this.titlePlateBar = this.el('div', 'title-plate-bar', plateDock);
@@ -554,16 +580,21 @@ export class UI {
     this.setTitlePlates = (scenes, onPick) => {
       this.titlePlateBar.innerHTML = '';
       this._plateBtns = scenes.map((sc, i) => {
-        const b = this.el('button', 'title-plate-btn' + (i === 0 ? ' active' : ''), this.titlePlateBar, sc.label || sc.caption);
+        const eraCls = sc.era === 'viking' ? ' plate-viking' : ' plate-1900';
+        const b = this.el('button', 'title-plate-btn' + eraCls + (i === 0 ? ' active' : ''), this.titlePlateBar, sc.label || sc.caption);
         b.type = 'button';
         b.addEventListener('click', () => onPick(i));
         return b;
       });
     };
-    this.setActiveTitlePlate = (idx) => {
+    this.setActiveTitlePlate = (idx, activeEra) => {
       this._plateBtns.forEach((b, i) => b.classList.toggle('active', i === idx));
+      if (this.eraCardViking && this.eraCard1900 && activeEra) {
+        this.eraCardViking.classList.toggle('previewing', activeEra === 'viking');
+        this.eraCard1900.classList.toggle('previewing', activeEra !== 'viking');
+      }
     };
-    this.el('div', 'title-foot', this.titleScreen, 'Procedurally generated &middot; zero external asset files &middot; local 4B AI villagers &middot; <a href="/about.html?tab=security" style="color:#d8b95a">Security &amp; privacy</a>');
+    this.el('div', 'title-foot', this.titleScreen, 'Procedurally generated &middot; zero external asset files &middot; local 4B AI &middot; <a href="/about.html?tab=security" style="color:#d8b95a">Security &amp; privacy</a>');
 
     // ---------- pause ----------
     this.pauseScreen = this.el('div', 'overlay hidden', body);
@@ -1987,6 +2018,8 @@ export class UI {
   setLoggedIn(auth) {
     const loggedIn = !!auth;
     this.loginBox.classList.toggle('hidden', loggedIn);
+    if (this.vikingPlayBox) this.vikingPlayBox.classList.toggle('hidden', !loggedIn);
+    if (this.vicPlayBox) this.vicPlayBox.classList.toggle('hidden', !loggedIn);
     this.btnNew.classList.toggle('hidden', !loggedIn);
     this.btnShared.classList.toggle('hidden', !loggedIn);
     this.btnContinue.classList.toggle('hidden', !loggedIn);
@@ -2041,7 +2074,12 @@ export class UI {
     const survival = !player.creative;
     this.heartsEl.style.visibility = survival ? 'visible' : 'hidden';
     this.hungerEl.style.visibility = survival ? 'visible' : 'hidden';
-    if (this.brassEl && this.game.economy) this.brassEl.textContent = '¤ ' + this.game.economy.format(player.brass);
+    const era = (this.game && this.game.world && this.game.world.gen && this.game.world.gen.era) || '1900';
+    if (this.brassEl && this.game.economy) {
+      this.brassEl.textContent = era === ERA_VIKING
+        ? formatCurrency(Math.floor((player.brass || 0) / 12), ERA_VIKING)
+        : '¤ ' + this.game.economy.format(player.brass);
+    }
 
     // temperature pips
     for (let i = 0; i < 10; i++) {

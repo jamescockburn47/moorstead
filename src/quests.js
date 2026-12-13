@@ -1848,7 +1848,10 @@ export class Quests {
     parts.push(this.croftLine());
 
     // genuine local knowledge, surfaced only when natural
-    const lore = loreFor(villager.t.name, 2, { day: this.game.sky.day, nearTags: this.nearTags(), seed: this.game.seed & 0xff });
+    const lore = loreFor(villager.t.name, 2, {
+      day: this.game.sky.day, nearTags: this.nearTags(), seed: this.game.seed & 0xff,
+      era: this.game.era || '1900',
+    });
     if (lore.length) {
       const intro = 'Things you genuinely know about these moors. Mention one ONLY if the conversation naturally touches on it \u2014 never lecture, never list them, never recite more than one at a time';
       const kidNote = lore.some(l => l.kid) ? ' (you only half-understand these; retell them the way a child would, with total confidence)' : '';

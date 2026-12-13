@@ -758,4 +758,30 @@ export class AudioEngine {
       t0 += dur;
     }
   }
+  // Procedural Norse bronze/cow-horn Lur call for coastal Viking longships (c. 900 AD)
+  lurHorn(vol = 0.22) {
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(520, t0);
+    lp.frequency.linearRampToValueAtTime(980, t0 + 0.5);
+    lp.frequency.exponentialRampToValueAtTime(380, t0 + 2.4);
+    lp.connect(this.master);
+    for (const [ratio, gainMul] of [[1, 0.55], [1.5, 0.26], [2.01, 0.14]]) {
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(138 * ratio, t0);
+      o.frequency.linearRampToValueAtTime(147 * ratio, t0 + 0.35);
+      o.frequency.linearRampToValueAtTime(145 * ratio, t0 + 1.85);
+      o.frequency.exponentialRampToValueAtTime(128 * ratio, t0 + 2.45);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(vol * gainMul, t0 + 0.28);
+      g.gain.setValueAtTime(vol * gainMul * 0.88, t0 + 1.75);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.5);
+      o.connect(g).connect(lp);
+      o.start(t0); o.stop(t0 + 2.55);
+    }
+  }
 }

@@ -6,6 +6,8 @@
 // near: surfaces more readily when t' player's been near this landmark/region
 // kid: true = the holder half-understands it and retells it like a child
 
+import { ERA_VIKING, VIKING_LORE } from './era.js';
+
 export const LORE = [
   // ---- James: sheep, walls, weather, t' working moor ----
   {
@@ -134,8 +136,13 @@ export const LORE = [
 // Pick up to `count` lore entries for this villager, preferring owt relevant
 // to where t' player is or what they're hunting. Deterministic per day so a
 // villager doesn't shuffle facts mid-conversation.
-export function loreFor(name, count, { day = 1, nearTags = [], seed = 0 } = {}) {
+export function loreFor(name, count, { day = 1, nearTags = [], seed = 0, era = '1900' } = {}) {
   const n = (name || '').toLowerCase();
+  if (era === ERA_VIKING) {
+    const offset = (day * 5 + seed + n.length * 3) % VIKING_LORE.length;
+    const rotated = VIKING_LORE.slice(offset).concat(VIKING_LORE.slice(0, offset));
+    return rotated.slice(0, count).map(text => ({ holders: [n], near: null, text }));
+  }
   const mine = LORE.filter(l => l.holders.some(h => n.includes(h)));
   if (!mine.length) return [];
   const relevant = mine.filter(l => l.near && nearTags.includes(l.near));

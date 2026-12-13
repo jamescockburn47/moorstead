@@ -20,6 +20,7 @@
 // BACK and on -LAT, which keeps its corners clear of the running line (on the live
 // Grosmont seed the rail clips the back/-lat diagonal).
 import { mulberry32, strSeed } from './noise.js';
+import { eraHallName } from './era.js';
 
 export const PARLOUR_H = 5;    // main-level interior clear height, blocks (y4..y8 over the floor)
 const MAIN_FLOOR_Y = 3;        // world y the main undercroft floor sits at (well clear of bedrock y=0)
@@ -99,8 +100,9 @@ const VAULT = {
 };
 
 export function innPlan(geo, villageName, seed) {
-  const name = INN_NAMES[villageName];
-  if (!name) return null;
+  const baseName = INN_NAMES[villageName];
+  if (!baseName) return null;
+  const name = eraHallName(villageName, baseName, geo.era);
   const v = geo.villages.find(vv => vv.name === villageName);
   if (!v) return null;
 

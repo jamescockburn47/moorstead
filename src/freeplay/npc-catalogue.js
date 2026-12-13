@@ -26,6 +26,16 @@ export const NPC_CATALOGUE = Object.freeze([
     description: 'Rides a moorland pony down your streets and roads at a lively trot.' },
   { id: 'guard', name: 'Castle Guard', category: 'folk', wardrobe: 'gamekeeper', speed: 1.75, radius: 30,
     description: 'Watchful sentinel who patrols castle walls, gates, and fortifications.' },
+  { id: 'jarl', name: 'Viking Jarl', category: 'folk', wardrobe: 'jarl', speed: 1.6, radius: 24, viking: true,
+    description: 'Norse chieftain in fur cloak and helm who holds court over your longhouses.' },
+  { id: 'huscarl', name: 'Viking Huscarl', category: 'folk', wardrobe: 'huscarl', speed: 1.85, radius: 34, viking: true,
+    description: 'Oath-sworn Norse warrior patrolling gates, timber walls, and harbours.' },
+  { id: 'shieldmaiden', name: 'Shieldmaiden', category: 'folk', wardrobe: 'huscarl', speed: 1.9, radius: 34, viking: true,
+    description: 'Fearless Norse shield-warrior keeping sharp watch over town and coast.' },
+  { id: 'skald', name: 'Norse Skald', category: 'folk', wardrobe: 'skald', speed: 1.55, radius: 26, viking: true,
+    description: 'Travelling Viking poet singing sagas of sea voyages and great halls.' },
+  { id: 'seeress', name: 'Völva Seeress', category: 'folk', wardrobe: 'seeress', speed: 1.4, radius: 22, viking: true,
+    description: 'Wise Norse rune-reader who speaks in riddles of ravens and the northern lights.' },
   { id: 'pony', name: 'Moorland Pony', category: 'animal', animal: true, speed: 2.1, radius: 30,
     description: 'Stocky bay Yorkshire pony that trots around pastures and stables.' },
   { id: 'sheep', name: 'Swaledale Sheep', category: 'animal', animal: true, speed: 1.15, radius: 22,
@@ -43,13 +53,21 @@ const FIRST_M = ['Amos', 'Bram', 'Caleb', 'Enoch', 'Ezra', 'Gideon', 'Jonty', 'N
 const FIRST_F = ['Ada', 'Bess', 'Dora', 'Edith', 'Esther', 'Florrie', 'Grace', 'Hannah', 'Lottie', 'Martha', 'Mary', 'Nelly', 'Ruth'];
 const CHILD_N = ['Alfie', 'Billy', 'Daisy', 'Dot', 'Eddie', 'Evie', 'Jack', 'Lily', 'Pip', 'Robin', 'Tilly', 'Tommy'];
 const SURNAMES = ['Agar', 'Atkinson', 'Boyes', 'Burnett', 'Calvert', 'Coverdale', 'Dinsdale', 'Featherstone', 'Garbutt', 'Harland', 'Hartley', 'Hodgson', 'Medd', 'Pennock', 'Raw', 'Stonehouse', 'Thornton', 'Verrill', 'Wetherill'];
-const FEMALE_PREFERRED = new Set(['baker', 'innkeeper']);
+const FEMALE_PREFERRED = new Set(['baker', 'innkeeper', 'shieldmaiden', 'seeress']);
+const NORSE_M = ['Björn', 'Erik', 'Gunnar', 'Haldan', 'Ivar', 'Leif', 'Ragnar', 'Sigurd', 'Torsten', 'Ulf'];
+const NORSE_F = ['Astrid', 'Freya', 'Gudrun', 'Helga', 'Ingrid', 'Lagertha', 'Ragnhild', 'Sigrid', 'Solveig', 'Thyra'];
+const NORSE_BY = ['Ironside', 'Bloodaxe', 'Oar-Breaker', 'Forkbeard', 'Raven-Eye', 'Storm-Born', 'Shield-Bearer', 'Wolf-Heart'];
 
 export function defaultNpcName(role, seedStr) {
   const rng = mulberry32(strSeed(`${role}:${seedStr}`));
   const pick = list => list[Math.floor(rng() * list.length)];
   const spec = npcRoleById(role);
   if (spec?.animal) return spec.name;
+  if (spec?.viking) {
+    const fem = FEMALE_PREFERRED.has(role) ? rng() < 0.85 : rng() < 0.25;
+    const prefix = role === 'jarl' ? 'Jarl ' : role === 'seeress' ? 'Völva ' : role === 'skald' ? 'Skald ' : '';
+    return `${prefix}${pick(fem ? NORSE_F : NORSE_M)} ${pick(NORSE_BY)}`.slice(0, 32);
+  }
   if (role === 'child') return `${pick(CHILD_N)} ${pick(SURNAMES)}`;
   const female = FEMALE_PREFERRED.has(role) ? rng() < 0.7 : rng() < 0.45;
   const first = pick(female ? FIRST_F : FIRST_M);
@@ -69,6 +87,11 @@ const REMARKS = {
   child: ["Whoa, look how tall that building is!", "Bet I can race thee to t' corner!", "This is the coolest town on the whole moor!"],
   rider: ["Whoa there, steady lass! Grand lane for a trot.", "Nothing beats seeing the town from horseback!", "Clip-clop, off down the road we go!"],
   guard: ["Walls are holding strong — nobody sneaks past me!", "Keeping sharp watch over the battlements.", "All clear on the perimeter, captain!"],
+  jarl: ["A mighty hall thou hast raised upon these moors!", "Raise the horn — let all the Danelaw know this steading!", "By Thor's hammer, fine timber and strong stone here."],
+  huscarl: ["Shield-wall holds fast — no raider breaches these gates!", "My bearded axe is keen and ready, Jarl.", "Good vantage over the dale from these walls."],
+  shieldmaiden: ["Sharp eyes on the ridge and steady hand on the shield!", "These walls could hold back a fleet of longships!", "Skål, builder — a stronghold worthy of song!"],
+  skald: ["I shall weave this great hall into my finest saga!", "Hear me! Even in Jórvík they will sing of these towers!", "Every timber here cries out for a verse of praise."],
+  seeress: ["Two ravens circled thy roof at dawn — a good omen.", "The runes whisper of silver, sea-wind, and lasting fame.", "Tread wisely where the northern lights kiss the heather."],
   blasted: ["By 'eck! That shook me boots off!", "Whoa! Didn't expect to fly today!", "Blimey — glad I landed on my feet!"],
 };
 
