@@ -50,7 +50,7 @@ export class HorizonSkirt {
     scene.add(this.mesh);
   }
 
-  update(playerPos, season, renderDist = 7, era = '1900', enabled = true) {
+  update(playerPos, season, renderDist = 7, era = '1900', enabled = true, meshedRadius = null) {
     if (!enabled || !this.geo || typeof this.geo.height !== 'function') {
       this.mesh.visible = false;
       return;
@@ -58,13 +58,18 @@ export class HorizonSkirt {
     this.mesh.visible = true;
     const px = playerPos.x, pz = playerPos.z;
     const sBucket = season ? Math.round((season.yearPhase || 0) * 16) : 0;
-    const key = `${renderDist}|${era}|${sBucket}`;
+    const fullInner = Math.max(56, renderDist * CHUNK - 12);
+    // Dynamically hug the actual meshed voxel frontier while streaming so ZERO white gap ever appears!
+    const dynInner = (meshedRadius != null && meshedRadius > 16)
+      ? Math.min(fullInner, Math.max(26, Math.round(meshedRadius / 8) * 8 - 8))
+      : fullInner;
+    const key = `${dynInner}|${era}|${sBucket}`;
     if (key === this._lastKey && Math.hypot(px - this._lastX, pz - this._lastZ) < REBUILD_DIST) return;
     this._lastX = px;
     this._lastZ = pz;
     this._lastKey = key;
 
-    const innerR = Math.max(64, renderDist * CHUNK - 12);
+    const innerR = dynInner;
     const pos = this.geom.attributes.position.array;
     const col = this.geom.attributes.color.array;
     const geo = this.geo;

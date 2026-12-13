@@ -70,124 +70,235 @@ function contactShadow(rx = 0.48, rz = rx) {
   return m;
 }
 
-// Procedural cached animal/character textures (Moorstead 2.0 — 100% procedural, zero assets, headless-safe).
+// ---- Moorstead 3.1: Organic Sculpted Geometry Builder (kills the flat Lego-box look!) ----
+// Deforms subdivided BoxGeometry into smooth rounded/tapered character & animal silhouettes
+// with smooth vertex normals while preserving exact { width, height, depth } parameters for caches.
+function sculptGeometry(w, h, d, shape = 'box') {
+  if (!shape || shape === 'box') return new THREE.BoxGeometry(w, h, d);
+  const segs = shape === 'body' ? [4, 3, 4]
+    : (shape === 'head' || shape === 'torso' || shape === 'skirt' || shape === 'hat') ? [3, 4, 3]
+    : [2, 3, 2];
+  const g = new THREE.BoxGeometry(w, h, d, segs[0], segs[1], segs[2]);
+  const pos = g.attributes.position;
+  const hw = Math.max(1e-4, w * 0.5), hh = Math.max(1e-4, h * 0.5), hd = Math.max(1e-4, d * 0.5);
+  for (let i = 0; i < pos.count; i++) {
+    let nx = pos.getX(i) / hw, ny = pos.getY(i) / hh, nz = pos.getZ(i) / hd;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    const radXZ = Math.hypot(nx, nz) || 1;
+    if (shape === 'head') {
+      // Smooth rounded human head with gentle jaw/chin taper
+      const s = 0.72;
+      nx = nx * (1 - s) + (nx / len) * s * 1.04;
+      ny = ny * (1 - s) + (ny / len) * s * 1.06;
+      nz = nz * (1 - s) + (nz / len) * s * 1.04;
+      if (ny < 0) { const jaw = 1 + ny * 0.16; nx *= jaw; nz *= (1 + ny * 0.10); }
+    } else if (shape === 'hair') {
+      // Contoured rounded hair cap hugging the rounded head
+      const s = 0.65;
+      nx = nx * (1 - s) + (nx / len) * s * 1.08;
+      ny = ny * (1 - s) + (ny / len) * s * 1.08;
+      nz = nz * (1 - s) + (nz / len) * s * 1.08;
+    } else if (shape === 'torso') {
+      // Tailored coat/tunic: broad rounded shoulders -> slight waist cinch -> gentle flared hem
+      const round = 0.45;
+      const rx = nx * (1 - round) + (nx / radXZ) * round * 1.02;
+      const rz = nz * (1 - round) + (nz / radXZ) * round * 1.06;
+      let taperX = 1.0, taperZ = 1.0;
+      if (ny > 0.55) { const t = (ny - 0.55) / 0.45; taperX = 1.06 - t * 0.20; taperZ = 1.0 - t * 0.18; }
+      else if (ny > -0.35) { const w0 = 1 - Math.abs(ny + 0.05) / 0.5; taperX = 1.0 - w0 * 0.10; taperZ = 1.0 - w0 * 0.06; }
+      else { const f = (-0.35 - ny) / 0.65; taperX = 1.0 + f * 0.10; taperZ = 1.0 + f * 0.08; }
+      nx = rx * taperX; nz = rz * taperZ;
+    } else if (shape === 'limb' || shape === 'leg' || shape === 'anileg') {
+      // Smooth rounded capsule limb with subtle taper & boot/hoof flare
+      const round = 0.62;
+      nx = nx * (1 - round) + (nx / radXZ) * round;
+      nz = nz * (1 - round) + (nz / radXZ) * round;
+      const t = (ny + 1) * 0.5; // 0 bottom .. 1 top
+      if (shape === 'limb') {
+        const sc = 0.80 + t * 0.24; nx *= sc; nz *= sc;
+        if (ny > 0.72) { const cap = 1 - (ny - 0.72) * 0.65; nx *= cap; nz *= cap; } // rounded shoulder joint
+        if (ny < -0.78) { nx *= 0.86; nz *= 0.86; } // rounded hand tip
+      } else if (shape === 'leg') {
+        const sc = ny < -0.58 ? 1.08 : (0.86 + t * 0.18);
+        nx *= sc; nz *= sc;
+        if (ny < -0.62 && nz > 0) nz += 0.22; // sculpted boot toe forward
+      } else {
+        const sc = 0.72 + t * 0.34; nx *= sc; nz *= sc;
+      }
+    } else if (shape === 'skirt') {
+      // Graceful flared A-line skirt / coat hem
+      const round = 0.68;
+      nx = nx * (1 - round) + (nx / radXZ) * round;
+      nz = nz * (1 - round) + (nz / radXZ) * round;
+      const flare = 0.86 + (1 - (ny + 1) * 0.5) * 0.34;
+      nx *= flare; nz *= flare;
+    } else if (shape === 'shawl' || shape === 'hat') {
+      const round = shape === 'hat' ? 0.78 : 0.64;
+      nx = nx * (1 - round) + (nx / radXZ) * round * 1.04;
+      nz = nz * (1 - round) + (nz / radXZ) * round * 1.04;
+      if (shape === 'hat' && ny > 0.3) { const d0 = 1 - (ny - 0.3) * 0.28; nx *= d0; nz *= d0; }
+      if (shape === 'shawl' && ny > 0.2) { nx *= 0.90; nz *= 0.90; }
+    } else if (shape === 'body') {
+      // Plump organic rounded animal barrel (sheep/cow/deer/pony/pig/hare)
+      const s = 0.68;
+      nx = nx * (1 - s) + (nx / len) * s * 1.10;
+      ny = ny * (1 - s) + (ny / len) * s * 1.08;
+      nz = nz * (1 - s) + (nz / len) * s * 1.12;
+    } else if (shape === 'snout') {
+      // Rounded animal head tapering smoothly toward the muzzle (+Z)
+      const s = 0.62;
+      nx = nx * (1 - s) + (nx / len) * s * 1.06;
+      ny = ny * (1 - s) + (ny / len) * s * 1.06;
+      nz = nz * (1 - s) + (nz / len) * s * 1.06;
+      if (nz > 0) { const tap = 1 - nz * 0.28; nx *= tap; ny *= (1 - nz * 0.20); }
+    }
+    pos.setXYZ(i, nx * hw, ny * hh, nz * hd);
+  }
+  g.parameters = { width: w, height: h, depth: d };
+  g.computeVertexNormals();
+  return g;
+}
+
+// Procedural cached 64x64 HD character & animal textures (Moorstead 3.1 — 100% procedural, headless-safe fillRect).
 const _procTex = new Map();
 function getProcTex(kind) {
   if (_procTex.has(kind)) return _procTex.get(kind);
   if (typeof document === 'undefined') { _procTex.set(kind, null); return null; }
   const c = document.createElement('canvas');
-  c.width = 16; c.height = 16;
+  const SZ = 64;
+  c.width = SZ; c.height = SZ;
   const ctx = c.getContext('2d');
   if (!ctx || typeof ctx.fillRect !== 'function') { _procTex.set(kind, null); return null; }
   // deterministic tiny LCG (never touches Math.random)
   let s = 0x51a7 ^ kind.length * 997;
   const rnd = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
-  const px = (x, y, g, rAdd = 0, bAdd = 0) => {
+  const px = (x, y, g, rAdd = 0, bAdd = 0, w = 2, h = 2) => {
     const rr = Math.max(0, Math.min(255, Math.round(g + rAdd)));
     const gg = Math.max(0, Math.min(255, Math.round(g)));
     const bb = Math.max(0, Math.min(255, Math.round(g + bAdd)));
     ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
-    ctx.fillRect(x, y, 1, 1);
+    ctx.fillRect(x, y, w, h);
   };
   if (kind === 'cloth') {
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const weave = ((x + y) & 1) ? 7 : -7;
-      px(x, y, 232 + weave + (rnd() - 0.5) * 20);
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      const weave = (((x + y) >> 1) & 1) ? 7 : -7;
+      px(x, y, 232 + weave + (rnd() - 0.5) * 16);
     }
   } else if (kind === 'torso') {
-    // Woven wool/tweed tunic with shaded collar, centre placket/buttons & dark leather belt + brass buckle
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const weave = ((x + y) & 1) ? 6 : -6;
-      let v = 234 + weave + (rnd() - 0.5) * 18;
-      if (y <= 1) v -= 24;                                  // collar/shoulder shade
-      if (y >= 14) v -= 20;                                 // hem shade
-      if (x === 7 || x === 8) v -= 12;                      // coat placket
+    // 64x64 Tailored wool/tweed tunic with V-collar/neckerchief, coat lapels, 4 brass buttons, stitched leather belt & buckle
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      const tw = (((x + y) >> 1) & 1) ? 6 : -6;
+      let v = 234 + tw + (rnd() - 0.5) * 14;
+      if (y < 6) v -= 22;                                         // shoulder shade
+      if (y >= 56) v -= 22;                                       // lower hem shade
+      if (x >= 29 && x <= 34) v -= 14;                            // coat centre placket
       px(x, y, v);
     }
-    ctx.fillStyle = 'rgb(96,82,68)'; ctx.fillRect(0, 10, 16, 2);   // leather belt
-    ctx.fillStyle = 'rgb(235,204,120)'; ctx.fillRect(7, 10, 2, 2); // brass belt buckle
-    ctx.fillStyle = 'rgb(190,180,162)';
-    ctx.fillRect(7, 4, 1, 1); ctx.fillRect(7, 7, 1, 1);            // waistcoat/tunic buttons
+    // Crisp cream linen undershirt V-collar + dark tailored lapels
+    ctx.fillStyle = 'rgb(245,238,220)';
+    ctx.fillRect(26, 0, 12, 6); ctx.fillRect(28, 6, 8, 5); ctx.fillRect(30, 11, 4, 4);
+    ctx.fillStyle = 'rgb(162,150,136)';
+    ctx.fillRect(22, 2, 4, 10); ctx.fillRect(38, 2, 4, 10);
+    // Stitched dark leather belt + gleaming brass buckle
+    ctx.fillStyle = 'rgb(88,68,52)'; ctx.fillRect(0, 40, SZ, 8);
+    ctx.fillStyle = 'rgb(64,48,36)'; ctx.fillRect(0, 40, SZ, 2); ctx.fillRect(0, 46, SZ, 2);
+    ctx.fillStyle = 'rgb(242,208,112)'; ctx.fillRect(26, 39, 12, 10);
+    ctx.fillStyle = 'rgb(104,80,58)'; ctx.fillRect(29, 42, 6, 4);
+    // Brass tunic / waistcoat buttons
+    ctx.fillStyle = 'rgb(232,202,126)';
+    for (const by of [18, 25, 32, 52]) ctx.fillRect(30, by, 3, 3);
   } else if (kind === 'leg') {
-    // Woven trouser/skirt cloth transitioning cleanly into weathered dark leather boots
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const weave = ((x + y) & 1) ? 5 : -5;
-      if (y >= 11) px(x, y, 118 + (rnd() - 0.5) * 18, 6, -8);      // dark leather boot
-      else px(x, y, 230 + weave + (rnd() - 0.5) * 16);
+    // 64x64 Tailored wool trousers transitioning cleanly into knee-high laced leather boots
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      const tw = (((x + y) >> 1) & 1) ? 5 : -5;
+      if (y >= 40) px(x, y, 110 + (rnd() - 0.5) * 14, 10, -10);   // weathered leather boot
+      else px(x, y, 232 + tw + (rnd() - 0.5) * 14);
     }
-    ctx.fillStyle = 'rgb(150,136,118)'; ctx.fillRect(0, 11, 16, 1); // boot cuff edge
+    ctx.fillStyle = 'rgb(156,136,112)'; ctx.fillRect(0, 38, SZ, 3); // turned boot cuff
+    ctx.fillStyle = 'rgb(66,52,40)'; ctx.fillRect(0, 58, SZ, 6);    // dark leather boot sole
+    ctx.fillStyle = 'rgb(208,184,132)';
+    for (const ly of [44, 49, 54]) { ctx.fillRect(28, ly, 2, 2); ctx.fillRect(34, ly, 2, 2); } // boot laces
   } else if (kind === 'arm') {
-    // v2.1: Woven sleeve fabric with crisp turned cuff & distinct hand/wrist shading (zero extra meshes)
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const weave = ((x + y) & 1) ? 6 : -6;
-      if (y <= 1) px(x, y, 208 + weave);                            // shoulder seam shade
-      else if (y === 11) px(x, y, 152, 4, -4);                      // dark rolled cuff edge
-      else if (y === 12) px(x, y, 248, 4, -6);                      // linen under-cuff highlight
-      else if (y >= 13) px(x, y, 212 + (rnd() - 0.5) * 14, 18, -16);// warm hand / glove tone
-      else px(x, y, 232 + weave + (rnd() - 0.5) * 16);
+    // 64x64 Woven sleeve with shoulder crease, rolled linen cuff & warm shaded hand
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      const tw = (((x + y) >> 1) & 1) ? 6 : -6;
+      if (y < 6) px(x, y, 206 + tw);
+      else if (y >= 42 && y < 46) px(x, y, 148, 4, -4);            // dark cuff fold
+      else if (y >= 46 && y < 50) px(x, y, 250, 4, -6);            // crisp linen cuff
+      else if (y >= 50) px(x, y, 224 + (rnd() - 0.5) * 10, 18, -18); // warm hand/fingers
+      else px(x, y, 232 + tw + (rnd() - 0.5) * 14);
     }
   } else if (kind === 'skin') {
-    // Expressive pixel-shaded skin with gentle brow shadow, rosy cheek blush & warm jaw shade
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      let v = 242 + (rnd() - 0.5) * 10;
-      let rA = 0, bA = 0;
-      if (y <= 2) v -= 14;                                         // brow/hairline shadow
-      if (y >= 13) v -= 16;                                        // chin shadow
-      if ((y >= 8 && y <= 10) && (x <= 4 || x >= 11)) { rA = 14; bA = -6; } // rosy moorland cheeks
-      if (y === 11 && x >= 6 && x <= 9) v -= 24;                   // subtle mouth line
+    // 64x64 Expressive painted portrait skin: brow arches, subtle nose bridge, rosy cheeks & warm smile
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      let v = 244 + (rnd() - 0.5) * 8, rA = 0, bA = 0;
+      if (y < 10) v -= 14;                                         // hairline shadow
+      if (y >= 52) v -= 18;                                        // chin/neck shadow
+      if (y >= 32 && y <= 42 && (x <= 18 || x >= 44)) { rA = 16; bA = -8; } // warm rosy moorland cheeks
       px(x, y, v, rA, bA);
     }
+    // Gentle brow arches, sculpted nose bridge shadow & warm friendly mouth
+    ctx.fillStyle = 'rgb(156,126,104)';
+    ctx.fillRect(14, 20, 12, 3); ctx.fillRect(38, 20, 12, 3);      // expressive brows
+    ctx.fillStyle = 'rgb(214,186,164)';
+    ctx.fillRect(30, 26, 4, 12);                                   // nose bridge
+    ctx.fillStyle = 'rgb(184,152,130)';
+    ctx.fillRect(28, 38, 8, 2);                                    // subtle nose base shadow
+    ctx.fillStyle = 'rgb(176,118,104)';
+    ctx.fillRect(24, 45, 16, 3);                                   // warm smiling lips
+    ctx.fillStyle = 'rgb(206,144,128)';
+    ctx.fillRect(26, 48, 12, 2);
   } else if (kind === 'fleece') {
-    // Curled Swaledale wool fleece tufts
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const curl = Math.sin(x * 1.4 + Math.cos(y * 1.3)) * 14;
-      px(x, y, 232 + curl + (rnd() - 0.5) * 22);
+    // 64x64 Pillowy clustered Swaledale wool curls
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      const curl = Math.sin(x * 0.45 + Math.cos(y * 0.42) * 1.6) * 16 + Math.cos(y * 0.55 - x * 0.25) * 10;
+      px(x, y, 232 + curl + (rnd() - 0.5) * 14);
     }
   } else if (kind === 'fur') {
-    // Natural directional woodland fur/coat grain
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const streak = ((x * 3 + y) % 5 === 0) ? -16 : ((x + y * 2) % 4 === 0 ? 10 : 0);
-      px(x, y, 232 + streak + (rnd() - 0.5) * 18);
+    // 64x64 Directional dappled woodland fur & plumage grain
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) {
+      const streak = Math.sin(x * 0.9 + Math.sin(y * 0.35)) * 12;
+      px(x, y, 232 + streak + (rnd() - 0.5) * 16);
     }
   } else {
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) px(x, y, 236 + (rnd() - 0.5) * 14);
+    for (let y = 0; y < SZ; y += 2) for (let x = 0; x < SZ; x += 2) px(x, y, 236 + (rnd() - 0.5) * 12);
   }
   const tex = new THREE.CanvasTexture(c);
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   _procTex.set(kind, tex);
   return tex;
 }
 
-function box(w, h, d, color, emissive = 0, texKind = null) {
+function box(w, h, d, color, emissive = 0, texKind = null, shape = 'box') {
   const map = texKind ? getProcTex(texKind) : null;
   const m = new THREE.Mesh(
-    new THREE.BoxGeometry(w, h, d),
+    sculptGeometry(w, h, d, shape),
     new THREE.MeshLambertMaterial({ color, ...(map ? { map } : {}), emissive, emissiveIntensity: emissive ? 1 : 0 })
   );
   return m;
 }
 
-// ---------- mob models ----------
+// ---------- mob models (Moorstead 3.1: sculpted organic animals!) ----------
 function makeSheep() {
   const g = new THREE.Group();
   g.add(contactShadow(0.58, 0.72));
-  const body = box(0.9, 0.65, 1.2, 0xe8e2d4, 0, 'fleece'); body.position.y = 0.75; g.add(body);
-  const fleece = box(0.96, 0.44, 0.96, 0xeee8db, 0, 'fleece'); fleece.position.set(0, 0.80, -0.02); g.add(fleece);
-  const head = box(0.42, 0.42, 0.4, 0x1c1c1c, 0, 'fur'); head.position.set(0, 1.0, 0.72); g.add(head);
-  // iconic Swaledale pale grey-white mealy nose + curled side horns + expressive ears & eyes
-  const snout = box(0.24, 0.20, 0.16, 0xc8c2b6); snout.position.set(0, 0.92, 0.95); g.add(snout);
+  const body = box(0.92, 0.68, 1.24, 0xe8e2d4, 0, 'fleece', 'body'); body.position.y = 0.76; g.add(body);
+  const fleece = box(0.98, 0.52, 0.94, 0xeee8db, 0, 'fleece', 'body'); fleece.position.set(0, 0.82, -0.02); g.add(fleece);
+  const head = box(0.42, 0.40, 0.46, 0x1c1c1c, 0, 'fur', 'snout'); head.position.set(0, 1.0, 0.72); g.add(head);
+  // iconic Swaledale pale mealy nose + curled spiral horns + expressive eyes
+  const snout = box(0.24, 0.19, 0.18, 0xc8c2b6, 0, null, 'snout'); snout.position.set(0, 0.92, 0.95); g.add(snout);
   for (const sx of [-1, 1]) {
-    const h1 = box(0.14, 0.10, 0.14, 0xc4b08a); h1.position.set(sx * 0.25, 1.12, 0.72); g.add(h1);
-    const h2 = box(0.10, 0.14, 0.12, 0xb09c76); h2.position.set(sx * 0.30, 1.02, 0.68); g.add(h2);
-    const eye = box(0.05, 0.05, 0.04, 0xd8cfa8); eye.position.set(sx * 0.17, 1.04, 0.91); g.add(eye);
+    const h1 = box(0.14, 0.11, 0.16, 0xc4b08a, 0, null, 'body'); h1.position.set(sx * 0.24, 1.12, 0.70); g.add(h1);
+    const h2 = box(0.10, 0.16, 0.12, 0xb09c76, 0, null, 'limb'); h2.position.set(sx * 0.30, 1.01, 0.67); h2.rotation.x = 0.35; g.add(h2);
+    const eye = box(0.055, 0.055, 0.04, 0xd8cfa8, 0, null, 'head'); eye.position.set(sx * 0.16, 1.04, 0.90); g.add(eye);
   }
-  const tail = box(0.18, 0.24, 0.14, 0xe2dcd0, 0, 'fleece'); tail.position.set(0, 0.76, -0.64); tail.rotation.x = 0.25; g.add(tail);
+  const tail = box(0.18, 0.24, 0.16, 0xe2dcd0, 0, 'fleece', 'body'); tail.position.set(0, 0.76, -0.65); tail.rotation.x = 0.25; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.28, 0.42], [0.28, 0.42], [-0.28, -0.42], [0.28, -0.42]]) {
-    const l = box(0.16, 0.5, 0.16, 0x2a2a2a, 0, 'fur'); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
+    const l = box(0.16, 0.5, 0.16, 0x2a2a2a, 0, 'fur', 'anileg'); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
   }
   return { group: g, legs, body, head, tail };
 }
@@ -195,65 +306,63 @@ function makeSheep() {
 function makeGrouse() {
   const g = new THREE.Group();
   g.add(contactShadow(0.28, 0.34));
-  const body = box(0.34, 0.3, 0.5, 0x6e3a26, 0, 'fur'); body.position.y = 0.32; g.add(body);
-  const head = box(0.18, 0.18, 0.18, 0x7a4630, 0, 'fur'); head.position.set(0, 0.52, 0.28); g.add(head);
-  const beak = box(0.06, 0.05, 0.10, 0x26201c); beak.position.set(0, 0.50, 0.40); g.add(beak);
-  const comb = box(0.12, 0.05, 0.1, 0xd83222); comb.position.set(0, 0.62, 0.28); g.add(comb);
+  const body = box(0.36, 0.32, 0.52, 0x6e3a26, 0, 'fur', 'body'); body.position.y = 0.32; g.add(body);
+  const head = box(0.19, 0.19, 0.20, 0x7a4630, 0, 'fur', 'head'); head.position.set(0, 0.52, 0.28); g.add(head);
+  const beak = box(0.06, 0.05, 0.10, 0x26201c, 0, null, 'snout'); beak.position.set(0, 0.50, 0.40); g.add(beak);
+  const comb = box(0.12, 0.05, 0.1, 0xd83222, 0, null, 'body'); comb.position.set(0, 0.62, 0.28); g.add(comb);
   for (const sx of [-1, 1]) {
-    const eye = box(0.03, 0.03, 0.03, 0x100c0a); eye.position.set(sx * 0.08, 0.55, 0.35); g.add(eye);
+    const eye = box(0.03, 0.03, 0.03, 0x100c0a, 0, null, 'head'); eye.position.set(sx * 0.08, 0.55, 0.35); g.add(eye);
   }
-  const tail = box(0.26, 0.08, 0.22, 0x3b2014, 0, 'fur'); tail.position.set(0, 0.42, -0.32); tail.rotation.x = 0.18; g.add(tail);
+  const tail = box(0.26, 0.08, 0.24, 0x3b2014, 0, 'fur', 'body'); tail.position.set(0, 0.42, -0.32); tail.rotation.x = 0.18; g.add(tail);
   const legs = [];
   for (const x of [-0.08, 0.08]) {
-    const l = box(0.05, 0.18, 0.05, 0x9a8a4a); l.position.set(x, 0.09, 0.05); g.add(l); legs.push(l);
+    const l = box(0.05, 0.18, 0.05, 0x9a8a4a, 0, null, 'anileg'); l.position.set(x, 0.09, 0.05); g.add(l); legs.push(l);
   }
   const wings = [];
-  for (const x of [-1, 1]) { const w = box(0.36, 0.06, 0.34, 0x5a3020, 0, 'fur'); w.position.set(x * 0.2, 0.4, -0.02); g.add(w); wings.push(w); }
+  for (const x of [-1, 1]) { const w = box(0.36, 0.06, 0.34, 0x5a3020, 0, 'fur', 'body'); w.position.set(x * 0.2, 0.4, -0.02); g.add(w); wings.push(w); }
   return { group: g, legs, body, head, wings, tail };
 }
 
 function makeHare() {
   const g = new THREE.Group();
   g.add(contactShadow(0.28, 0.40));
-  const body = box(0.34, 0.36, 0.6, 0x8a6e4e, 0, 'fur'); body.position.y = 0.32; g.add(body);
-  const head = box(0.24, 0.24, 0.24, 0x96785a, 0, 'fur'); head.position.set(0, 0.52, 0.36); g.add(head);
-  const nose = box(0.08, 0.06, 0.06, 0xc89a8c); nose.position.set(0, 0.49, 0.49); g.add(nose);
+  const body = box(0.36, 0.38, 0.64, 0x8a6e4e, 0, 'fur', 'body'); body.position.y = 0.32; g.add(body);
+  const head = box(0.25, 0.24, 0.28, 0x96785a, 0, 'fur', 'snout'); head.position.set(0, 0.52, 0.36); g.add(head);
+  const nose = box(0.08, 0.06, 0.06, 0xc89a8c, 0, null, 'head'); nose.position.set(0, 0.49, 0.49); g.add(nose);
   for (const x of [-0.07, 0.07]) {
-    const ear = box(0.07, 0.28, 0.05, 0x8a6e4e, 0, 'fur'); ear.position.set(x, 0.76, 0.32); g.add(ear);
-    const tip = box(0.072, 0.07, 0.052, 0x1e1814); tip.position.set(x, 0.90, 0.32); g.add(tip);
-    const eye = box(0.04, 0.04, 0.04, 0x16100c); eye.position.set(x * 1.6, 0.55, 0.44); g.add(eye);
+    const ear = box(0.07, 0.28, 0.05, 0x8a6e4e, 0, 'fur', 'limb'); ear.position.set(x, 0.76, 0.32); g.add(ear);
+    const tip = box(0.072, 0.07, 0.052, 0x1e1814, 0, null, 'head'); tip.position.set(x, 0.90, 0.32); g.add(tip);
+    const eye = box(0.04, 0.04, 0.04, 0x16100c, 0, null, 'head'); eye.position.set(x * 1.6, 0.55, 0.44); g.add(eye);
   }
-  const tail = box(0.14, 0.14, 0.14, 0xf2ece0, 0, 'fleece'); tail.position.set(0, 0.38, -0.34); g.add(tail);
+  const tail = box(0.15, 0.15, 0.15, 0xf2ece0, 0, 'fleece', 'head'); tail.position.set(0, 0.38, -0.34); g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.12, 0.2], [0.12, 0.2], [-0.12, -0.2], [0.12, -0.2]]) {
-    const l = box(0.09, 0.26, 0.09, 0x7a5e40, 0, 'fur'); l.position.set(x, 0.13, z); g.add(l); legs.push(l);
+    const l = box(0.09, 0.26, 0.09, 0x7a5e40, 0, 'fur', 'anileg'); l.position.set(x, 0.13, z); g.add(l); legs.push(l);
   }
   return { group: g, legs, body, head, tail };
 }
 
-// Antlered Red Deer Stag (Animals 2.0) — mottled russet coat, hooves, expressive eyes, sculpted tail & branching antlers
+// Antlered Red Deer Stag (Moorstead 3.1) — sculpted rounded barrel, arched neck, tapered head, smooth antlers & hooves
 function makeRedDeer() {
   const g = new THREE.Group();
   g.add(contactShadow(0.60, 0.86));
-  const body = box(0.66, 0.64, 1.38, 0x864b27, 0, 'fur'); body.position.set(0, 1.02, 0); g.add(body);
-  // Soft warm-buff flank-rump + perched fluffy white-tipped tail (no flat grey square!)
-  const rump = box(0.46, 0.36, 0.18, 0xd8c3a0, 0, 'fur'); rump.position.set(0, 1.02, -0.66); g.add(rump);
-  const tail = box(0.16, 0.22, 0.16, 0xf0e4cc, 0, 'fleece'); tail.position.set(0, 1.12, -0.76); tail.rotation.x = 0.35; g.add(tail);
-  const neck = box(0.32, 0.62, 0.32, 0x8e512b, 0, 'fur'); neck.position.set(0, 1.46, 0.58); neck.rotation.x = 0.34; g.add(neck);
-  const head = box(0.30, 0.30, 0.48, 0x955630, 0, 'fur'); head.position.set(0, 1.78, 0.80); g.add(head);
-  const snout = box(0.18, 0.16, 0.18, 0x3b2618); snout.position.set(0, 1.72, 1.06); g.add(snout);
-  // Expressive ears, glossy dark eyes & branching bone-ivory antlers
+  const body = box(0.68, 0.68, 1.44, 0x864b27, 0, 'fur', 'body'); body.position.set(0, 1.02, 0); g.add(body);
+  const rump = box(0.48, 0.40, 0.26, 0xd8c3a0, 0, 'fur', 'body'); rump.position.set(0, 1.03, -0.64); g.add(rump);
+  const tail = box(0.16, 0.24, 0.16, 0xf0e4cc, 0, 'fleece', 'body'); tail.position.set(0, 1.13, -0.76); tail.rotation.x = 0.35; g.add(tail);
+  const neck = box(0.34, 0.66, 0.34, 0x8e512b, 0, 'fur', 'limb'); neck.position.set(0, 1.46, 0.56); neck.rotation.x = 0.34; g.add(neck);
+  const head = box(0.32, 0.31, 0.52, 0x955630, 0, 'fur', 'snout'); head.position.set(0, 1.78, 0.80); g.add(head);
+  const snout = box(0.18, 0.15, 0.18, 0x3b2618, 0, null, 'snout'); snout.position.set(0, 1.72, 1.06); g.add(snout);
   for (const sx of [-1, 1]) {
-    const ear = box(0.10, 0.18, 0.08, 0x8a4e2a, 0, 'fur'); ear.position.set(sx * 0.19, 1.92, 0.66); ear.rotation.z = -sx * 0.45; g.add(ear);
-    const eye = box(0.05, 0.05, 0.05, 0x120d0a); eye.position.set(sx * 0.14, 1.82, 0.94); g.add(eye);
-    const beam = box(0.07, 0.48, 0.07, 0xd4c39e); beam.position.set(sx * 0.20, 2.12, 0.72); beam.rotation.z = -sx * 0.42; g.add(beam);
-    const tine = box(0.06, 0.28, 0.06, 0xe0d2b0); tine.position.set(sx * 0.32, 2.34, 0.76); tine.rotation.z = -sx * 0.12; g.add(tine);
-    const brow = box(0.05, 0.20, 0.05, 0xd4c39e); brow.position.set(sx * 0.14, 2.06, 0.86); brow.rotation.x = 0.55; g.add(brow);
+    const ear = box(0.10, 0.20, 0.08, 0x8a4e2a, 0, 'fur', 'limb'); ear.position.set(sx * 0.19, 1.92, 0.66); ear.rotation.z = -sx * 0.45; g.add(ear);
+    const eye = box(0.055, 0.055, 0.05, 0x120d0a, 0, null, 'head'); eye.position.set(sx * 0.14, 1.82, 0.94); g.add(eye);
+    const beam = box(0.065, 0.50, 0.065, 0xd4c39e, 0, null, 'limb'); beam.position.set(sx * 0.20, 2.12, 0.72); beam.rotation.z = -sx * 0.42; g.add(beam);
+    const tine = box(0.055, 0.30, 0.055, 0xe0d2b0, 0, null, 'limb'); tine.position.set(sx * 0.33, 2.34, 0.76); tine.rotation.z = -sx * 0.12; g.add(tine);
+    const brow = box(0.045, 0.22, 0.045, 0xd4c39e, 0, null, 'limb'); brow.position.set(sx * 0.14, 2.06, 0.86); brow.rotation.x = 0.55; g.add(brow);
   }
   const legs = [];
   for (const [x, z] of [[-0.22, 0.48], [0.22, 0.48], [-0.22, -0.48], [0.22, -0.48]]) {
-    const l = box(0.14, 0.82, 0.14, 0x62381e, 0, 'fur'); l.position.set(x, 0.41, z); g.add(l); legs.push(l);
-    const hoof = box(0.15, 0.11, 0.16, 0x1a1410); hoof.position.set(0, -0.37, 0); l.add(hoof);
+    const l = box(0.15, 0.82, 0.15, 0x62381e, 0, 'fur', 'anileg'); l.position.set(x, 0.41, z); g.add(l); legs.push(l);
+    const hoof = box(0.15, 0.11, 0.16, 0x1a1410, 0, null, 'hat'); hoof.position.set(0, -0.37, 0); l.add(hoof);
   }
   return { group: g, legs, body, head, tail };
 }
@@ -382,19 +491,19 @@ function makeWreck() {
 function makeCow() {
   const g = new THREE.Group();
   g.add(contactShadow(0.72, 0.96));
-  const body = box(1.0, 0.8, 1.5, 0x5a4632, 0, 'fur'); body.position.y = 0.9; g.add(body);
-  const patch = box(1.02, 0.5, 0.8, 0xe8e2d4, 0, 'fur'); patch.position.set(0, 1.0, 0.1); g.add(patch); // a white flank
-  const head = box(0.46, 0.46, 0.5, 0x4a3a28, 0, 'fur'); head.position.set(0, 1.15, 0.95); g.add(head);
-  const snout = box(0.36, 0.28, 0.2, 0xc89898); snout.position.set(0, 1.02, 1.18); g.add(snout);
+  const body = box(1.04, 0.84, 1.54, 0x5a4632, 0, 'fur', 'body'); body.position.y = 0.9; g.add(body);
+  const patch = box(1.06, 0.54, 0.84, 0xe8e2d4, 0, 'fur', 'body'); patch.position.set(0, 1.0, 0.1); g.add(patch);
+  const head = box(0.48, 0.48, 0.54, 0x4a3a28, 0, 'fur', 'snout'); head.position.set(0, 1.15, 0.95); g.add(head);
+  const snout = box(0.36, 0.28, 0.22, 0xc89898, 0, null, 'snout'); snout.position.set(0, 1.02, 1.18); g.add(snout);
   for (const x of [-0.18, 0.18]) {
-    const horn = box(0.09, 0.12, 0.09, 0xe8e0d0); horn.position.set(x, 1.42, 0.95); g.add(horn);
-    const eye = box(0.06, 0.06, 0.04, 0x100c08); eye.position.set(x, 1.20, 1.20); g.add(eye);
+    const horn = box(0.09, 0.14, 0.09, 0xe8e0d0, 0, null, 'limb'); horn.position.set(x, 1.42, 0.95); horn.rotation.z = x < 0 ? 0.35 : -0.35; g.add(horn);
+    const eye = box(0.06, 0.06, 0.04, 0x100c08, 0, null, 'head'); eye.position.set(x, 1.20, 1.20); g.add(eye);
   }
-  const tail = box(0.10, 0.58, 0.10, 0x3a2e20, 0, 'fur'); tail.position.set(0, 0.82, -0.78); tail.rotation.x = 0.22; g.add(tail);
+  const tail = box(0.10, 0.58, 0.10, 0x3a2e20, 0, 'fur', 'limb'); tail.position.set(0, 0.82, -0.78); tail.rotation.x = 0.22; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.34, 0.55], [0.34, 0.55], [-0.34, -0.55], [0.34, -0.55]]) {
-    const l = box(0.2, 0.6, 0.2, 0x3a2e20, 0, 'fur'); l.position.set(x, 0.3, z); g.add(l); legs.push(l);
-    const hoof = box(0.21, 0.10, 0.22, 0x16120e); hoof.position.set(0, -0.26, 0); l.add(hoof);
+    const l = box(0.21, 0.6, 0.21, 0x3a2e20, 0, 'fur', 'anileg'); l.position.set(x, 0.3, z); g.add(l); legs.push(l);
+    const hoof = box(0.21, 0.10, 0.22, 0x16120e, 0, null, 'hat'); hoof.position.set(0, -0.26, 0); l.add(hoof);
   }
   return { group: g, legs, body, head, tail };
 }
@@ -447,36 +556,28 @@ function makeLlama() {
 function makePony() {
   const g = new THREE.Group();
   g.add(contactShadow(0.68, 0.96));
-  // a stocky moorland pony — bay brown wi' black points (mane, tail, lower legs),
-  // a mealy muzzle an' feathered fetlocks. Built an' eyeballed frae two angles afore shipping.
   const BODY = 0x4d3925, BELLY = 0x402f1d, PT = 0x161009, MEALY = 0xa08a6a, HOOF = 0x0d0a07;
-  // a deep barrel, rounded fore an' aft so she reads stocky, not a plank on legs
-  const body = box(0.8, 0.82, 1.3, BODY, 0, 'fur'); body.position.y = 1.1; g.add(body);
-  const chest = box(0.84, 0.78, 0.5, BODY, 0, 'fur'); chest.position.set(0, 1.04, 0.5); g.add(chest);
-  const rump = box(0.84, 0.82, 0.46, BODY, 0, 'fur'); rump.position.set(0, 1.12, -0.54); g.add(rump);
-  const belly = box(0.72, 0.46, 1.14, BELLY); belly.position.set(0, 0.76, -0.02); g.add(belly);
-  // an arched neck wi' a black mane laid flush down the crest (so it can't poke up)
-  const neck = box(0.46, 0.85, 0.54, BODY); neck.position.set(0, 1.5, 0.6); neck.rotation.x = -0.5; g.add(neck);
-  const mane = box(0.16, 0.82, 0.14, PT); mane.position.set(0, 1.48, 0.36); mane.rotation.x = -0.5; g.add(mane);
-  // a neat head dropped forward to a pale muzzle, a forelock between the ears
-  const head = box(0.4, 0.44, 0.72, BODY); head.position.set(0, 1.9, 1.06); head.rotation.x = -0.2; g.add(head);
-  const muzzle = box(0.34, 0.32, 0.26, MEALY); muzzle.position.set(0, 1.76, 1.46); g.add(muzzle);
-  const forelock = box(0.24, 0.16, 0.1, PT); forelock.position.set(0, 2.0, 1.28); g.add(forelock);
-  for (const x of [-0.12, 0.12]) { const ear = box(0.1, 0.18, 0.09, BODY); ear.position.set(x, 2.08, 0.96); g.add(ear); }
+  const body = box(0.84, 0.84, 1.36, BODY, 0, 'fur', 'body'); body.position.y = 1.1; g.add(body);
+  const chest = box(0.86, 0.80, 0.54, BODY, 0, 'fur', 'body'); chest.position.set(0, 1.04, 0.5); g.add(chest);
+  const rump = box(0.86, 0.84, 0.50, BODY, 0, 'fur', 'body'); rump.position.set(0, 1.12, -0.54); g.add(rump);
+  const belly = box(0.72, 0.46, 1.14, BELLY, 0, 'fur', 'body'); belly.position.set(0, 0.76, -0.02); g.add(belly);
+  const neck = box(0.46, 0.88, 0.54, BODY, 0, 'fur', 'limb'); neck.position.set(0, 1.5, 0.6); neck.rotation.x = -0.5; g.add(neck);
+  const mane = box(0.16, 0.84, 0.16, PT, 0, 'fur', 'limb'); mane.position.set(0, 1.48, 0.36); mane.rotation.x = -0.5; g.add(mane);
+  const head = box(0.40, 0.44, 0.74, BODY, 0, 'fur', 'snout'); head.position.set(0, 1.9, 1.06); head.rotation.x = -0.2; g.add(head);
+  const muzzle = box(0.34, 0.31, 0.28, MEALY, 0, 'fur', 'snout'); muzzle.position.set(0, 1.76, 1.46); g.add(muzzle);
+  const forelock = box(0.24, 0.16, 0.12, PT, 0, 'fur', 'body'); forelock.position.set(0, 2.0, 1.28); g.add(forelock);
+  for (const x of [-0.12, 0.12]) { const ear = box(0.1, 0.19, 0.09, BODY, 0, 'fur', 'limb'); ear.position.set(x, 2.08, 0.96); g.add(ear); }
   for (const x of [-0.16, 0.16]) {
-    const ring = box(0.11, 0.11, 0.04, MEALY); ring.position.set(x, 1.86, 1.3); g.add(ring);
-    const eye = box(0.06, 0.06, 0.05, 0x0a0806); eye.position.set(x, 1.86, 1.33); g.add(eye);
+    const ring = box(0.11, 0.11, 0.04, MEALY, 0, null, 'head'); ring.position.set(x, 1.86, 1.3); g.add(ring);
+    const eye = box(0.06, 0.06, 0.05, 0x0a0806, 0, null, 'head'); eye.position.set(x, 1.86, 1.33); g.add(eye);
   }
-  // a thick black tail near to the hocks
-  const tail = box(0.2, 0.84, 0.22, PT); tail.position.set(0, 0.9, -0.82); tail.rotation.x = 0.3; g.add(tail);
-  // four short legs — bay to the knee, then a black sock, a feathered fetlock an' a hoof;
-  // the sock, feather an' hoof are children so they swing along as the leg strides
+  const tail = box(0.2, 0.86, 0.22, PT, 0, 'fur', 'limb'); tail.position.set(0, 0.9, -0.82); tail.rotation.x = 0.3; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.26, 0.42], [0.26, 0.42], [-0.26, -0.46], [0.26, -0.46]]) {
-    const l = box(0.21, 0.66, 0.21, BODY); l.position.set(x, 0.46, z); g.add(l); legs.push(l);
-    const sock = box(0.2, 0.34, 0.2, PT); sock.position.set(0, -0.2, 0); l.add(sock);
-    const feather = box(0.27, 0.2, 0.27, PT); feather.position.set(0, -0.28, 0); l.add(feather);
-    const hoof = box(0.22, 0.12, 0.22, HOOF); hoof.position.set(0, -0.36, 0); l.add(hoof);
+    const l = box(0.22, 0.66, 0.22, BODY, 0, 'fur', 'anileg'); l.position.set(x, 0.46, z); g.add(l); legs.push(l);
+    const sock = box(0.2, 0.34, 0.2, PT, 0, 'fur', 'anileg'); sock.position.set(0, -0.2, 0); l.add(sock);
+    const feather = box(0.27, 0.2, 0.27, PT, 0, 'fur', 'body'); feather.position.set(0, -0.28, 0); l.add(feather);
+    const hoof = box(0.22, 0.12, 0.22, HOOF, 0, null, 'hat'); hoof.position.set(0, -0.36, 0); l.add(hoof);
   }
   return { group: g, legs, body, head, tail };
 }
@@ -486,19 +587,19 @@ function makeDog() {
   const g = new THREE.Group();
   g.add(contactShadow(0.34, 0.56));
   const DARK = 0x20242a, WHITE = 0xe6e2d6;
-  const body = box(0.42, 0.42, 0.9, DARK); body.position.y = 0.5; g.add(body);
-  const bib = box(0.44, 0.32, 0.42, WHITE); bib.position.set(0, 0.46, 0.3); g.add(bib);
-  const neck = box(0.3, 0.3, 0.3, DARK); neck.position.set(0, 0.6, 0.5); g.add(neck);
-  const head = box(0.32, 0.32, 0.36, DARK); head.position.set(0, 0.72, 0.7); g.add(head);
-  const blaze = box(0.12, 0.32, 0.22, WHITE); blaze.position.set(0, 0.72, 0.86); g.add(blaze);
-  const snout = box(0.18, 0.16, 0.22, DARK); snout.position.set(0, 0.66, 0.92); g.add(snout);
-  const nose = box(0.1, 0.09, 0.08, 0x0a0a0a); nose.position.set(0, 0.68, 1.04); g.add(nose);
-  for (const x of [-0.12, 0.12]) { const ear = box(0.1, 0.16, 0.08, DARK); ear.position.set(x, 0.9, 0.62); g.add(ear); }
-  const tail = box(0.12, 0.14, 0.4, WHITE); tail.position.set(0, 0.52, -0.56); tail.rotation.x = 0.6; g.add(tail);
+  const body = box(0.44, 0.44, 0.94, DARK, 0, 'fur', 'body'); body.position.y = 0.5; g.add(body);
+  const bib = box(0.45, 0.34, 0.44, WHITE, 0, 'fur', 'body'); bib.position.set(0, 0.46, 0.3); g.add(bib);
+  const neck = box(0.3, 0.32, 0.3, DARK, 0, 'fur', 'limb'); neck.position.set(0, 0.6, 0.5); g.add(neck);
+  const head = box(0.34, 0.33, 0.38, DARK, 0, 'fur', 'snout'); head.position.set(0, 0.72, 0.7); g.add(head);
+  const blaze = box(0.12, 0.32, 0.22, WHITE, 0, 'fur', 'snout'); blaze.position.set(0, 0.72, 0.86); g.add(blaze);
+  const snout = box(0.18, 0.16, 0.24, DARK, 0, 'fur', 'snout'); snout.position.set(0, 0.66, 0.92); g.add(snout);
+  const nose = box(0.1, 0.09, 0.08, 0x0a0a0a, 0, null, 'head'); nose.position.set(0, 0.68, 1.04); g.add(nose);
+  for (const x of [-0.12, 0.12]) { const ear = box(0.1, 0.17, 0.08, DARK, 0, 'fur', 'limb'); ear.position.set(x, 0.9, 0.62); g.add(ear); }
+  const tail = box(0.12, 0.14, 0.42, WHITE, 0, 'fur', 'body'); tail.position.set(0, 0.52, -0.56); tail.rotation.x = 0.6; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.14, 0.3], [0.14, 0.3], [-0.14, -0.3], [0.14, -0.3]]) {
-    const l = box(0.13, 0.5, 0.13, DARK); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
-    const sock = box(0.14, 0.18, 0.14, WHITE); sock.position.set(0, -0.16, 0); l.add(sock);
+    const l = box(0.14, 0.5, 0.14, DARK, 0, 'fur', 'anileg'); l.position.set(x, 0.25, z); g.add(l); legs.push(l);
+    const sock = box(0.14, 0.18, 0.14, WHITE, 0, 'fur', 'anileg'); sock.position.set(0, -0.16, 0); l.add(sock);
   }
   return { group: g, legs, body, head, tail };
 }
@@ -507,36 +608,36 @@ function makeCat() {
   const g = new THREE.Group();
   g.add(contactShadow(0.24, 0.42));
   const FUR = 0x4a4038;
-  const body = box(0.28, 0.3, 0.62, FUR); body.position.y = 0.42; g.add(body);
-  const head = box(0.28, 0.26, 0.26, FUR); head.position.set(0, 0.56, 0.4); g.add(head);
-  const snout = box(0.14, 0.12, 0.1, FUR); snout.position.set(0, 0.5, 0.54); g.add(snout);
-  for (const x of [-0.09, 0.09]) { const ear = box(0.08, 0.12, 0.06, FUR); ear.position.set(x, 0.72, 0.36); g.add(ear); }
-  for (const x of [-0.07, 0.07]) { const eye = box(0.05, 0.05, 0.03, 0x9ac04a, 0x507018); eye.position.set(x, 0.56, 0.52); g.add(eye); }
-  const tail = box(0.1, 0.1, 0.46, FUR); tail.position.set(0, 0.56, -0.34); tail.rotation.x = -0.9; g.add(tail);
+  const body = box(0.30, 0.32, 0.64, FUR, 0, 'fur', 'body'); body.position.y = 0.42; g.add(body);
+  const head = box(0.28, 0.26, 0.28, FUR, 0, 'fur', 'head'); head.position.set(0, 0.56, 0.4); g.add(head);
+  const snout = box(0.14, 0.12, 0.10, FUR, 0, 'fur', 'snout'); snout.position.set(0, 0.5, 0.54); g.add(snout);
+  for (const x of [-0.09, 0.09]) { const ear = box(0.08, 0.12, 0.06, FUR, 0, 'fur', 'limb'); ear.position.set(x, 0.72, 0.36); g.add(ear); }
+  for (const x of [-0.07, 0.07]) { const eye = box(0.05, 0.05, 0.03, 0x9ac04a, 0x507018, null, 'head'); eye.position.set(x, 0.56, 0.52); g.add(eye); }
+  const tail = box(0.1, 0.1, 0.46, FUR, 0, 'fur', 'body'); tail.position.set(0, 0.56, -0.34); tail.rotation.x = -0.9; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.09, 0.22], [0.09, 0.22], [-0.09, -0.22], [0.09, -0.22]]) {
-    const l = box(0.09, 0.42, 0.09, FUR); l.position.set(x, 0.21, z); g.add(l); legs.push(l);
+    const l = box(0.09, 0.42, 0.09, FUR, 0, 'fur', 'anileg'); l.position.set(x, 0.21, z); g.add(l); legs.push(l);
   }
-  return { group: g, legs, body, head };
+  return { group: g, legs, body, head, tail };
 }
 
 function makePig() {
   const g = new THREE.Group();
   g.add(contactShadow(0.46, 0.62));
   const PINK = 0xd29a90, DARK = 0xae766c;
-  const body = box(0.62, 0.56, 0.95, PINK, 0, 'fur'); body.position.y = 0.55; g.add(body);
-  const head = box(0.42, 0.4, 0.36, PINK, 0, 'fur'); head.position.set(0, 0.56, 0.62); g.add(head);
-  const snout = box(0.26, 0.2, 0.14, DARK); snout.position.set(0, 0.5, 0.82); g.add(snout);
-  for (const x of [-0.06, 0.06]) { const n = box(0.05, 0.05, 0.04, 0x6a4a44); n.position.set(x, 0.5, 0.9); g.add(n); }
+  const body = box(0.66, 0.60, 0.98, PINK, 0, 'fur', 'body'); body.position.y = 0.55; g.add(body);
+  const head = box(0.44, 0.42, 0.38, PINK, 0, 'fur', 'head'); head.position.set(0, 0.56, 0.62); g.add(head);
+  const snout = box(0.26, 0.20, 0.16, DARK, 0, null, 'snout'); snout.position.set(0, 0.5, 0.82); g.add(snout);
+  for (const x of [-0.06, 0.06]) { const n = box(0.05, 0.05, 0.04, 0x6a4a44, 0, null, 'head'); n.position.set(x, 0.5, 0.9); g.add(n); }
   for (const x of [-0.14, 0.14]) {
-    const ear = box(0.12, 0.14, 0.06, PINK, 0, 'fur'); ear.position.set(x, 0.76, 0.6); ear.rotation.x = 0.3; g.add(ear);
-    const eye = box(0.05, 0.05, 0.04, 0x16100e); eye.position.set(x * 1.1, 0.63, 0.79); g.add(eye);
+    const ear = box(0.12, 0.15, 0.06, PINK, 0, 'fur', 'limb'); ear.position.set(x, 0.76, 0.6); ear.rotation.x = 0.3; g.add(ear);
+    const eye = box(0.05, 0.05, 0.04, 0x16100e, 0, null, 'head'); eye.position.set(x * 1.1, 0.63, 0.79); g.add(eye);
   }
-  const tail = box(0.06, 0.16, 0.06, PINK); tail.position.set(0, 0.62, -0.5); tail.rotation.x = -0.5; g.add(tail);
+  const tail = box(0.06, 0.16, 0.06, PINK, 0, null, 'limb'); tail.position.set(0, 0.62, -0.5); tail.rotation.x = -0.5; g.add(tail);
   const legs = [];
   for (const [x, z] of [[-0.2, 0.3], [0.2, 0.3], [-0.2, -0.3], [0.2, -0.3]]) {
-    const l = box(0.16, 0.34, 0.16, DARK, 0, 'fur'); l.position.set(x, 0.17, z); g.add(l); legs.push(l);
-    const hoof = box(0.17, 0.07, 0.17, 0x261e1a); hoof.position.set(0, -0.14, 0); l.add(hoof);
+    const l = box(0.16, 0.34, 0.16, DARK, 0, 'fur', 'anileg'); l.position.set(x, 0.17, z); g.add(l); legs.push(l);
+    const hoof = box(0.17, 0.07, 0.17, 0x261e1a, 0, null, 'hat'); hoof.position.set(0, -0.14, 0); l.add(hoof);
   }
   return { group: g, legs, body, head, tail };
 }
@@ -1055,10 +1156,10 @@ export function buildPlayerLookMesh(playerLook) {
 // the hurt-flash traverse never runs on villagers — updateVillager owns them).
 const _npcGeos = new Map();
 const _npcMats = new Map();
-function npcGeo(w, h, d) {
-  const k = w + '|' + h + '|' + d;
+function npcGeo(w, h, d, shape = 'box') {
+  const k = shape + '|' + w + '|' + h + '|' + d;
   let g = _npcGeos.get(k);
-  if (!g) { g = new THREE.BoxGeometry(w, h, d); _npcGeos.set(k, g); }
+  if (!g) { g = sculptGeometry(w, h, d, shape); _npcGeos.set(k, g); }
   return g;
 }
 function npcMat(color, texKind = 'cloth') {
@@ -1071,35 +1172,35 @@ function npcMat(color, texKind = 'cloth') {
   }
   return m;
 }
-function nbox(w, h, d, color, texKind = 'cloth') { return new THREE.Mesh(npcGeo(w, h, d), npcMat(color, texKind)); }
+function nbox(w, h, d, color, texKind = 'cloth', shape = 'box') { return new THREE.Mesh(npcGeo(w, h, d, shape), npcMat(color, texKind)); }
 
-// one outfit part -> its box(es), built at unit scale into the body group
+// one outfit part -> its sculpted mesh(es), built at unit scale into the body group (exact mesh budget!)
 function addOutfitPart(g, part) {
   const c = part.color;
   switch (part.kind) {
-    case 'cap': { const m = nbox(0.46, 0.07, 0.46, c); m.position.set(0, 1.6, 0.05); g.add(m); break; }
-    case 'hatwide': { // parson's shovel hat: wide brim, low crown
-      const brim = nbox(0.56, 0.05, 0.56, c); brim.position.y = 1.63; g.add(brim);
-      const crown = nbox(0.28, 0.16, 0.28, c); crown.position.y = 1.73; g.add(crown); break;
+    case 'cap': { const m = nbox(0.46, 0.09, 0.48, c, 'cloth', 'hat'); m.position.set(0, 1.58, 0.04); g.add(m); break; }
+    case 'hatwide': { // parson's shovel hat: rounded wide brim, sculpted crown
+      const brim = nbox(0.58, 0.05, 0.58, c, 'cloth', 'hat'); brim.position.y = 1.60; g.add(brim);
+      const crown = nbox(0.30, 0.18, 0.30, c, 'cloth', 'hat'); crown.position.y = 1.71; g.add(crown); break;
     }
-    case 'topper': { // gentry: narrow brim, tall crown
-      const brim = nbox(0.48, 0.05, 0.48, c); brim.position.y = 1.63; g.add(brim);
-      const crown = nbox(0.3, 0.36, 0.3, c); crown.position.y = 1.83; g.add(crown); break;
+    case 'topper': { // gentry: rounded brim, sculpted tall crown
+      const brim = nbox(0.50, 0.05, 0.50, c, 'cloth', 'hat'); brim.position.y = 1.60; g.add(brim);
+      const crown = nbox(0.30, 0.36, 0.30, c, 'cloth', 'hat'); crown.position.y = 1.80; g.add(crown); break;
     }
-    case 'helmet': { // custodian: tall dome an' the wee crest
-      const dome = nbox(0.4, 0.26, 0.4, c); dome.position.y = 1.68; g.add(dome);
-      const crest = nbox(0.12, 0.1, 0.12, c); crest.position.y = 1.86; g.add(crest); break;
+    case 'helmet': { // domed custodian / Norse nasal iron helm + crest
+      const dome = nbox(0.42, 0.26, 0.42, c, 'cloth', 'hat'); dome.position.y = 1.63; g.add(dome);
+      const crest = nbox(0.11, 0.11, 0.22, c, 'cloth', 'hat'); crest.position.y = 1.78; g.add(crest); break;
     }
-    case 'bonnet': { const m = nbox(0.44, 0.16, 0.44, c); m.position.y = 1.6; g.add(m); break; }
-    case 'shawl': { const m = nbox(0.56, 0.2, 0.36, c); m.position.y = 1.08; g.add(m); break; }
-    case 'apron': { const m = nbox(0.4, 0.52, 0.05, c); m.position.set(0, 0.7, 0.16); g.add(m); break; }
-    case 'pinafore': { const m = nbox(0.46, 0.64, 0.05, c); m.position.set(0, 0.78, 0.16); g.add(m); break; }
-    case 'waistcoat': { const m = nbox(0.44, 0.5, 0.05, c); m.position.set(0, 0.88, 0.155); g.add(m); break; }
-    case 'collar': { const m = nbox(0.3, 0.09, 0.38, c); m.position.y = 1.17; g.add(m); break; }
-    case 'skirt': { const m = nbox(0.52, 0.5, 0.36, c); m.position.y = 0.33; g.add(m); break; }
-    case 'coatskirt': { const m = nbox(0.56, 0.34, 0.38, c); m.position.y = 0.5; g.add(m); break; }
-    case 'scarf': { const m = nbox(0.4, 0.1, 0.4, c); m.position.y = 1.17; g.add(m); break; }
-    case 'beltrope': { const m = nbox(0.54, 0.07, 0.34, c); m.position.y = 0.62; g.add(m); break; }
+    case 'bonnet': { const m = nbox(0.45, 0.20, 0.45, c, 'cloth', 'hat'); m.position.y = 1.56; g.add(m); break; }
+    case 'shawl': { const m = nbox(0.58, 0.24, 0.38, c, 'cloth', 'shawl'); m.position.y = 1.08; g.add(m); break; }
+    case 'apron': { const m = nbox(0.40, 0.52, 0.07, c, 'cloth', 'torso'); m.position.set(0, 0.70, 0.16); g.add(m); break; }
+    case 'pinafore': { const m = nbox(0.46, 0.64, 0.07, c, 'cloth', 'torso'); m.position.set(0, 0.78, 0.16); g.add(m); break; }
+    case 'waistcoat': { const m = nbox(0.45, 0.50, 0.07, c, 'torso', 'torso'); m.position.set(0, 0.88, 0.155); g.add(m); break; }
+    case 'collar': { const m = nbox(0.32, 0.10, 0.36, c, 'cloth', 'hat'); m.position.y = 1.17; g.add(m); break; }
+    case 'skirt': { const m = nbox(0.54, 0.52, 0.38, c, 'cloth', 'skirt'); m.position.y = 0.33; g.add(m); break; }
+    case 'coatskirt': { const m = nbox(0.56, 0.36, 0.40, c, 'cloth', 'skirt'); m.position.y = 0.50; g.add(m); break; }
+    case 'scarf': { const m = nbox(0.42, 0.11, 0.40, c, 'cloth', 'shawl'); m.position.y = 1.17; g.add(m); break; }
+    case 'beltrope': { const m = nbox(0.54, 0.08, 0.35, c, 'cloth', 'hat'); m.position.y = 0.62; g.add(m); break; }
   }
 }
 
@@ -1249,42 +1350,42 @@ function makeVillager(look) {
   const skin = look.skin || 0xd8ab8a;
   const legs = [];
   for (const x of [-0.11, 0.11]) {
-    const l = nbox(0.16, 0.55, 0.16, look.skirt, 'leg');
-    l.position.set(x * 1.6, 0.28, 0);
+    const l = nbox(0.17, 0.56, 0.18, look.skirt, 'leg', 'leg');
+    l.position.set(x * 1.55, 0.28, 0);
     g.add(l); legs.push(l);
   }
-  const body = nbox(0.5, 0.6, 0.3, look.jumper, 'torso');
-  body.position.y = 0.85; g.add(body);
+  const body = nbox(0.50, 0.62, 0.32, look.jumper, 'torso', 'torso');
+  body.position.y = 0.86; g.add(body);
   const arms = [];
-  for (const x of [-0.33, 0.33]) {
-    const a = nbox(0.14, 0.55, 0.14, look.jumper, 'arm');
-    a.position.set(x, 0.85, 0);
+  for (const x of [-0.28, 0.28]) {
+    const a = nbox(0.15, 0.56, 0.15, look.jumper, 'arm', 'limb');
+    a.position.set(x, 0.86, 0);
     g.add(a); arms.push(a);
   }
-  const head = nbox(0.36, 0.36, 0.36, skin, 'skin');
-  head.position.y = 1.34; g.add(head);
-  const hair = nbox(0.38, 0.12, 0.38, look.hair, 'fur');
-  hair.position.y = 1.34 + 0.2; g.add(hair);
+  const head = nbox(0.38, 0.40, 0.38, skin, 'skin', 'head');
+  head.position.y = 1.36; g.add(head);
+  const hair = nbox(0.40, 0.18, 0.40, look.hair, 'fur', 'hair');
+  hair.position.set(0, 1.49, -0.02); g.add(hair);
   if (look.curls) {
-    // a mop o' golden curls: bobbles round t' head
+    // a mop o' golden curls: rounded bobbles round t' head
     for (const [cx, cz] of [[-0.2, 0], [0.2, 0], [0, -0.2], [-0.14, -0.16], [0.14, -0.16]]) {
-      const curl = nbox(0.14, 0.14, 0.14, look.hair);
+      const curl = nbox(0.14, 0.14, 0.14, look.hair, 'fur', 'head');
       curl.position.set(cx, 1.42, cz);
       g.add(curl);
     }
   }
   if (look.cap) {
-    const cap = nbox(0.46, 0.07, 0.46, look.cap);
-    cap.position.set(0, 1.34 + 0.26, 0.04); g.add(cap);
+    const cap = nbox(0.46, 0.08, 0.48, look.cap, 'cloth', 'hat');
+    cap.position.set(0, 1.58, 0.04); g.add(cap);
   }
   if (look.shawl) {
-    const sh = nbox(0.56, 0.2, 0.36, look.shawl);
+    const sh = nbox(0.58, 0.24, 0.38, look.shawl, 'cloth', 'shawl');
     sh.position.y = 1.08; g.add(sh);
   }
-  // little dark eyes so tha knows they're looking at thee
-  for (const x of [-0.08, 0.08]) {
-    const eye = nbox(0.05, 0.05, 0.02, 0x222222, null);
-    eye.position.set(x, 1.38, 0.19); g.add(eye);
+  // expressive rounded eyes seated flush on the curved front of the sculpted head
+  for (const x of [-0.075, 0.075]) {
+    const eye = nbox(0.052, 0.052, 0.03, 0x1a1816, null, 'head');
+    eye.position.set(x, 1.38, 0.185); g.add(eye);
   }
   // the wardrobe: role dress + seeded trimmings (≤4 boxes, see OUTFIT_BOXES)
   for (const part of (look.extras || [])) addOutfitPart(g, part);

@@ -1224,15 +1224,15 @@ class Game {
   startTitlePreview(initialIdx = 0) {
     if (this.world || this.titlePreview || this.titlePreviewFailed) return;
     try {
-      const golden  = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.705, lampGlow: 0.72, mist: 0.36, plateTint: [1.06, 1.00, 0.91] };
-      const dusk    = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.795, lampGlow: 1.0,  mist: 0.32, plateTint: [1.02, 0.96, 1.05] };
-      const summer  = { phase: 0.35,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.34,  lampGlow: 0.16, mist: 0.12, plateTint: [1.04, 1.01, 0.96] };
-      const winter  = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.42,  lampGlow: 0.82, mist: 0.20, plateTint: [0.96, 0.99, 1.05] };
-      const vkDusk  = { phase: 0.58,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.72,  lampGlow: 0.92, mist: 0.34, plateTint: [1.08, 0.97, 0.88] };
-      const vkNight = { phase: 0.80,  snow: 0.2, precip: 0, snowing: false, skyTime: 0.92,  lampGlow: 1.0,  mist: 0.22, plateTint: [0.96, 0.99, 1.06] };
+      const golden  = { phase: 0.625, snow: 0.0, precip: 0, snowing: false, skyTime: 0.725, lampGlow: 0.78, mist: 0.10, plateTint: [1.05, 1.00, 0.92] };
+      const dusk    = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.805, lampGlow: 1.0,  mist: 0.12, plateTint: [1.02, 0.96, 1.05] };
+      const summer  = { phase: 0.35,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.38,  lampGlow: 0.18, mist: 0.04, plateTint: [1.02, 1.01, 0.98] };
+      const winter  = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.44,  lampGlow: 0.85, mist: 0.08, plateTint: [0.96, 0.99, 1.05] };
+      const vkDusk  = { phase: 0.42,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.41,  lampGlow: 0.55, mist: 0.06, plateTint: [1.03, 1.00, 0.96] };
+      const vkNight = { phase: 0.80,  snow: 0.2, precip: 0, snowing: false, skyTime: 0.92,  lampGlow: 1.0,  mist: 0.08, plateTint: [0.96, 0.99, 1.06] };
       this._titleScenes = [
-        { era: ERA_VIKING, anchor: 'longship',     ...vkDusk,  cam: 'viking', label: '⚔️ 900 · Hvítrbýr Longship', caption: 'Hvítrbýr · 900 AD Longship Dusk' },
-        { era: ERA_1900,   line: 'Esk Valley',     ...golden,  cam: 'hero',   label: '🚂 1900 · Golden Hour',      caption: 'Eskdale · Golden Hour' },
+        { era: ERA_VIKING, anchor: 'longship',     ...vkDusk,  cam: 'viking', label: '⚔️ 900 · Hvítrbýr Longship', caption: 'Hvítrbýr · 900 AD Azure Bay & Drakkar' },
+        { era: ERA_1900,   line: 'Esk Valley',     ...golden,  cam: 'hero',   label: '🚂 1900 · Golden Hour',      caption: 'Eskdale · Golden Hour Express' },
         { era: ERA_VIKING, anchor: 'danby',        ...summer,  cam: 'viking', label: '🔥 900 · Danabýr Hall',      caption: 'Danabýr · 900 AD Timber Longhouses' },
         { era: ERA_1900,   line: null,             ...dusk,    cam: 'hero',   label: '🏮 1900 · Lantern Dusk',     caption: 'Goathland · Lantern Dusk' },
         { era: ERA_VIKING, anchor: 'whitby-night', ...vkNight, cam: 'viking', aurora: 1.0, label: '✨ 900 · Aurora & Beacon',   caption: 'Streoneshalh · 900 AD Aurora & Signal Beacon' },
@@ -5869,9 +5869,11 @@ class Game {
         this.titleCamY = this.titleCamY == null ? anchorY : this.titleCamY + (anchorY - this.titleCamY) * Math.min(1, dt * 3);
         const gy = this.titleCamY;
         this.player.pos.x = ax; this.player.pos.y = gy + 2; this.player.pos.z = az; // centre everything on the train
-        const ready = this.world.readyAround(ax, az, 1);
-        for (let i = 0; i < (ready ? 2 : 6); i++) this.world.update(ax, az);
-        if (ready && this._titleRevealT == null) this._titleRevealT = this.titleT; // moment this scene finished streaming
+        // Moorstead 3.1: pre-load a FULL 4-chunk radius (9x9 = 81 chunks, 64+ blocks!) BEFORE lifting the title curtain,
+        // and keep streaming briskly so ZERO objects ever float in empty fog!
+        const ready = this.world.readyAround(ax, az, 4);
+        for (let i = 0; i < (ready ? 3 : 10); i++) this.world.update(ax, az);
+        if (ready && this._titleRevealT == null) this._titleRevealT = this.titleT;
         // force THIS scene's season: light of day, snow cover, and precipitation
         this.sky.time = scene.skyTime;
         this.sky.forceClear = !scene.snowing;
@@ -5890,9 +5892,11 @@ class Game {
         this.sky.update(dt, this.player.pos, lightSeason, false);
         if (this.gfxQuality === 'fine') {
           const fc = this.sky.scene.fog.color;
+          // CRITICAL FIX: feed live sky color into uWetSky on title screen too (was stuck at 0,0,0 black!)
+          setWetSky(fc.r, fc.g, fc.b);
           const goldM = Math.max(0, Math.min(1, this.sky.sol?.golden || 0));
           _mistScratch.copy(fc).lerp(this.sky.sun.color, goldM * 0.45);
-          setValleyMist(scene.mist || 0, WATER_LEVEL + 12, _mistScratch.r, _mistScratch.g, _mistScratch.b);
+          setValleyMist(scene.mist || 0, WATER_LEVEL + 6, _mistScratch.r, _mistScratch.g, _mistScratch.b);
           const sd = this.sky.sol?.dir;
           if (sd) {
             const hl = Math.hypot(sd[0], sd[2]);
@@ -5906,10 +5910,11 @@ class Game {
         if (this.hearthLayer) this.hearthLayer.update(dt, this.player.pos, this.sky.time);
         if (this.innDecor) this.innDecor.update(dt, this.player.pos, this.sky, lightSeason);
         if (this.harbourLight) this.harbourLight.update(dt, this.camera, this.sky);
-        if (this.summerAir) this.summerAir.update(dt, this.player.pos, lightSeason, this.sky.sol?.dayness ?? 0.6, this.sky.sol?.golden ?? 0.6, scene.precip);
+        if (this.summerAir) this.summerAir.update(dt, this.player.pos, lightSeason, this.sky, this.gfxQuality === 'fine');
         if (this.rails) this.rails.update(dt, { x: ax, z: az }, this.world.meshedCount);
         if (this.roads) this.roads.update(dt, { x: ax, z: az }, this.groundWet);
-        if (this.horizon) this.horizon.update({ x: ax, z: az }, lightSeason, this.world.renderDist, this.era, this.gfxQuality === 'fine');
+        const meshedR = this.world.meshedRadius ? this.world.meshedRadius(ax, az) : null;
+        if (this.horizon) this.horizon.update({ x: ax, z: az }, lightSeason, this.world.renderDist, this.era, this.gfxQuality === 'fine', meshedR);
         if (this.villageProps) this.villageProps.update({ x: ax, z: az }, this.gfxQuality === 'fine', (x, z) => this.world.isMeshed(x, z));
         if (this.rosterClient) { this.rosterClient.update(dt); this._titlePopulateTrain(br); } // drive the roster + keep the watched train busy with boarders
         this.entities.update(dt, this.player, false, this.audio, () => {});
@@ -6071,7 +6076,8 @@ class Game {
       if (this.longships) this.longships.update(dt, Date.now() / 1000, this.player.pos, this.rippleLayer, this.audio);
       if (this.rails) this.rails.update(dt, this.player.pos, this.world.meshedCount);
       if (this.roads) this.roads.update(dt, this.player.pos, this.groundWet);
-      if (this.horizon) this.horizon.update(this.player.pos, this.season, this.world.renderDist, this.era, this.gfxQuality === 'fine');
+      const playMeshedR = this.world.meshedRadius ? this.world.meshedRadius(this.player.pos.x, this.player.pos.z) : null;
+      if (this.horizon) this.horizon.update(this.player.pos, this.season, this.world.renderDist, this.era, this.gfxQuality === 'fine', playMeshedR);
       if (this.villageProps) this.villageProps.update(this.player.pos, this.gfxQuality === 'fine', (x, z) => this.world.isMeshed(x, z));
       if (this.state === 'riding' && this.ride) {
         this.updateRide(dt);
@@ -6320,7 +6326,7 @@ class Game {
         const fc = this.sky.scene.fog.color;
         const goldM = Math.max(0, Math.min(1, this.sky.sol.golden || 0)) * (this.sky.sol.sunAlt > -0.05 ? 1 : 0);
         _mistScratch.copy(fc).lerp(this.sky.sun.color, goldM * 0.35);
-        setValleyMist(vm, WATER_LEVEL + 11, _mistScratch.r, _mistScratch.g, _mistScratch.b);
+        setValleyMist(vm * 0.45, WATER_LEVEL + 6, _mistScratch.r, _mistScratch.g, _mistScratch.b);
       } else {
         setValleyMist(0);
       }
