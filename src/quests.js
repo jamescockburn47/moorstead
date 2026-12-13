@@ -5,6 +5,7 @@ import { B, I, itemName } from './defs.js';
 import { mulberry32, hash2i } from './noise.js';
 import { ROSEBERRY, WAINSTONES, KILNS, HORCUM, DRACULA_MOOR } from './geography.js';
 import { loreFor } from './lore.js';
+import { ERA_VIKING, eraTownName, vikingActivityText } from './era.js';
 import * as npc from './npc.js';
 import { buildActivityDigest } from './activity.js';
 import { isChildrensWorld } from './rooms.js';
@@ -1719,11 +1720,26 @@ export class Quests {
 
   // Everything this villager truthfully knows, assembled fresh every call.
   chatContext(villager) {
+    const g = this.game;
+    // Pure c. 900 AD Viking Age context — zero Victorian rail timetables, shillings, or Yorkshire dialect prompts.
+    if (g && g.era === ERA_VIKING) {
+      const parts = [];
+      const who = villager.displayName || villager.t.name;
+      const town = eraTownName(villager.village || 'Danby', ERA_VIKING);
+      parts.push(`Your exact name is ${who} (${villager.role || 'settler'}) of ${town} in the Danelaw (c. 900 AD). Always answer as ${who} — never claim another name.`);
+      if (g.player && g.player.name) parts.push(`The stranger speaking to you is named ${g.player.name}.`);
+      if (g.season && g.season.season) parts.push(`Season: ${g.season.season}.`);
+      if (villager.activity) parts.push(`Right now you are ${vikingActivityText(villager.activity)}.`);
+      const lore = loreFor(who, 2, { day: g.sky.day, nearTags: this.nearTags(), seed: g.seed & 0xff, era: ERA_VIKING });
+      if (lore.length) {
+        parts.push('Local Danelaw knowledge (mention at most one naturally if relevant):\n- ' + lore.map(l => l.text).join('\n- '));
+      }
+      return parts.join('\n');
+    }
     const name = (villager.t.name || '').toLowerCase();
     const parts = [];
     // The FACTS card leads: compact, game-true, and the model is told to trust it
     // over its own recollections (LLM narrates, ledgers decide).
-    const g = this.game;
     const stationName = villager.village || null;
     const deps = (stationName && g.depsForStation) ? g.depsForStation(stationName, 2) : null;
     // D3: presence-gated innkeeper rows — who's in tonight, what season it is.

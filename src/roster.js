@@ -5,7 +5,7 @@ import { B, CHUNK, WATER_LEVEL, isNaturalGround } from './defs.js';
 import { reportQuiet } from './feedback.js';
 import { idHash, innOpen, eveningAtInn, parlourCrowd, parlourSeatFor } from './parlour.js';
 import { moveEntity, boxCollides } from './physics.js';
-import { ERA_VIKING, eraTownName } from './era.js';
+import { ERA_VIKING, eraTownName, vikingPersonaFor, vikingActivityText } from './era.js';
 
 // re-exported so existing callers of roster.js's idHash keep working — the
 // hash itself now lives in parlour.js (D3 2026-07-03) so parlour.js can stay
@@ -527,13 +527,17 @@ export class RosterClient {
   _sync(fullList) {
     const list = this._thin(fullList);
     const seen = new Set();
+    const isViking = this.geo && this.geo.era === ERA_VIKING;
     for (const d of list) {
       seen.add(d.id);
       let e = this.npcs.get(d.id);
       if (!e) {
         const p0 = npcVoxelPos(d, this._nowEff(), this.geo) || { x: this.geo.villages[0].x, y: 64, z: this.geo.villages[0].z };
-        const mob = this.game.entities.spawnVillager(d.id, d.name, p0.x, p0.y, p0.z, { role: d.role, roam: false, streamed: true });
-        e = { data: d, mob };
+        const vp = isViking ? vikingPersonaFor(d.id, d.role, d.home) : null;
+        const spawnName = vp ? vp.name : d.name;
+        const spawnRole = vp ? vp.role : d.role;
+        const mob = this.game.entities.spawnVillager(d.id, spawnName, p0.x, p0.y, p0.z, { role: spawnRole, roam: false, streamed: true });
+        e = { data: d, mob, vikingPersona: vp };
         this.npcs.set(d.id, e);
       } else {
         e.data = d;
@@ -650,7 +654,9 @@ export class RosterClient {
       const m = e.mob; if (!m) continue;
       const grp = m.model && m.model.group;
       const act = npcActivity(e.data, e.ride, !!e._pony);
-      m.activity = act.full; m.activityShort = act.short;
+      const isVk = this.geo && this.geo.era === ERA_VIKING;
+      m.activity = isVk ? vikingActivityText(act.full) : act.full;
+      m.activityShort = isVk ? vikingActivityText(act.short) : act.short;
       if (!m.village) m.village = e.data.home || (e.data.state && e.data.state.place) || null;
       // Hailed: face the player and hold; her errand (ride timer included) resumes when chat closes.
       if (m.chatting) {
@@ -868,10 +874,13 @@ export class RosterClient {
     try {
       const A = eA.mob, B = eB.mob;
       const era = (this.geo && this.geo.era) || '1900';
-      const eraDesc = era === ERA_VIKING ? 'Danelaw North York Moors c. 900 AD (Viking Age)' : 'North York Moors about 1900';
+      const isVk = era === ERA_VIKING;
+      const eraDesc = isVk ? 'Danelaw North York Moors c. 900 AD (Viking Age) — plain Early Medieval Saga-English, NO modern Yorkshire dialect words like tha/thi/nowt/owt' : 'North York Moors about 1900';
       const home = e => eraTownName(e.data.home || (e.data.state && e.data.state.place) || 'the village', era);
-      const pa = { name: eA.data.name, role: eA.data.role, village: home(eA), mood: 'content', era };
-      const pb = { name: eB.data.name, role: eB.data.role, village: home(eB), mood: 'content', era };
+      const nm = e => (isVk && e.vikingPersona) ? e.vikingPersona.name : e.data.name;
+      const rl = e => (isVk && e.vikingPersona) ? e.vikingPersona.role : e.data.role;
+      const pa = { name: nm(eA), role: rl(eA), village: home(eA), mood: 'content', era };
+      const pb = { name: nm(eB), role: rl(eB), village: home(eB), mood: 'content', era };
       this._faceEachOther(A, B); this._faceEachOther(B, A);
       const ctxA = `You are ${pa.name}, a ${pa.role} in ${pa.village}. You meet your neighbour ${pb.name}, a ${pb.role}. Greet them or pass ONE brief neighbourly remark — a single short sentence, in character, ${eraDesc}. No stage directions, no asterisks.`;
       const r1 = await talkGeneric(pa, `${pb.name} the ${pb.role} stops beside you.`, null, ctxA, era);

@@ -2835,27 +2835,31 @@ class Game {
     if (!v || !text || this.ui.chatWaiting) return;
     this.ui.chatInput.value = '';
     v.chatLog.push({ who: 'you', text });
-    // Procedural roster folk (ids like "pop-whitby-0") aren't registered chat personas — they would
-    // 404 on /api/talk — so route them, like unregistered villagers, through the brain's generic
-    // passer-by voice. Curated/persona NPCs (other ids) keep the registered path with memory + trust.
-    const usePersona = v.charId && !(typeof v.charId === 'string' && v.charId.startsWith('pop-'));
+    // In Viking Age (c. 900 AD) EVERY NPC uses their translated Norse persona through talkGeneric
+    // (never 1900 Victorian character sheets or Victorian memories).
+    const usePersona = this.era !== ERA_VIKING && v.charId && !(typeof v.charId === 'string' && v.charId.startsWith('pop-'));
     if (!usePersona) {
       if (v.onTrain && v.cannedReplies && v.cannedReplies.length) {
         v.chatLog.push({ who: 'them', text: v.cannedReplies[(Math.random() * v.cannedReplies.length) | 0] });
         this.ui.renderChatLog();
         return;
       }
-      // an unregistered villager: talk to them through the brain's generic
-      // passer-by voice \u2014 proper AI dialogue, just no stored memory or trust
       this.ui.chatWaiting = true;
       this.ui.renderChatLog();
       try {
-        const persona = { name: v.displayName || v.t.name, role: v.role, village: v.village, mood: moodWord(v.mood == null ? 0.5 : v.mood) };
+        const era = this.era || ERA_1900;
+        const persona = {
+          name: v.displayName || v.t.name,
+          role: v.role,
+          village: eraTownName(v.village, era),
+          mood: moodWord(v.mood == null ? 0.5 : v.mood),
+          era,
+        };
         let ctx = this.quests.chatContext(v);
         if (this.entities.lastBuild && performance.now() - this.entities.lastBuild.t < 120000) {
           ctx += '\nThe visitor has been building something on the land near here.';
         }
-        const res = await npc.talkGeneric(persona, text, this.player.name, ctx, this.era || ERA_1900);
+        const res = await npc.talkGeneric(persona, text, this.player.name, ctx, era);
         this.brainUp = true;
         v.chatLog.push({ who: 'them', text: res.reply });
         if (v.memory) { v.memory.push(text.slice(0, 60)); if (v.memory.length > 4) v.memory.shift(); }
@@ -6565,12 +6569,13 @@ class Game {
         // trust apply, so named folk don't greet thee like a stranger); procedural
         // roster ids ("pop-\u2026") aren't registered \u2014 /api/talk would 404 \u2014 so they hail
         // through t' brain's generic passer-by voice instead.
-        const personaHail = m.charId && !(typeof m.charId === 'string' && m.charId.startsWith('pop-'));
+        const personaHail = this.era !== ERA_VIKING && m.charId && !(typeof m.charId === 'string' && m.charId.startsWith('pop-'));
+        const era = this.era || ERA_1900;
         const call = personaHail
-          ? npc.talk(m.charId, hailMsg, this.player.name, this.playerId(), this.quests.chatContext(m), this.era || ERA_1900)
+          ? npc.talk(m.charId, hailMsg, this.player.name, this.playerId(), this.quests.chatContext(m), era)
           : npc.talkGeneric(
-              { name: m.displayName || m.t.name, role: m.role, village: m.village, mood: moodWord(m.mood == null ? 0.5 : m.mood), era: this.era || ERA_1900 },
-              hailMsg, this.player.name, this.quests.chatContext(m), this.era || ERA_1900
+              { name: m.displayName || m.t.name, role: m.role, village: eraTownName(m.village, era), mood: moodWord(m.mood == null ? 0.5 : m.mood), era },
+              hailMsg, this.player.name, this.quests.chatContext(m), era
             );
         call.then(res => {
           this.hailInFlight = false;

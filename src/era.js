@@ -155,3 +155,80 @@ export const VIKING_LORE = Object.freeze([
   'Silver is weighed in øre and cut into hacksilver on balance scales — a man’s word at the Thing-moot is worth more than a chest of coin.',
   'On clear winter nights the Bifrost fire dances green across the northern sky over the sea, and barrow-wights stir near old burial howes.',
 ]);
+
+// Deterministic c. 900 AD Norse / Anglo-Scandinavian persona translator for streamed roster NPCs
+// so ZERO Victorian names ("Dore Theaker", "Stationmaster Briggs") or 1900 trades appear in 900 AD.
+const NORSE_MALE_FIRST = [
+  'Björn', 'Erik', 'Gunnar', 'Haldan', 'Harald', 'Hakon', 'Ivar', 'Ketil',
+  'Leif', 'Olaf', 'Orm', 'Ragnar', 'Sigurd', 'Snorri', 'Sven', 'Thorgrim',
+  'Thorkell', 'Torsten', 'Ulf', 'Viggo',
+];
+const NORSE_FEMALE_FIRST = [
+  'Astrid', 'Brynja', 'Eira', 'Freya', 'Gudrun', 'Gunnhild', 'Helga', 'Hilda',
+  'Ingrid', 'Jorunn', 'Liv', 'Ragnhild', 'Runa', 'Signe', 'Sigrid', 'Solveig',
+  'Thyra', 'Tove', 'Ylva', 'Åsa',
+];
+const NORSE_FATHERS = [
+  'Halfdan', 'Björn', 'Erik', 'Ulf', 'Ragnar', 'Orm', 'Ketil', 'Sigurd',
+  'Thorgrim', 'Harald', 'Ivar', 'Hakon', 'Gunnar', 'Sven', 'Leif', 'Torsten',
+];
+const FEMALE_ROLE_HINT = new Set([
+  'fishwife', 'herbwife', 'postmistress', 'midwife', 'washerwoman', 'widow',
+  'seamstress', 'schoolmistress', 'alewife', 'weaver', 'seeress', 'shieldmaiden', 'baker', 'innkeeper',
+]);
+const VIKING_ROLE_MAP = Object.freeze({
+  railway: 'shipwright', stationmaster: 'shipwright', platelayer: 'shipwright',
+  porter: 'shipwright', signalman: 'shipwright', enginedriver: 'shipwright',
+  fireman: 'shipwright', driver: 'shipwright', ganger: 'shipwright',
+  constable: 'huscarl', policeman: 'huscarl', sergeant: 'huscarl', bobby: 'huscarl',
+  parson: 'runecarver', vicar: 'runecarver', curate: 'runecarver', priest: 'runecarver', monk: 'runecarver',
+  gentry: 'jarl', squire: 'jarl', magistrate: 'jarl', doctor: 'seeress',
+  postmistress: 'weaver', seamstress: 'weaver', schoolmistress: 'weaver',
+  fishwife: 'weaver', fisherman: 'shipwright', cobleman: 'shipwright', harbourhand: 'shipwright',
+  miner: 'blacksmith', ironstoneminer: 'blacksmith', collier: 'blacksmith', kilnman: 'blacksmith',
+  jetcutter: 'runecarver', jetcarver: 'runecarver',
+  innkeeper: 'weaver', publican: 'weaver', alewife: 'weaver', landlord: 'skald',
+  markettrader: 'trader', butcher: 'trader', baker: 'weaver', grocer: 'trader', pedlar: 'trader',
+  drover: 'huscarl', carter: 'trader', carrier: 'trader', ostler: 'huscarl',
+  farmer: 'farmer', shepherd: 'shepherd', gamekeeper: 'huscarl', herbwife: 'seeress',
+  child: 'child', lad: 'child', lass: 'child',
+});
+
+function fnvHash(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+
+export function vikingPersonaFor(id, rawRole = '', rawVillage = '') {
+  const h = fnvHash('vk|' + String(id || ''));
+  const normRole = String(rawRole || '').toLowerCase().replace(/[^a-z]/g, '');
+  const role = VIKING_ROLE_MAP[normRole] || (['jarl', 'huscarl', 'seeress', 'skald', 'shipwright', 'runecarver', 'weaver', 'trader', 'blacksmith', 'farmer', 'shepherd', 'child'].includes(normRole) ? normRole : ['farmer', 'weaver', 'huscarl', 'trader', 'skald', 'shipwright', 'runecarver'][h % 7]);
+  const female = FEMALE_ROLE_HINT.has(normRole) || role === 'weaver' || role === 'seeress'
+    ? ((h >>> 4) % 10) < 9
+    : ((h >>> 4) % 2) === 1;
+  const first = female
+    ? NORSE_FEMALE_FIRST[(h >>> 8) % NORSE_FEMALE_FIRST.length]
+    : NORSE_MALE_FIRST[(h >>> 8) % NORSE_MALE_FIRST.length];
+  const father = NORSE_FATHERS[(h >>> 16) % NORSE_FATHERS.length];
+  const pat = female ? `${father}sdottir` : `${father}sson`;
+  const name = role === 'child' ? first : `${first} ${pat}`;
+  const village = eraTownName(rawVillage, ERA_VIKING);
+  return { name, role, village };
+}
+
+export function vikingActivityText(text) {
+  if (!text) return text;
+  let out = String(text);
+  for (const [eng, norse] of Object.entries(VIKING_TOWNS)) {
+    if (out.includes(eng)) out = out.split(eng).join(norse);
+  }
+  out = out
+    .replace(/\b(the|a) train\b/gi, 'a longship')
+    .replace(/\brailway|station|platform\b/gi, 'landing')
+    .replace(/\bpub|tavern\b/gi, 'mead hall')
+    .replace(/\bhaving a quiet pint\b/gi, 'drinking honey mead by the hearth')
+    .replace(/\bpassing the time of day\b/gi, 'speaking with a neighbour');
+  return out;
+}

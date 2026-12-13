@@ -7,6 +7,7 @@ import {
   ERA_1900, ERA_VIKING, SEED_1900, SEED_VIKING,
   isVikingSeed, eraForSeed, seedForEra,
   eraTownName, eraLandmarkName, eraHallName, formatCurrency, eraRoomName, eraItemLabel,
+  vikingPersonaFor, vikingActivityText,
   VIKING_TOWNS, VIKING_CAST, VIKING_LORE,
 } from '../src/era.js';
 import { Gen, MOORS_SEED, isMoorsSeed } from '../src/worldgen.js';
@@ -121,5 +122,15 @@ ok(canonicalRole('shieldmaiden') === 'huscarl' && canonicalRole('volva') === 'se
 // 7. Free Play Viking NPC catalogue roles
 const fpViking = NPC_CATALOGUE.filter(r => r.viking);
 ok(fpViking.length >= 5, `Free Play catalogue includes ${fpViking.length} Viking roles`);
+
+// 8. Streamed Viking NPC persona & activity translation (no Victorian names/trades leak)
+const p1 = vikingPersonaFor('pop-goathland-3', 'stationmaster', 'Goathland');
+const p2 = vikingPersonaFor('pop-goathland-3', 'stationmaster', 'Goathland');
+ok(p1.name === p2.name && p1.role === 'shipwright' && p1.village === 'Góðland', `Deterministic Norse translation (${p1.name}, ${p1.role}, ${p1.village})`);
+ok(/(sson|sdottir)$/.test(p1.name), 'Adult Viking NPC carries Norse patronymic');
+const p3 = vikingPersonaFor('pop-whitby-7', 'postmistress', 'Whitby');
+ok(p3.role === 'weaver' && p3.village === 'Hvítrbýr' && !/Theaker|Briggs/i.test(p3.name), 'Victorian roles & names cleanly replaced');
+const actV = vikingActivityText('waiting for the train at Whitby station');
+ok(!/train|station|Whitby/.test(actV) && actV.includes('Hvítrbýr'), `Viking activity sanitised (${actV})`);
 
 console.log(`verify-viking: ${pass} passed, 0 failed`);
