@@ -1,3 +1,4 @@
+import { projects, homeNews } from '../src/neighbours.js';
 import assert from 'node:assert/strict';
 import { survey, shelterStage, inHome, worksites } from '../src/homestead.js';
 import { isExpired } from '../src/editledger.js';
@@ -24,6 +25,17 @@ assert.equal(shelterStage(home,blocks),3);
 blocks.set('1,33,1',B.WINDOW); blocks.set('2,33,1',B.TORCH); blocks.set('3,33,1',B.BENCH);
 assert.equal(shelterStage(home,blocks),4);
 assert.equal(shelterStage(null,blocks),0);
+
+assert(projects(home,blocks).every(p=>!p.ready));
+blocks.set('3,33,3',B.STRONGBOX);
+for(let x=1;x<=8;x++) blocks.set([x,32,9].join(','),B.FENCE);
+blocks.set('0,32,9',B.GATE);
+for(let x=1;x<=6;x++) blocks.set([x,38,0].join(','),B.PLANKS);
+blocks.set('1,39,1',B.WINDOW);
+assert(projects(home,blocks).every(p=>p.ready));
+assert(projects({...home,x:500},blocks).every(p=>!p.ready));
+assert.deepEqual(homeNews({}),[]);
+assert.equal(homeNews({lambHome:true,thanks:{fold:true}}).length,2);
 
 const wall={id:B.PLANKS,was:B.AIR,cat:'build',day:0};
 const hole={id:B.AIR,was:B.DIRT,cat:'dig',day:0};

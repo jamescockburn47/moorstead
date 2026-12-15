@@ -1,3 +1,4 @@
+import { projectPage } from './neighbours.js';
 import { homeSurvey, homeMessage, inHome, CELLAR, structure } from './homestead.js';
 // Moorstead — entry point and game orchestration.
 // (Storage keys an' t' save DB keep their owd 'moorcraft' names on purpose:
@@ -1042,6 +1043,8 @@ class Game {
     this._flagMove = null;
     this._workHint = 0;
     this._lastExpireDay = null;
+    this.ui._starterDismissed=false;
+    this.ui._playerSpokeOnce=false;
     this._liftAt = 0;
     // T' held storm lantern counts as a BURNING light to owt that reads world.nearLight
     // (entities.js: lightWarded + spawn gating) — so in thi fist it wards boggarts AND
@@ -1540,6 +1543,7 @@ class Game {
       this.resume();
       this.plantBaseFlagHere();
     });
+    if (ui.btnProjects) ui.btnProjects.onclick=()=>projectPage(this);
     if (ui.btnGoBase) ui.btnGoBase.addEventListener('click', () => {
       this.returnToBase();
     });
@@ -2950,6 +2954,7 @@ class Game {
   }
 
   openChat(villager) {
+    if (villager.homeVisitor) { projectPage(this); return; }
     if (this.era===ERA_VIKING && villager.charId==='v-sigurd' &&
         this.quests.trackerLines()[0]?.title.endsWith('· V')) {
       this.quests.saga.told=true;
@@ -3929,12 +3934,15 @@ class Game {
       if (call.mode==='dwell' && call.i!==stIdx && !arrivals.has(call.i)) arrivals.set(call.i,dt);
     }
     const myCoal = this.player.countItem(I.COAL_LUMP);
+    const pass = this.quests.lambHome && !this.quests.usedPass && st.name==='Castleton';
+    if (pass) ui.el('div','r-needs',ui.boardPanel,'Nell paid for one trip to Danby. Your ticket is safe if you miss the train.');
     for (const dest of stations) {
       if (dest === st) continue;
       const row = ui.el('div', 'recipe quest-row', list);
       const d = lineDist(st, dest) | 0;
-      const fare = this.player.creative ? 0 : Math.max(1, Math.min(4, Math.ceil(d / 400)));
-      row.innerHTML = `<div class="r-name"><b>${dest.name}</b><br><span class="r-needs">${d}m down t\u2019 line \u2014 fare: ${fare ? fare + '\u00d7 coal' : 'free (creative)'} (tha\u2019s got ${myCoal})</span></div>`;
+      const favour=pass && dest.name==='Danby' && !this.player.creative;
+      const fare = this.player.creative || favour ? 0 : Math.max(1, Math.min(4, Math.ceil(d / 400)));
+      row.innerHTML = `<div class="r-name"><b>${dest.name}</b><br><span class="r-needs">${d}m down t\u2019 line \u2014 fare: ${fare ? fare + '\u00d7 coal' : favour ? 'paid by Nell' : 'free (creative)'} (tha\u2019s got ${myCoal})</span></div>`;
       const arrival = arrivals.get(stations.indexOf(dest));
       ui.el('div','r-needs',row,Number.isFinite(arrival) ? 'Arrive in '+this.fmtMins(arrival) : 'Check at the platform');
       const b = ui.el('button', 'mc chat-btn', row, 'All aboard');
@@ -3945,7 +3953,7 @@ class Game {
           return;
         }
         if (fare > 0) { this.player.removeItem(I.COAL_LUMP, fare); this.ui.invDirty = true; }
-        this.pendingRide = { bt, due: Date.now()/1000 + this.nextCallAt(stIdx,bt), stIdx, destIdx: stations.indexOf(dest), fare, warned: {} };
+        this.pendingRide = { bt, favour, due: Date.now()/1000 + this.nextCallAt(stIdx,bt), stIdx, destIdx: stations.indexOf(dest), fare, warned: {} };
         this.closeScreens();
         const sNow = schedule();
         if (sNow.mode === 'dwell' && sNow.i === stIdx) {
@@ -5010,6 +5018,7 @@ class Game {
       if (d < 18) {
         this.pendingRide = null;
         this.ride = { bt:p.bt, destIdx: p.destIdx };
+        if (p.favour) { this.quests.usedPass=true; this.saveNow(false); }
         this.state = 'riding';
         this.startRideView();
         this.player.flying = false;
@@ -5580,7 +5589,7 @@ class Game {
         if (t && playerInParlour(this.player.pos, t.plan)) { this.openGameChallenge(t); return; }
       }
       if (hit.id === B.SIGNPOST) { this.readSignpost(); return; }
-      if (hit.id === B.HOME_FLAG) { this.ui.toast(homeMessage(this),6000); return; }
+      if (hit.id === B.HOME_FLAG) { projectPage(this); return; }
       if (hit.id === B.RANGE) {
         this.state = 'range';
         this.clearKeys();
@@ -6084,7 +6093,7 @@ class Game {
       const loc = this.world.gen && this.world.gen.geo && this.world.gen.geo.locationName
         ? this.world.gen.geo.locationName(Math.floor(this.player.pos.x), Math.floor(this.player.pos.z))
         : '';
-      this.ui.showEraIntro(this.era, loc);
+      if (!this.player.onboarded) this.ui.showEraIntro(this.era, loc);
       if (!this.player.onboarded) {
         this.player.onboarded = true;
         if (this.saveNow) this.saveNow(false);

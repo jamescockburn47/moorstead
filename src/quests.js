@@ -1,3 +1,4 @@
+import { visit } from './neighbours.js';
 import { places, bindHound, rebind } from './places.js';
 import { contributions, homeSurvey, shelterStage } from './homestead.js';
 // Adventures on t' moors: a hand-crafted mystery arc, procedural errands,
@@ -662,6 +663,8 @@ export class Quests {
     this.sites = game.era === ERA_VIKING ? null : places(this.geo);
     bindHound(this.arc,this.sites);
     this.saga = {};
+    this.thanks = {};
+    this.usedPass = false;
     this.lambHome = false;
     // T' Hob o' Farndale: a second curated folklore arc, offered through the
     // same giver flow as the Barghest arc (hobNext in refreshOffers). Kid-safe
@@ -696,7 +699,9 @@ export class Quests {
   // ---------------- standing ----------------
   standingIndex() {
     const total = this.game.standingData ? this.game.standingData.total_trust : 4;
-    const eff = Math.max(0, total - this.shame * 4);
+    const local = this.sites ? (this.lambHome ? 5 : 0) + (this.croftStage===4 ? 10 : 0) +
+      5*Object.keys(this.thanks).length + 10*(this.localClues||0) : 0;
+    const eff = Math.max(0, total + local - this.shame * 4);
     let idx = 0;
     for (let i = 0; i < STANDING_THRESHOLDS.length; i++) if (eff >= STANDING_THRESHOLDS[i]) idx = i;
     return idx;
@@ -1157,7 +1162,7 @@ export class Quests {
     Object.assign(step,{x:v.x+22,z:v.z,r:32,objective:'Bring the lamb back to the ewe in Castleton'});
     Object.assign(job,{title:'A lamb in the lane',desc:step.objective,localLamb:true,turnIn:'auto',
       doneNote:'Reunited a lamb with its ewe at Castleton.',reward:{items:[[B.WOOL,3],[B.PLANKS,4]],trust:[],
-        text:'The ewe nuzzles her lamb. The shepherd gives you wool and planks. A strand of black wool hangs on the gate…'}});
+        text:'The ewe nuzzles her lamb. Nell gives you wool, planks and a ticket from Castleton to Danby. Black wool hangs on the gate…'}});
     return this.accept(job,true);
   }
 
@@ -1332,7 +1337,17 @@ export class Quests {
   // main per-frame progress check
   update(dt) {
     const g = this.game, p = g.player;
+    if (this.safeItems?.length && p.slots?.some(s=>!s)) {
+      const [id,n]=this.safeItems[0];
+      const left=p.addItem(id,n);
+      if (left>0) this.safeItems[0][1]=left;
+      else { this.safeItems.shift(); g.ui.invDirty=true; g.ui.toast('A keepsake is safe in your pack.',3500); }
+    }
     this.updateCroft(dt);
+    if (this.croftStage===4 && !this.neighbour && g.player.home) {
+      this.visitWait=(this.visitWait||0)-dt;
+      if (this.visitWait<=0) { this.visitWait=10; visit(this,homeSurvey(g)); }
+    }
     if (g.era===ERA_VIKING) { this.recordSaga(); return; }
     // promise deadlines: once a day, t' clock collects on broken word
     const day = g.sky.day;
@@ -1449,7 +1464,13 @@ export class Quests {
 
   applyEffect(name, inst, s) {
     const g = this.game, p = g.player;
-    const dropAt = (item, n = 1) => g.entities.spawnDrop(p.pos.x, p.pos.y + 1.4, p.pos.z, item, n);
+    const dropAt = (item,n=1)=>{
+      if ([I.AMULET_L,I.AMULET_R,I.BELL_CLAPPER,I.HIDE_SCRAP].includes(item)) {
+        const left=p.addItem(item,n);
+        g.ui.invDirty=true;
+        if (left>0) (this.safeItems ||= []).push([item,left]);
+      } else g.entities.spawnDrop(p.pos.x,p.pos.y+1.4,p.pos.z,item,n);
+    };
     if (name === 'dropHide') {
       dropAt(I.HIDE_SCRAP);
       g.ui.toast('Caught on t\u2019 crag \u2014 a scrap o\u2019 black hide, cold as t\u2019 grave.', 6000);
@@ -1549,6 +1570,7 @@ export class Quests {
   async finish(inst, villager) {
     this.active = this.active.filter(q => q.id !== inst.id);
     this.completed.push(inst.id);
+    if (this.sites && /^arc[1-5]$/.test(inst.id)) this.localClues=Math.min(5,(this.localClues||0)+1);
     this.doneLog.push({
       id: inst.id, title: inst.title, giver: inst.giver,
       doneNote: inst.doneNote || null, day: this.game.sky.day,
@@ -2112,6 +2134,9 @@ export class Quests {
       offers: this.offers,
       boardOffers: this.boardOffers,
       saga:{...this.saga,sailed:!!(this.saga.sailed || this.game.hasSailedLongship)},
+      localClues:this.localClues||0,
+      safeItems:this.safeItems || [],
+      thanks:{...this.thanks}, usedPass:this.usedPass,
       lambHome:this.lambHome,
       croftStage: this.croftStage,
       croftToasted: this.croftToasted,
@@ -2135,6 +2160,9 @@ export class Quests {
     this.boardOffers = d.boardOffers || [];
     this.saga={...d.saga};
     this.game.hasSailedLongship=!!this.saga.sailed;
+    this.localClues=d.localClues||0;
+    this.safeItems=d.safeItems || [];
+    this.thanks={...d.thanks}; this.usedPass=!!d.usedPass;
     this.lambHome=!!d.lambHome;
     this.croftStage = d.croftStage || 0;
     if (this.sites) {

@@ -1,3 +1,4 @@
+import { homeNews } from './neighbours.js';
 import { homeMessage, homeSurvey } from './homestead.js';
 // All DOM UI: title, HUD, inventory/crafting/smelting, chat, quests, pause, death, minimap, toasts.
 import { B, I, RECIPES, SMELTS, FUELS, FOODS, TOOLS, itemName, maxStack, CREATIVE_ITEMS, CHUNK, WATER_LEVEL } from './defs.js';
@@ -361,6 +362,9 @@ export class UI {
     this.uwOverlay.id = 'underwater-overlay';
     this.eraBanner = this.el('div', 'hidden', body);
     this.eraBanner.id = 'era-banner';
+    const dismissArrival=()=>this.eraBanner.classList.add('hidden');
+    window.addEventListener('pointerdown',dismissArrival,{passive:true});
+    window.addEventListener('keydown',dismissArrival);
     this.stormFlash = this.el('div', '', this.hud);   // white lightning-flash blip (storm controller)
     this.stormFlash.id = 'storm-flash';
 
@@ -472,9 +476,9 @@ export class UI {
     this.el('div', 'title-crest', titleBrand, 'THE REAL NORTH YORK MOORS &middot; TWO AGES &middot; ONE LANDSCAPE');
     const brandRow = this.el('div', 'title-brand-row', titleBrand);
     this.el('h1', 'title', brandRow, 'Moorstead');
-    const freeplayEntry = this.el('a', 'freeplay-entry', brandRow, 'Free Play &mdash; Henry &amp; James');
+    const freeplayEntry = this.el('a', 'freeplay-entry', brandRow, 'Family Free Play');
     freeplayEntry.href = '/freeplay';
-    this.el('div', 'title-credit', titleBrand, '&#x1F6E0;&#xFE0F; Co-developed &amp; playtested by <b>Henry (8)</b> &amp; <b>James (12)</b>');
+    this.el('div', 'title-credit', titleBrand, '&#x1F6E0;&#xFE0F; Built &amp; playtested by the family');
 
     const titleLinks = this.el('div', 'title-links', this.titleScreen);
     this.whatsNewBtn = this.el('button', 'about-btn whatsnew-btn', titleLinks, '&#x2726; What&rsquo;s New');
@@ -621,9 +625,11 @@ export class UI {
     // ---------- pause ----------
     this.pauseScreen = this.el('div', 'overlay hidden', body);
     const pp = this.el('div', 'panel', this.pauseScreen);
+    pp.style.cssText='max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y';
     this.el('div', 'inv-title', pp, 'Hod On a Minute (Paused)');
     this.btnResume = this.el('button', 'mc', pp, 'Back to t&rsquo; Moor');
     this.homeNote = this.el('div','r-needs home-note',pp);
+    this.btnProjects = this.el('button','mc mc-base-btn',pp,'Home projects');
     this.btnSetBase = this.el('button', 'mc mc-base-btn', pp, '&#x1F6A9; Set Base Flag Here (B)');
     this.btnGoBase = this.el('button', 'mc hidden', pp, '&#x1F3E0; Return to Flagged Base');
     this.btnSave = this.el('button', 'mc', pp, 'Save T&rsquo; World');
@@ -1236,6 +1242,7 @@ ${vk
 
   // ============ screens ============
   show(name) {
+    if (name) this.eraBanner?.classList.add('hidden');
     for (const s of [this.titleScreen, this.pauseScreen, this.howScreen, this.feedbackScreen, this.deathScreen, this.invScreen, this.rangeScreen, this.loadingScreen, this.chatScreen, this.boardScreen, this.museumScreen, this.wardrobeScreen, this.gameScreen, this.notesScreen]) {
       s.classList.add('hidden');
     }
@@ -1512,6 +1519,9 @@ ${vk
       this.el('div','r-name',row,'<b>A lamb in the lane</b><br>Walk it home in Castleton for wool and planks.');
       this.el('button','mc chat-btn',row,'Help').onclick=()=>{if (q.startLamb()) this.game.closeScreens();};
     }
+    if (q.sites && chapter && q.standingIndex()<chapter.minStanding) {
+      this.el('div','r-needs',list,'The next Hound clue needs more trust. Help the shepherd, finish your home or complete a home project.');
+    }
     if (q.sites && chapter && q.standingIndex()>=chapter.minStanding) {
       const row=this.el('div','recipe quest-row',list);
       this.el('div','r-name',row,'<b>'+chapter.title+'</b><br>'+chapter.desc);
@@ -1529,7 +1539,9 @@ ${vk
     }
     const arcDef = q.sites ? null : chapter;
     const dracDef = q.draculaNext();
+    if (q.safeItems?.length) this.el('div','r-needs',list,'Your keepsakes are safe. Free a pack slot to receive them.');
     if (q.croftStage===4) this.el('div','r-needs',list,'Your neighbours remember your housewarming.');
+    if (q.lambHome && !q.usedPass) this.el('div','r-needs',list,'Nell left you a ticket for Danby at Castleton station.');
     if (q.lambHome) this.el('div','r-needs',list,'Castleton · The lamb is home. A tuft of black wool caught on the gate still troubles the shepherd.');
     if (dracDef && !q.active.some(a => a.dracArc)) {
       this.el('div', 'recipe unavail quest-row', list,
@@ -1681,7 +1693,7 @@ ${vk
           const up = weeklyUpkeep(d.kind, d.radius, d.depth);
           const status = d.lapsedDay
             ? '<span style="color:#d87a5a">lapsed, settle to save it</span>'
-            : `paid to day ${Math.floor(d.paidUntilDay)}`;
+            : `paid for ${Math.max(0,Math.ceil(d.paidUntilDay-g.deedDay()))} more game days`;
           
           const row = this.el('div', 'recipe quest-row', this.boardPanel);
           if (d.kind === 'mine') {
@@ -1717,6 +1729,8 @@ ${vk
   // an' a dead brain gets a kind line — t' board itself is never blocked.
   openGazette(fromBoard) {
     this.boardPanel.innerHTML = '';
+    const news = homeNews(this.game.quests);
+    if (news.length) this.el('div','r-needs rail-times',this.boardPanel,'<b>From your corner of the moor</b><br>'+news.join('<br>'));
     const sheet = this.el('div', 'gazette-sheet', this.boardPanel);
     const failLine = '<div class="gazette-masthead">THE MOORSTEAD GAZETTE</div>' +
       '<div class="gazette-body gazette-wait"><i>T&rsquo; Gazette&rsquo;s not come up frae t&rsquo; printers &mdash; try again in a bit.</i></div>';
@@ -2162,7 +2176,7 @@ ${vk
     // only while actually playing — never over the title, the map, or a death screen)
     const station = (g.state === 'playing' && g.player && !g.player.dead && !g.peekingMap)
       ? (this.stationChipHTML || '') : '';
-    const starter = q?.active.length ? '' : this._starterChecklistHTML();
+    const starter = q?.active.length || g.era===ERA_VIKING ? '' : this._starterChecklistHTML();
     const html = starter + station + (hide ? '' : trackerHTML(q.trackerLines()));
     if (this.tracker.innerHTML !== html) {
       this.tracker.innerHTML = html;
@@ -2249,17 +2263,17 @@ ${vk
       <div class="era-b-title">${place}</div>
       <div class="era-b-sub">${vk
         ? 'Norse timber steadings along the wild moors &amp; coast &mdash; longships sail off Hvítrbýr.'
-        : 'Dry-stone dales and heather moors &mdash; steam trains wind from Pickering to Whitby.'}</div>
-      <div class="era-b-foot">Press <kbd>E</kbd> for Pack &amp; Tools &middot; <kbd>H</kbd> for Field Guide</div>`;
+        : 'Build on the open moor, catch a train or find the lost lamb in your journal.'}</div>
+      <div class="era-b-foot"><kbd>E</kbd> Pack &middot; <kbd>B</kbd> Home &middot; <kbd>Q</kbd> Journal</div>`;
     // Force reflow so fade-in triggers cleanly on repeated world entries
     void this.eraBanner.offsetWidth;
     this.eraBanner.classList.add('show');
     this._eraIntroT1 = setTimeout(() => {
       if (this.eraBanner) this.eraBanner.classList.remove('show');
-    }, 6000);
+    }, 3800);
     this._eraIntroT2 = setTimeout(() => {
       if (this.eraBanner) this.eraBanner.classList.add('hidden');
-    }, 6950);
+    }, 4700);
   }
 
   // kind: 'warn' plays a soft wooden knock (bad news travels wi' a rap on t' door);
@@ -3247,8 +3261,9 @@ ${vk
   }
 
   syncPauseBase(home, era = '1900') {
-    if (this.homeNote) this.homeNote.innerHTML = homeMessage(this.game);
     const hasHome = !!(home && Number.isFinite(home.x));
+    this.btnProjects?.classList.toggle('hidden',!hasHome);
+    if (this.homeNote) this.homeNote.innerHTML = homeMessage(this.game);
     if (this.btnSetBase) {
       this.btnSetBase.innerHTML = hasHome
         ? '&#x1F6A9; Move Base Flag Here (B)'
