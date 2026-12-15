@@ -206,7 +206,11 @@ export class Net {
       setTimeout(() => { try { location.reload(); } catch { /* nowt to do */ } }, 1500);
       return; // don't apply the (now-empty) init — we're going down for a reload
     }
+    this.homesEnabled = m.homeVersion === 1 && Number.isFinite(m.serverDay);
+    this.serverDay = m.serverDay;
+    this.daySince = performance.now();
     this.savedState = m.save || null;
+    if (g.world.netEdits) g.world.homeRevision=(g.world.homeRevision || 0)+1;
     this.daemon = m.daemon || null; // thi lifelong first-pet companion — sent every connect, come epoch reset or no
     // t' Tradin' Post's open offers ride t' init when t' relay knows 'em (an owd
     // relay simply omits t' key — stallsSynced stays false an' t' board asks)
@@ -248,7 +252,12 @@ export class Net {
       if (!this.saneCoord(m.x, m.y, m.z) || !Number.isInteger(m.id) || m.id < 0 || m.id > 4095) return;
       if (g.world.isProtected(m.x, m.z)) return; // an inn's shell — never mutable, ours or another player's
       g.world.netEdits = g.world.netEdits || new Map();
-      g.world.netEdits.set(`${m.x},${m.y},${m.z}`, m.id);
+      const key = [m.x,m.y,m.z].join(',');
+      if (m.restored) g.world.netEdits.delete(key);
+      else g.world.netEdits.set(key,m.id);
+      g.world.homeRevision=(g.world.homeRevision || 0)+1;
+      g.world.editLedger.delete(key);
+      if (g.quests) g.quests.croftDirty = true;
       g.world.setBlock(m.x, m.y, m.z, m.id, { sync: false });
     } else if (m.type === 'deeds') {
       g.world.deeds = m.deeds;
@@ -459,8 +468,13 @@ export class Net {
   }
 
   sendEdit(x, y, z, id, was = 0, cat = 'build', day = 0, by = '') {
-    this.send({ type: 'edit', x, y, z, id, was, cat, day, by });
+    if (this.send({ type:'edit', x,y,z,id,was,cat,day,by })) {
+      const world=this.game.world;
+      world.netEdits ||= new Map();
+      world.netEdits.set([x,y,z].join(','),id);
+    }
   }
+  dayNow() { return this.serverDay + (performance.now()-this.daySince)/1800000; }
   sendDeeds(deeds) { this.send({ type: 'deeds', deeds }); }
   // ---- t' Tradin' Post (market stalls v1): offer board, relay-authoritative ----
   sendStallPost(give, want) { return this.send({ type: 'stallpost', give, want }); }

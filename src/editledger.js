@@ -1,6 +1,7 @@
 // editledger.js — the pure heart of world regeneration. No THREE, no DOM: classifies each
 // block edit and says when a harvested resource has grown back. Reversion itself ("forget the
 // edit, the resource is back") lives in world.js; this module only decides.
+import { inHome, CELLAR, WORK_DAYS, CHILD_WORK_DAYS } from './homestead.js';
 import { B } from './defs.js';
 import { findActiveDeed, findLapsedDeed } from './deeds.js';
 
@@ -39,7 +40,15 @@ export function coordHash(x, y, z) {
 
 // An edit is { cat, day, by, was }. Expired once `nowDay` has passed its lifespan.
 // Claims protect builds; Mines protect digs inside their licensed depth envelopes.
-export function isExpired(edit, nowDay, deeds = [], decayScale = 1, x = 0, y = 0, z = 0, heightFunc = null, free = false) {
+export function isExpired(edit, nowDay, deeds = [], decayScale = 1, x = 0, y = 0, z = 0, heightFunc = null, free = false, home = null, work = null) {
+  const built = edit.cat === 'build' && edit.id > 0 && edit.id !== B.WATER;
+  const garden = inHome(home,x,z);
+  if (garden && built) return false;
+  if (garden && heightFunc && y >= heightFunc(x,z)-CELLAR &&
+      (edit.cat === 'dig' || (edit.cat === 'harvest' && !ORES.has(edit.was)))) return false;
+  if (edit.cat==='dig' && work?.(x,z) && heightFunc && y>=heightFunc(x,z)-CELLAR) return false;
+  if (built &&
+      nowDay - edit.day < (decayScale > 1 ? CHILD_WORK_DAYS : WORK_DAYS)) return false;
   const life = lifespanOf(edit.cat, edit.was);
 
   if (edit.cat === 'harvest') {

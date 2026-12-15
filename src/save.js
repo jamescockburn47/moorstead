@@ -109,9 +109,48 @@ export async function loadGame(era = '1900') {
 
 export async function clearSave(era = '1900') {
   const db = await openDB(era);
-  await tx(db, 'meta', 'readwrite', s => s.clear());
-  await tx(db, 'chunks', 'readwrite', s => s.clear());
-  db.close();
+  await swap(db,null);
+}
+
+// An atomic swap keeps the previous world in a separate key for each era.
+async function swap(db, previous, current) {
+  try {
+    await new Promise((resolve,reject)=>{
+      const t=db.transaction(['meta','chunks'],'readwrite');
+      t.oncomplete=resolve;
+      t.onabort=()=>reject(t.error || new Error('Snapshot aborted'));
+      const meta=t.objectStore('meta'), chunks=t.objectStore('chunks');
+      try {
+        if (current?.meta) meta.put(current,'previous');
+        meta.delete('game');
+        chunks.clear();
+        if (previous) {
+          meta.put(previous.meta,'game');
+          for (const [key,value] of previous.chunks) chunks.put(value,key);
+        }
+      } catch (error) { t.abort(); reject(error); }
+    });
+  } finally { db.close(); }
+}
+
+export async function backupWorld(era) {
+  const current=await loadGame(era);
+  if (!current?.meta || !migrateSave(current).ok) throw new Error('World version');
+  const db=await openDB(era);
+  try { await tx(db,'meta','readwrite',s=>s.put(current,'previous')); }
+  finally { db.close(); }
+}
+
+export async function previousWorld(era, restore=false) {
+  const db=await openDB(era);
+  try {
+    const req=await tx(db,'meta','readonly',s=>restore ? s.get('previous') : s.count('previous'));
+    if (!restore || !req.result) return !!req.result;
+    const previous=req.result, current=await loadGame(era);
+    if (!migrateSave(previous).ok || !migrateSave(current).ok) throw new Error('World version');
+    await swap(db,previous,current);
+    return true;
+  } finally { db.close(); }
 }
 
 // ---- Oak strongbox containers (pure — verify-strongbox runs these headless) ----

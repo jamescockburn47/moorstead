@@ -21,19 +21,21 @@ ERRORS_F = DATA / "client_errors.log"
 DAY_LENGTH = 1800.0
 NAME_RE = re.compile(r"[^\w \-']")
 
-# Load Geography terrain generator if available
+# Use the same real-world data as the browser rather than the stylised map.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 try:
-    sys.path.append(str(Path(__file__).resolve().parent.parent.parent / "clint-body"))
-    from geography_noise import Geography
-    geo = Geography()
-except Exception as e:
-    print("Warning: could not load geography_noise:", e)
+    from geography_moors import height_raw
+    from types import SimpleNamespace
+    geo = SimpleNamespace(height=height_raw)
+except (ImportError,OSError,ValueError) as exc:
+    print("Real-world height data unavailable:", exc)
     geo = None
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 from epoch_gate import may_persist
 
-TREES = {6, 7, 36}
+import homestead as homes
+
+TREES = homes.TREES
 ORES = {13, 14, 15, 51, 52, 53}
 PEAT = 3
 
@@ -115,6 +117,7 @@ rooms = {}
 def room(rid):
     if rid not in rooms:
         f = DATA / f"{rid}.json"
+        data = {}
         edits = {}
         deeds = []
         epoch = 0
@@ -126,9 +129,18 @@ def room(rid):
                 epoch = int(data.get("epoch", 0) or 0)  # bumped by a warden factory-reset
             else:
                 edits = data
-        except Exception:
+        except FileNotFoundError:
             pass
-        rooms[rid] = {"clients": {}, "players": {}, "edits": edits, "deeds": deeds, "epoch": epoch, "dirty": False, "file": f}
+        # A damaged file must never be silently overwritten with an empty room.
+        migrated = not isinstance(data, dict) or data.get("homeVersion") != 1
+        if migrated and f.exists():
+            backup = f.with_suffix(".pre-home.json")
+            if not backup.exists():
+                with backup.open("xb") as out:
+                    out.write(f.read_bytes())
+        if migrated:
+            homes.initial_clock(edits, deeds, time.time()/DAY_LENGTH)
+        rooms[rid] = {"clients": {}, "players": {}, "edits": edits, "deeds": deeds, "epoch": epoch, "dirty": migrated, "file": f}
     return rooms[rid]
 
 
@@ -169,7 +181,8 @@ def check_ws_access(rid, pid, name, token):
         sess = tokens.get(token)
         if not sess or sess.get("exp", 0) < time.time():
             return False, None, "Thi session's expired — log in again wi' thi invite."
-        if sess.get("room") != rid:
+        allowed = sess.get("room")
+        if rid != allowed and not (allowed in ("bairns","moor") and rid == allowed+"-viking"):
             return False, None, "That invite isn't for this world."
         expected = ("a" + sess.get("acct", ""))[:40]
         if pid != expected:
@@ -262,9 +275,23 @@ async def ws_endpoint(ws: WebSocket):
 
     # thi pockets an' ventures live on t' server, keyed to thi account
     save = None
-    save_f = DATA / "saves" / f"{pid}.json"
+    save_dir = DATA / "saves" / rid
+    save_dir.mkdir(parents=True, exist_ok=True)
+    save_f = save_dir / f"{pid}.json"
+    # Legacy single-pocket files have no room identifier. Only import a
+    # matching era. Do not seed the other era with the same inventory.
+    source = save_f
+    if not source.exists():
+        legacy = DATA / "saves" / f"{pid}.json"
+        if legacy.exists():
+            try:
+                old = json.loads(legacy.read_text())
+                if (old.get("era","1900") == "viking") == ("-viking" in rid):
+                    source = legacy
+            except (OSError, ValueError, AttributeError):
+                pass
     try:
-        saved = json.loads(save_f.read_text())
+        saved = json.loads(source.read_text())
         # a pocket from before the room's current epoch (a warden reset bumps it) is
         # stale — withhold it so a factory-reset clears materials authoritatively too
         if isinstance(saved, dict) and may_persist(saved.get("_epoch", 0), r["epoch"]):
@@ -281,7 +308,7 @@ async def ws_endpoint(ws: WebSocket):
             pass
     await ws.send_text(json.dumps({
         "type": "init", "seed": "t-shared-moor", "time": world_time(),
-        "edits": client_edits,
+        "edits": client_edits, "homeVersion": 1, "serverDay": time.time()/DAY_LENGTH,
         "deeds": r["deeds"],
         "epoch": r["epoch"],
         "players": {k: v for k, v in r["players"].items() if k != pid},
@@ -316,7 +343,7 @@ async def ws_endpoint(ws: WebSocket):
                 if isinstance(data, dict):
                     data["_epoch"] = r["epoch"]  # stamp so a later reset invalidates this pocket
                     (DATA / "saves").mkdir(exist_ok=True)
-                    (DATA / "saves" / f"{pid}.json").write_text(json.dumps(data))
+                    save_f.write_text(json.dumps(data))
                 continue
             if t == "pos":
                 p = r["players"].get(pid)
@@ -331,28 +358,40 @@ async def ws_endpoint(ws: WebSocket):
                 x, y, z, bid = int(m["x"]), int(m["y"]), int(m["z"]), int(m["id"])
                 if not (0 <= y < 64 and 0 <= bid < 64 and abs(x) < 100000 and abs(z) < 100000):
                     continue
+                key = f"{x},{y},{z}"
+                edits = r["edits"]
+                today = time.time()/DAY_LENGTH
                 was = int(m.get("was", 0))
-                cat = str(m.get("cat", "build"))
-                day = float(m.get("day", time.time() / DAY_LENGTH))
-                by = str(m.get("by", ""))
-                
-                if bid == was:
-                    r["edits"].pop(f"{x},{y},{z}", None)
-                else:
-                    r["edits"][f"{x},{y},{z}"] = {
-                        "id": bid,
-                        "was": was,
-                        "cat": cat,
-                        "day": day,
-                        "by": by
-                    }
+                if not 0 <= was <= 62 or bid > 62:
+                    continue
+                removed = []
+                if bid == homes.FLAG:
+                    for k, e in list(edits.items()):
+                        if k != key and e["id"] == homes.FLAG and e.get("owner") == pid:
+                            removed.append((k,e))
+                if not homes.change(edits, key, bid, was, today, pid, name):
+                    await ws.send_json(dict(type="edit", x=x, y=y, z=z, id=edits[key]["id"]))
+                    continue
+                for k, e in removed:
+                    del edits[k]
                 r["dirty"] = True
-                await broadcast(r, {"type": "edit", "x": x, "y": y, "z": z, "id": bid}, skip=pid)
+                for k, e in removed:
+                    a,b,c = map(int,k.split(","))
+                    await broadcast(r,dict(type="edit", x=a,y=b,z=c,id=e["was"], restored=True))
+                await broadcast(r, {"type": "edit", "x": x, "y": y, "z": z, "id": bid, "restored": key not in edits}, skip=pid)
             elif t == "deeds":
                 if not may_persist(client_epoch, r["epoch"]):
                     continue  # stale client — ignore deed changes after a reset
                 new_deeds = m.get("deeds")
                 if isinstance(new_deeds, list):
+                    if not all(isinstance(d,dict) for d in new_deeds):
+                        continue
+                    now = time.time()/DAY_LENGTH
+                    if any(d.get("paidUntilDay") is not None and not isinstance(d["paidUntilDay"],(float,int)) for d in new_deeds):
+                        continue
+                    for d in new_deeds:
+                        if d.get("paidUntilDay") is not None and d["paidUntilDay"] < now/2:
+                            d["paidUntilDay"] = now+7
                     r["deeds"] = new_deeds
                     r["dirty"] = True
                     await broadcast(r, {"type": "deeds", "deeds": r["deeds"]}, skip=pid)
@@ -399,11 +438,14 @@ async def saver_and_pruner():
             await asyncio.sleep(20)
             for r in list(rooms.values()):
                 if r["dirty"]:
-                    r["file"].write_text(json.dumps({
+                    tmp = r["file"].with_suffix(".tmp")
+                    tmp.write_text(json.dumps({
+                        "homeVersion": 1,
                         "edits": r["edits"],
                         "deeds": r["deeds"],
                         "epoch": r["epoch"]
                     }))
+                    tmp.replace(r["file"])
                     r["dirty"] = False
                     
     async def prune_loop():
@@ -411,7 +453,8 @@ async def saver_and_pruner():
             await asyncio.sleep(30)
             now_day = time.time() / DAY_LENGTH
             for rid, r in list(rooms.items()):
-                decay_scale = 2 if "bairn" in rid else 1
+                children, free = homes.room_rules(rid)
+                decay_scale = 2 if children else 1
                 deeds = r.get("deeds", [])
                 edits = r.get("edits", {})
                 
@@ -419,6 +462,11 @@ async def saver_and_pruner():
                 grace = 7 * decay_scale
                 deeds_dirty = False
                 for d in deeds:
+                    if free or (children and d.get("kind") == "claim"):
+                        if d.get("lapsedDay"):
+                            d["lapsedDay"] = None
+                            deeds_dirty = True
+                        continue
                     paid_until = d.get("paidUntilDay")
                     if not d.get("lapsedDay") and paid_until is not None:
                         if now_day > paid_until + grace:
@@ -431,19 +479,26 @@ async def saver_and_pruner():
                 
                 # Check for expired edits
                 expired_keys = []
+                plots = homes.survey(edits)
+                active = homes.worksites(edits,now_day,children)
                 for k, v in list(edits.items()):
                     try:
                         x, y, z = map(int, k.split(","))
+                        if homes.keep(v, now_day, x,y,z, plots, children, free, geo, active):
+                            continue
                         if is_expired(v, now_day, deeds, decay_scale, x, y, z, geo):
                             expired_keys.append((k, x, y, z, v))
                     except Exception:
                         pass
                 
                 if expired_keys:
+                    # Remove the snapshot synchronously before any broadcast yields.
                     for k, x, y, z, v in expired_keys:
-                        info = normalize_edit(v, now_day)
                         edits.pop(k, None)
-                        await broadcast(r, {"type": "edit", "x": x, "y": y, "z": z, "id": info["was"]})
+                    r["dirty"] = True
+                    for k, x, y, z, v in expired_keys:
+                        if k not in edits:
+                            await broadcast(r, {"type":"edit", "x":x,"y":y,"z":z,"id":v["was"],"restored":True})
                     r["dirty"] = True
 
     asyncio.create_task(save_loop())

@@ -1,3 +1,4 @@
+import { homeSurvey, homeMessage, inHome, CELLAR, structure } from './homestead.js';
 // Moorstead — entry point and game orchestration.
 // (Storage keys an' t' save DB keep their owd 'moorcraft' names on purpose:
 // renaming them would orphan every player's saves an' login.)
@@ -273,7 +274,7 @@ class Game {
     this.mount = null;          // the moorland pony tha's ridin', or null
     this.boat = null;           // the coble tha's sailin', or null
     this.longshipRide = null;   // the coastal Viking Drakkar tha's sailing aboard, or null
-    this.longshipView = 'helm'; // 'helm' | 'prow' | 'chase'
+    this.longshipView = 'chase'; // 'helm' | 'prow' | 'chase'
     this.hasSailedLongship = false;
 
     // frame-time resolution governor (Fine only — see stepGovernor above)
@@ -973,7 +974,13 @@ class Game {
     const targetEra = era === ERA_VIKING ? ERA_VIKING : ERA_1900;
     if (this.net) { this.net.disconnect(); this.net = null; }
     this.netActive = false;
-    const { clearSave } = await import('./save.js');
+    const { clearSave, hasSave, backupWorld } = await import('./save.js');
+    if (await hasSave(targetEra)) {
+      const eraName = targetEra === ERA_VIKING ? 'Viking' : '1900';
+      if (!confirm('Replace your '+eraName+' world? Your current world will be kept as the one previous save for this era. Choose Cancel to keep playing it.')) return;
+      try { await backupWorld(targetEra); }
+      catch { this.ui.toast('Could not keep a backup. Your world was left alone.',6000); return; }
+    }
     await clearSave(targetEra);
     this.startWorld(seedForEra(targetEra), null, new Map());
     this.ensureDaemon();   // thi daemon walks every world wi' thee, solo or shared
@@ -1029,6 +1036,13 @@ class Game {
     retintAtlasForEra(this.era);
     this._seasonBucket = -1; // re-apply season tint cleanly on era switch
     this.world = new World(this.scene, seed, chunks);
+    this.beachReverts = [];
+    this.hasSailedLongship = false;
+    this.pendingRide = null;
+    this._flagMove = null;
+    this._workHint = 0;
+    this._lastExpireDay = null;
+    this._liftAt = 0;
     // T' held storm lantern counts as a BURNING light to owt that reads world.nearLight
     // (entities.js: lightWarded + spawn gating) — so in thi fist it wards boggarts AND
     // t' barghest, a step better than a torch, an' nowt dark rises close by its flame.
@@ -1095,7 +1109,7 @@ class Game {
         const v = (this.world.gen.geo.villages || []).find(t => t.name === vc.village);
         if (!v) continue;
         const [sx, sz] = this.world.gen.geo.npcSpot(vc.name, v);
-        this.entities.spawnVillager(vc.id, vc.name, sx, sz, v.name, { role: vc.role, roam: vc.roam });
+        this.entities.spawnVillager(vc.id, vc.name, sx, this.world.gen.height(Math.floor(sx),Math.floor(sz))+1.1, sz, { role: vc.role, roam: vc.roam });
       }
     } else {
       // Gate rail tracks, sleepers, bridges & embankments on actually-meshed chunks so nothing ever floats in distant fog
@@ -1384,6 +1398,7 @@ class Game {
       // shared moor: pockets an' ventures live on t' server, keyed to thi account
       if (this.net && this.net.connected) {
         this.net.sendSave({
+          era: this.era,
           player: this.player.serialize(),
           quests: this.quests.serialize(),
         });
@@ -1446,6 +1461,7 @@ class Game {
 
   async refreshContinue() {
     const { hasSave } = await import('./save.js');
+    for (const update of this._refreshPrevious || []) update().catch(()=>{});
     this.ui.btnContinue.disabled = !(await hasSave(ERA_1900));
     if (this.ui.btnContinueViking) this.ui.btnContinueViking.disabled = !(await hasSave(ERA_VIKING));
   }
@@ -1494,6 +1510,24 @@ class Game {
         this.closeNetChat();
       } else if (e.code === 'Escape') this.closeNetChat();
     });
+    for (const [button, era] of [[ui.btnNew,ERA_1900],[ui.btnNewViking,ERA_VIKING]]) {
+      if (!button) continue;
+      const restore=ui.el('button','mc previous-world hidden',button.parentElement,'Restore previous solo world');
+      const refresh=async()=>{
+        const {previousWorld}=await import('./save.js');
+        restore.classList.toggle('hidden',!(await previousWorld(era)));
+      };
+      this._refreshPrevious ||= [];
+      this._refreshPrevious.push(refresh);
+      refresh().catch(()=>{});
+      restore.onclick=async()=>{
+        if (!confirm('Swap this solo world with the previous one? You can swap back later.')) return;
+        try {
+          const {previousWorld}=await import('./save.js');
+          if (await previousWorld(era,true)) this.continueGame(era);
+        } catch { this.ui.toast('Could not restore that save. Your current world is unchanged.',5500); }
+      };
+    }
     ui.btnContinue.addEventListener('click', () => { this.audio.init(); this.continueGame(); });
     ui.btnHow.addEventListener('click', () => { this.howReturn = 'titleScreen'; ui.show('howScreen'); });
     ui.btnHow2.addEventListener('click', () => { this.howReturn = 'pauseScreen'; ui.show('howScreen'); });
@@ -1598,20 +1632,15 @@ class Game {
           return;
         }
         if (e.code === 'KeyQ') {
-          if (!this.player.dead) {
-            const held = this.player.heldItem();
-            if (held) {
-              if (held.id === B.HOME_FLAG) {
-                this.ui.toast('🚩 Your Base Flag stays safe in your pack — press <b>B</b> or right-click ground to plant it!', 4200, 'info');
-                return;
-              }
-              this.dropAtPlayer(held.id, held.n);
-              this.player.slots[this.player.hotbar] = null;
-              this.ui.invDirty = true;
-              return;
-            }
-          }
-          this.openBoard(false);
+          e.preventDefault();
+          if (e.repeat || this.player.dead) return;
+          if (!e.shiftKey) { this.openBoard(false); return; }
+          const held = this.player.heldItem();
+          if (!held || protectedItem(held.id)) return;
+          this.dropAtPlayer(held.id, 1);
+          if (!this.player.creative) this.player.consumeHeld();
+          this.ui.invDirty = true;
+          return;
         }
         if (e.code === 'KeyT') {
           e.preventDefault();
@@ -2921,6 +2950,12 @@ class Game {
   }
 
   openChat(villager) {
+    if (this.era===ERA_VIKING && villager.charId==='v-sigurd' &&
+        this.quests.trackerLines()[0]?.title.endsWith('· V')) {
+      this.quests.saga.told=true;
+      villager.chatLog.push({who:'them',text:'You cut the timber, matched wits in the hall, sailed the sea and mastered iron. Your deeds belong to this valley now.'});
+      this.saveNow(false);
+    }
     this.state = 'chat';
     this.mouseDown = [false, false, false];
     this.clearKeys();
@@ -3638,10 +3673,10 @@ class Game {
   }
 
   // seconds till t' train next calls at station i (Infinity if not found in t' next 30 min)
-  nextCallAt(i) {
+  nextCallAt(i, bt = null) {
     const now = Date.now() / 1000;
     for (let dt = 0; dt < 1800; dt += 2) {
-      const s = this.trainSchedule(now + dt);
+      const s = bt ? this.trainScheduleFor(bt.path,bt.stations,now+dt) : this.trainSchedule(now + dt);
       if (s.mode === 'dwell' && s.i === i) return dt;
     }
     return Infinity;
@@ -3707,8 +3742,10 @@ class Game {
     const geo = this.world.gen.geo;
     const st = geo.nearStation(Math.floor(this.player.pos.x), Math.floor(this.player.pos.z), 16);
     if (!st) { ui.stationChipHTML = ''; return; }
+    // The visible departure board is itself a source for the timetable.
+    if (this.era===ERA_VIKING) { ui.stationChipHTML=''; return; }
     // Info economy: times are learned from a local, not read off thin air.
-    if (!this.player.creative && !this.freeWorld() && !this.player.knownTimes[st.name]) {
+    if (!this.player.creative && !this.freeWorld() && !this.player.knownTimes[st.name] && !geo.realWorld) {
       this.ui.stationChipHTML = stationChipUnknownHTML(st.name); return;
     }
     // whose timetable calls here: the main line, else the branch this station serves
@@ -3779,22 +3816,40 @@ class Game {
     ui.show('boardScreen');
   }
 
-  openStation(st, which = 'departures') {
+  openStation(st, which = 'departures', line = null) {
+    const geo = this.world.gen.geo;
+    this._ensureBranchTrains();
+    const lines = [null, ...(this.branchTrains || [])].filter(b =>
+      (b?.stations || geo.railway()).some(stop=>stop.name===st.name));
+    if (!lines.length) { this.ui.toast('No service at this platform today.',3500); return; }
+    const bt = lines.find(b=>(b?.name || 'main')===line) ?? (line==='main' ? null : lines[0]);
+    const stations = bt?.stations || geo.railway();
+    const stIdx = stations.findIndex(stop=>stop.name===st.name);
+    if (stIdx<0) return;
+    st = stations[stIdx];
+    const schedule = t => bt ? this.trainScheduleFor(bt.path,stations,t) : this.trainSchedule(t);
+    this.player.knownTimes[st.name] = true;
     this.state = 'board';
     this.clearKeys();
     this.mouseDown = [false, false, false];
     document.exitPointerLock?.();
     const ui = this.ui;
     ui.boardPanel.innerHTML = '';
-    const stations = this.world.gen.geo.railway();
-    const stIdx = stations.indexOf(st);
+    if (lines.length>1) {
+      const switcher=ui.el('div','admin-btns',ui.boardPanel);
+      for (const b of lines) {
+        const tab=ui.el('button','mc chat-btn',switcher,b?.name || 'Whitby &amp; Pickering');
+        tab.disabled=b===bt;
+        tab.onclick=()=>this.openStation(st,'departures',b?.name || 'main');
+      }
+    }
 
     // Two SEPARATE boards — pick one. (Was one muddled screen; now clearly split + labelled.)
     const tabs = ui.el('div', 'admin-btns', ui.boardPanel);
     tabs.style.marginBottom = '10px';
     const mkTab = (k, label) => {
       const b = ui.el('button', 'mc chat-btn' + (which === k ? ' done-btn' : ''), tabs, label);
-      if (which !== k) b.addEventListener('click', () => this.openStation(st, k));
+      if (which !== k) b.addEventListener('click', () => this.openStation(st,k,bt?.name || 'main'));
     };
     mkTab('departures', '🚂 Departures');
     mkTab('market', '💰 Sell Goods Here');
@@ -3838,7 +3893,7 @@ class Game {
             if (r.ok) {
               this.ui.invDirty = true;
               this.ui.toast(`<b>${shipN}× ${itemName(id)}</b> away to ${best.village} — <b>${this.economy.format(r.brass)}</b> when she lands.`, 5000);
-              this.openStation(st, 'market');
+              this.openStation(st,'market',bt?.name || 'main');
             } else {
               this.ui.toast(`Couldn’t book that consignment (${r.why}).`);
             }
@@ -3851,10 +3906,10 @@ class Game {
       return;
     }
 
-    const sched = this.trainSchedule();
+    const sched = schedule();
     const hereNow = sched.mode === 'dwell' && sched.i === stIdx;
     ui.el('div', 'inv-title', ui.boardPanel, `${st.name} Station \u2014 T\u2019 Moors Railway`);
-    const eta = this.nextCallAt(stIdx);
+    const eta = this.nextCallAt(stIdx,bt);
     ui.el('div', 'r-needs', ui.boardPanel, hereNow
       ? `<b style="color:#9ec27a">She\u2019s stood at t\u2019 platform now</b> \u2014 ${Math.round(sched.dwellLeft)}s afore she\u2019s away. Book on an\u2019 tha\u2019s straight aboard.`
       : !isFinite(eta)
@@ -3862,8 +3917,17 @@ class Game {
         : `Next train calls in <b style="color:#d8b95a">${this.fmtMins(eta)}</b>. Book on, then be stood on t\u2019 platform when she comes in.`);
     const list = ui.el('div', 'recipes board-list', ui.boardPanel);
     // honest distances: chainage along t' actual alignment, curves an' all
-    const stS = this.world.gen.geo.railPath().stationS;
+    const stS = (bt?.path || geo.railPath()).stationS;
     const lineDist = (a, b) => Math.abs(stS[stations.indexOf(b)] - stS[stations.indexOf(a)]);
+    const calls = this.nextDeparturesAt(schedule,stations,stS,stIdx,2);
+    ui.el('div','r-needs rail-times',ui.boardPanel,(bt?.name || 'Whitby &amp; Pickering')+' · '+
+      calls.map(c=>c.dest+' in '+this.fmtMins(c.eta)).join(' · '));
+    const rideStart = Date.now()/1000;
+    const arrivals = new Map();
+    for (let dt=eta; dt < eta+2100 && arrivals.size<stations.length-1; dt+=2) {
+      const call=schedule(rideStart+dt);
+      if (call.mode==='dwell' && call.i!==stIdx && !arrivals.has(call.i)) arrivals.set(call.i,dt);
+    }
     const myCoal = this.player.countItem(I.COAL_LUMP);
     for (const dest of stations) {
       if (dest === st) continue;
@@ -3871,26 +3935,29 @@ class Game {
       const d = lineDist(st, dest) | 0;
       const fare = this.player.creative ? 0 : Math.max(1, Math.min(4, Math.ceil(d / 400)));
       row.innerHTML = `<div class="r-name"><b>${dest.name}</b><br><span class="r-needs">${d}m down t\u2019 line \u2014 fare: ${fare ? fare + '\u00d7 coal' : 'free (creative)'} (tha\u2019s got ${myCoal})</span></div>`;
+      const arrival = arrivals.get(stations.indexOf(dest));
+      ui.el('div','r-needs',row,Number.isFinite(arrival) ? 'Arrive in '+this.fmtMins(arrival) : 'Check at the platform');
       const b = ui.el('button', 'mc chat-btn', row, 'All aboard');
+      b.disabled = !!this.pendingRide || !Number.isFinite(arrival);
       b.addEventListener('click', () => {
         if (fare > 0 && this.player.countItem(I.COAL_LUMP) < fare) {
           this.ui.toast(`T\u2019 engine eats coal, love \u2014 fare\u2019s ${fare} lump${fare > 1 ? 's' : ''} an\u2019 tha\u2019s got ${this.player.countItem(I.COAL_LUMP)}.`);
           return;
         }
         if (fare > 0) { this.player.removeItem(I.COAL_LUMP, fare); this.ui.invDirty = true; }
-        this.pendingRide = { stIdx, destIdx: stations.indexOf(dest), fare, warned: {} };
+        this.pendingRide = { bt, due: Date.now()/1000 + this.nextCallAt(stIdx,bt), stIdx, destIdx: stations.indexOf(dest), fare, warned: {} };
         this.closeScreens();
-        const sNow = this.trainSchedule();
+        const sNow = schedule();
         if (sNow.mode === 'dwell' && sNow.i === stIdx) {
           this.ui.toast(`Booked for <b>${dest.name}</b> \u2014 straight aboard wi\u2019 thee!`, 4000);
         } else {
-          this.ui.toast(`Booked for <b>${dest.name}</b>. T\u2019 train calls in <b>${this.fmtMins(this.nextCallAt(stIdx))}</b> \u2014 be on t\u2019 platform.`, 6000);
+          this.ui.toast(`Booked for <b>${dest.name}</b>. T\u2019 train calls in <b>${this.fmtMins(this.nextCallAt(stIdx,bt))}</b> \u2014 be on t\u2019 platform.`, 6000);
         }
       });
     }
     // (Goods shipping now lives on its own Market board — see the which === 'market' branch above.)
     // a goods consignment waiting to be shifted — haul it by driving the engine
-    {
+    if (!bt) {
       const dests = stations.filter(d => d !== st);
       const gdest = dests[(stIdx * 7 + 3) % dests.length];
       const gdi = stations.indexOf(gdest);
@@ -3906,7 +3973,7 @@ class Game {
         this.ui.toast(`<b>Consignment loaded for ${gdest.name}.</b> Take the regulator an’ haul her down t’ line.`, 5000);
       });
     }
-    if (hereNow) {
+    if (hereNow && !bt) {
       const drv = ui.el('button', 'mc chat-btn', ui.boardPanel, '🚂 Take the regulator — drive her yourself');
       drv.style.marginTop = '8px';
       drv.addEventListener('click', () => this.enterDrive(stIdx));
@@ -4043,7 +4110,7 @@ class Game {
       this.ui.toast('That overlaps a claim already staked here.', 4000); return false;
     }
     if (!free) this.economy.spend(fee);
-    this.world.deeds.push(makeDeed('claim', this.player.name || '', cx, cz, this.sky.day, { radius, seq: this.world.deeds.length }));
+    this.world.deeds.push(makeDeed('claim', this.player.name || '', cx, cz, this.deedDay(), { radius, seq: this.world.deeds.length }));
     if (this.net) this.net.sendDeeds(this.world.deeds);
     this.ui.toast(`🪧 <b>Claim staked</b>${free ? ' wi&rsquo; thi starting token' : ''} &mdash; ${radius}m round, paid up a week. Mind t&rsquo; upkeep or it lapses.`, 6000);
     if (this.saveNow) this.saveNow(false);
@@ -4062,7 +4129,7 @@ class Game {
       this.ui.toast('Too close to another active mine.', 4000); return false;
     }
     if (!free) this.economy.spend(fee);
-    this.world.deeds.push(makeDeed('mine', this.player.name || '', cx, cz, this.sky.day, { depth, seq: this.world.deeds.length }));
+    this.world.deeds.push(makeDeed('mine', this.player.name || '', cx, cz, this.deedDay(), { depth, seq: this.world.deeds.length }));
     if (this.net) this.net.sendDeeds(this.world.deeds);
     this.ui.toast(`🪧 <b>Mining licence registered</b>${free ? ' wi&rsquo; thi starting token' : ''} &mdash; 5m radius, depth ${depth}m. Deep digging cleared.`, 6000);
     if (this.saveNow) this.saveNow(false);
@@ -4089,7 +4156,7 @@ class Game {
     if (!d) return false;
     const up = weeklyUpkeep(d.kind, d.radius, d.depth);
     if (!this.economy.spend(up)) { this.ui.toast(`Upkeep&rsquo;s <b>${this.economy.format(up)}</b> &mdash; tha&rsquo;s short.`, 4000); return false; }
-    d.paidUntilDay = Math.max(d.paidUntilDay, this.sky.day) + DEED.week;
+    d.paidUntilDay = Math.max(d.paidUntilDay, this.deedDay()) + DEED.week;
     d.lapsedDay = null; // settling revives a deed that lapsed but hasn't reclaimed yet
     if (this.net) this.net.sendDeeds(this.world.deeds);
     this.ui.toast(`Upkeep paid (${this.economy.format(up)}) &mdash; good for another week.`, 4000);
@@ -4105,7 +4172,7 @@ class Game {
     p.brass = Math.floor((p.brass || 0) / 2);
     for (let i = 0; i < p.slots.length; i++) {
       const s = p.slots[i];
-      if (!s || TOOLS[s.id] || s.id === B.HOME_FLAG) continue; // keep tools & Base Flag
+      if (!s || TOOLS[s.id] || protectedItem(s.id)) continue; // keep tools & Base Flag
       const keep = Math.floor(s.n / 2);
       if (keep <= 0) p.slots[i] = null; else s.n = keep;
     }
@@ -4139,23 +4206,50 @@ class Game {
   }
 
   // Plant or move the player's Base Flag right where they stand (or at aimed ground within 6m).
-  plantBaseFlagHere() {
+  plantBaseFlagHere(aim = null) {
     if (!this.world || !this.player || this.player.dead) return false;
     if (this.state !== 'playing') return false;
     const p = this.player;
     const hit = this.targetBlock ? this.targetBlock() : null;
-    const spot = findBaseFlagSpot(this.world, p.pos, p.yaw, hit, { maxHitDist: 6 });
+    const spot = aim || findBaseFlagSpot(this.world, p.pos, p.yaw, hit, { maxHitDist: 6 });
     if (!spot) {
       this.ui.toast('Stand on solid dry ground outside protected buildings to plant your Base Flag.', 4500, 'warn');
       return false;
     }
     const [fx, fy, fz] = spot;
-    // Remove previous planted Base Flag block cleanly when moving bases so no ghost flags linger
-    const old = p.home;
-    if (old && (old.x !== fx || old.y !== fy || old.z !== fz) && this.world.isLoaded(old.x, old.z)) {
-      if (this.world.getBlock(old.x, old.y, old.z) === B.HOME_FLAG) {
-        this.world.setBlock(old.x, old.y, old.z, B.AIR);
-        if (this.net) this.net.sendEdit(old.x, old.y, old.z, B.AIR, B.HOME_FLAG, 'build', this.sky.day, p.name || '');
+    const old = p.home, w = this.world;
+    const key = [fx,fy,fz].join(',');
+    if (old && [old.x,old.y,old.z].join(',') === key) {
+      this.ui.toast(homeMessage(this),6000); return false;
+    }
+    if (this.netActive && !this.net?.connected) {
+      this.ui.toast('Wait for the shared world to reconnect before moving home.',5000); return false;
+    }
+    if (w.gen.geo.realWorld && (w.gen.geo.villageColumn(fx,fz) || w.gen.geo.railInfo?.(fx,fz)?.d < 4)) {
+      this.ui.toast('Keep buildings and tracks clear. Try open ground beyond the village.',4500); return false;
+    }
+    if (w.isProtected(fx,fz) || w.getBlock(fx,fy,fz) === B.HOME_FLAG ||
+        protectedAt(w.gen.geo,w,fx,fy,fz,B.STONEBRICK) ||
+        this.beachEphemeral(fx,fy,fz) ||
+        w.deeds.some(d=> !d.lapsedDay && (d.kind==='quarry' || (d.kind==='claim' && d.by!==p.name)) &&
+          (fx-d.cx)**2+(fz-d.cz)**2 <= d.radius**2)) {
+      this.ui.toast('Find open ground clear of landmarks, platforms, the tide and other claims.',5000); return false;
+    }
+    if (old && (!this._flagMove || performance.now() > this._flagMove.until || this._flagMove.key!==key)) {
+      this._flagMove = {key,until:performance.now()+8000};
+      this.ui.toast('Move home here? The old site will start to heal. Plant again here within 8 seconds to confirm.',7000,'warn');
+      return false;
+    }
+    this._flagMove = null;
+    if (old) {
+      const k = [old.x,old.y,old.z].join(',');
+      if (!this.netActive) w.ensureChunk(Math.floor(old.x/CHUNK),Math.floor(old.z/CHUNK));
+      if (w.getBlock(old.x,old.y,old.z) === B.HOME_FLAG || w.netEdits?.get(k)===B.HOME_FLAG) {
+        const was = w.editLedger.get(k)?.was ?? B.AIR;
+        w.setBlock(old.x,old.y,old.z,was);
+        w.editLedger.delete(k);
+        w.netEdits?.delete(k);
+        this.net?.sendEdit(old.x,old.y,old.z,was,B.HOME_FLAG,'build',this.sky.day,p.name || '');
       }
     }
     const prev = this.world.getBlock(fx, fy, fz);
@@ -4189,20 +4283,11 @@ class Game {
 
   // Plant a base flag → this becomes thi home; tha respawns here if tha falls.
   setHomeBase(x, y, z) {
-    const old = this.player.home;
-    if (old && (old.x !== x || old.y !== y || old.z !== z) && this.world && this.world.isLoaded(old.x, old.z)) {
-      if (this.world.getBlock(old.x, old.y, old.z) === B.HOME_FLAG) {
-        this.world.setBlock(old.x, old.y, old.z, B.AIR);
-        if (this.net) this.net.sendEdit(old.x, old.y, old.z, B.AIR, B.HOME_FLAG, 'build', this.sky.day, this.player.name || '');
-      }
-    }
+    this.quests.croftDirty = true;
     this.player.home = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
     if (this.baseBeacon) this.baseBeacon.setHome(this.player.home);
     if (this.ui) { this.ui._trackerNextAt = 0; this.ui.updateTracker(); }
-    const vk = this.era === ERA_VIKING;
-    this.ui.toast(vk
-      ? '🚩 <b>Base Flag raised!</b> This is now your respawn point — follow the golden beacon or map flag home.'
-      : '🚩 <b>Base Flag planted!</b> This is now your respawn point — follow the golden beacon or map flag home.', 6500, 'milestone');
+    this.ui.toast('<b>Home marked.</b> '+homeMessage(this),7500,'milestone');
     if (this.saveNow) this.saveNow(false);
   }
 
@@ -4213,17 +4298,19 @@ class Game {
     return this.pickRespawn();
   }
 
+  deedDay() { return this.netActive && this.net?.homesEnabled ? this.net.dayNow() : this.sky.day; }
+
   deedTick() {
-    const bairns = this.bairnLocked();
+    const bairns = this.netActive && isBairnsRoom(this.netRoom);
     const decayScale = bairns ? 2 : 1;
     let revived = false;
     for (const d of this.world.deeds) {
       // a child's land claim never lapses (no weekly upkeep to manage); revive any that
       // lapsed under the old rules so the kids get their homestead back
       if (bairns && d.kind === 'claim') {
-        if (d.lapsedDay) { d.lapsedDay = null; d.paidUntilDay = this.sky.day + DEED.week; revived = true; }
-      } else if (!d.lapsedDay && lapsesUnderUpkeep(d, bairns) && isLapsed(d, this.sky.day, DEED.grace * decayScale)) {
-        d.lapsedDay = this.sky.day;
+        if (d.lapsedDay) { d.lapsedDay = null; d.paidUntilDay = this.deedDay() + DEED.week; revived = true; }
+      } else if (!d.lapsedDay && lapsesUnderUpkeep(d, bairns) && isLapsed(d, this.deedDay(), DEED.grace * decayScale)) {
+        d.lapsedDay = this.deedDay();
         if (d.by && d.by === this.player.name) {
           this.ui.toast(`Thi ${d.kind === 'mine' ? 'mine licence' : 'land claim'} has <b>lapsed</b> — its builds’ll crumble ower t’ next fortnight unless tha renews it at t’ notice board.`, 9000, 'warn');
         }
@@ -4232,11 +4319,11 @@ class Game {
       // upkeep owing but not yet lapsed: warn t' owner ONCE a session while t' grace
       // runs — a claim that rots wi' no word ever said is a rage-quit, not a mechanic
       if (!d.lapsedDay && lapsesUnderUpkeep(d, bairns) && d.by && d.by === this.player.name
-          && this.sky.day > d.paidUntilDay) {
+          && this.deedDay() > d.paidUntilDay) {
         if (!this._deedWarned) this._deedWarned = new Set();
         if (!this._deedWarned.has(d.id)) {
           this._deedWarned.add(d.id);
-          const left = Math.max(0, Math.ceil(d.paidUntilDay + DEED.grace * decayScale - this.sky.day));
+          const left = Math.max(0, Math.ceil(d.paidUntilDay + DEED.grace * decayScale - this.deedDay()));
           this.ui.toast(`Upkeep’s owing on thi ${d.kind === 'mine' ? 'mine' : 'claim'} — <b>${left} day${left === 1 ? '' : 's'} o’ grace left</b>. Pay at t’ notice board.`, 8000, 'warn');
         }
       }
@@ -4898,8 +4985,8 @@ class Game {
     // arrived? (booked passenger rides only — a warden ride has no destIdx)
     if (ts.s.mode === 'dwell' && ts.s.i === this.ride.destIdx) {
       this.ui.hideRideViewMenu();
-      const end = this.world.gen.geo.railway()[this.ride.destIdx];
-      if (this.pendingGoods && this.pendingGoods.dest === this.ride.destIdx) this.deliverPendingParcel();
+      const end = (bt?.stations || this.world.gen.geo.railway())[this.ride.destIdx];
+      if (!bt && this.pendingGoods && this.pendingGoods.dest === this.ride.destIdx) this.deliverPendingParcel();
       const g = this.world.gen.height(Math.floor(end.x), Math.floor(end.z + 2));
       this.player.pos = { x: end.x + 0.5, y: g + 2.2, z: end.z + 2.5 };
       this.ride = null;
@@ -4912,15 +4999,17 @@ class Game {
   // booked passengers board when she's stood at their platform
   updatePendingRide() {
     const p = this.pendingRide;
-    if (!p || !this.trainState) return;
-    const st = this.world.gen.geo.railway();
-    const s = this.trainState.s;
+    if (!p) return;
+    const train = p.bt ? p.bt.state : this.trainState;
+    if (!train) return;
+    const st = p.bt?.stations || this.world.gen.geo.railway();
+    const s = train.s;
     if (s.mode === 'dwell' && s.i === p.stIdx && this.state === 'playing') {
       // measured to t' TRAIN herself, not t' station post — easier to board
-      const d = Math.hypot(this.player.pos.x - this.trainState.x, this.player.pos.z - this.trainState.z);
+      const d = Math.hypot(this.player.pos.x - st[p.stIdx].x, this.player.pos.z - st[p.stIdx].z);
       if (d < 18) {
         this.pendingRide = null;
-        this.ride = { destIdx: p.destIdx };
+        this.ride = { bt:p.bt, destIdx: p.destIdx };
         this.state = 'riding';
         this.startRideView();
         this.player.flying = false;
@@ -4930,15 +5019,16 @@ class Game {
       }
     }
     // missed it? she's pulled away frae thi station
-    if (s.mode === 'run' && s.from === p.stIdx && !p.boarded) {
+    if (Date.now()/1000 > p.due+2 && !(s.mode==='dwell' && s.i===p.stIdx)) {
       this.pendingRide = null;
-      this.player.addItem(I.COAL_LUMP, p.fare);
+      if (p.fare) { const left=this.player.addItem(I.COAL_LUMP,p.fare); if (left>0) this.dropAtPlayer(I.COAL_LUMP,left); }
       this.ui.invDirty = true;
       this.ui.toast('Tha missed t\u2019 train, love. Fare\u2019s refunded \u2014 she\u2019ll be back along.', 6000);
     }
   }
 
   openBoard(fromBoard) {
+    this.ui._playerSpokeOnce=true;
     this.state = 'board';
     this.mouseDown = [false, false, false];
     this.clearKeys();
@@ -5122,7 +5212,10 @@ class Game {
 
     if (!this.isAdmin() && !this.player.creative && NATURAL_BLOCKS.has(hit.id) && !isPlayerBuild) {
       const grade = this.world.gen.height(hit.x, hit.z);
-      if (hit.y < grade - 1) {
+      const cellar = hit.y >= grade-CELLAR && hit.y < grade-1 && inHome(homeSurvey(this),hit.x,hit.z) &&
+        [B.STONE,B.DIRT,B.GRASS,B.GRAVEL,B.SAND].includes(hit.id) &&
+        !protectedAt(this.world.gen.geo,this.world,hit.x,grade,hit.z,B.STONEBRICK);
+      if (hit.y < grade - 1 && !cellar) {
         // Deep digging: parish quarries, old workings (caves + scattered pits), or licensed mines
         const inQuarry = inDeed(this.world.deeds, hit.x, hit.z, 'quarry');
         const inOldWorkings = !inQuarry && this.world.gen.inOldWorkingsVolume(hit.x, hit.y, hit.z);
@@ -5214,6 +5307,8 @@ class Game {
     const w = this.world;
     const { logs, stump, maxY, hadOrchard } = collectFelledLogs(w, hit.x, hit.y, hit.z, 48);
     for (const [lx, ly, lz] of logs) {
+      const k=[lx,ly,lz].join(',');
+      if (w.editLedger.get(k)?.cat==='build' || w.netEdits?.get(k)===B.LOG) continue;
       w.setBlock(lx, ly, lz, B.AIR);
       if (this.net) this.net.sendEdit(lx, ly, lz, 0, B.LOG, 'harvest', this.sky.day, this.player.name || '');
       if (!this.player.creative && !noDrop) this.entities.spawnDrop(lx + 0.5, ly + 0.4, lz + 0.5, B.LOG, 1);
@@ -5270,7 +5365,26 @@ class Game {
   }
 
   finishBreak(hit, noDrop) {
-    if (hit.id === B.LOG) { this.fellTree(hit, noDrop); this.quests.onBlockBroken(hit.x, hit.y, hit.z, hit.id); return; }
+    const home = this.player.home;
+    if (this.world.isProtected(hit.x,hit.z)) return;
+    if (!this.isAdmin() && this.world.gen.geo.realWorld &&
+        this.world.gen.geo.villageColumn(hit.x,hit.z) && hit.y>=this.world.gen.height(hit.x,hit.z)-1 &&
+        !this.world.netEdits?.has([hit.x,hit.y,hit.z].join(',')) &&
+        !this.world.editLedger.has([hit.x,hit.y,hit.z].join(','))) {
+      this.ui.toast('This building belongs to the village. Try the open moor.',3400); return;
+    }
+    if (hit.id === B.HOME_FLAG && (!home || home.x!==hit.x || home.y!==hit.y || home.z!==hit.z)) {
+      this.ui.toast('Leave this flag for its owner.',3500); return;
+    }
+    if (hit.id === B.HOME_FLAG && (!this._liftAt || performance.now()>this._liftAt)) {
+      this._liftAt = performance.now()+5000;
+      this.mouseDown[0] = false;
+      this.ui.toast('Lift your flag and let this site heal? Break it again to confirm.',4800); return;
+    }
+    this._liftAt = 0;
+    const key=[hit.x,hit.y,hit.z].join(',');
+    const placedLog=this.world.editLedger.get(key)?.cat==='build' || this.world.netEdits?.get(key)===B.LOG;
+    if (hit.id === B.LOG && !placedLog) { this.fellTree(hit, noDrop); this.quests.onBlockBroken(hit.x, hit.y, hit.z, hit.id); return; }
     const def = BLOCKS[hit.id];
     this.world.setBlock(hit.x, hit.y, hit.z, B.AIR);
     // breaking thi own base flag un-sets thi home (tha can plant a fresh un elsewhere)
@@ -5344,7 +5458,8 @@ class Game {
     }
     const eph = this.beachEphemeral(hit.x, hit.y, hit.z);
     if (this.net) this.net.sendEdit(hit.x, hit.y, hit.z, 0, hit.id, categoryOf(hit.id, 0), this.sky.day, this.player.name || '');
-    if (eph) this.queueBeachRevert(hit.x, hit.y, hit.z, hit.id, 0);
+    if (eph && !this.netActive && !inHome(homeSurvey(this),hit.x,hit.z) && !this.world.editLedger.has([hit.x,hit.y,hit.z].join(',')))
+      this.queueBeachRevert(hit.x, hit.y, hit.z, hit.id, 0);
     this.world.recordEdit(hit.x, hit.y, hit.z, hit.id, 0, this.sky.day, this.player.name || ''); // harvest edits regrow
 
     // fossil hunting: t' bay sands give up their dead, like Whitby an' Bay Town
@@ -5465,7 +5580,7 @@ class Game {
         if (t && playerInParlour(this.player.pos, t.plan)) { this.openGameChallenge(t); return; }
       }
       if (hit.id === B.SIGNPOST) { this.readSignpost(); return; }
-      if (hit.id === B.HOME_FLAG) { this.setHomeBase(hit.x, hit.y, hit.z); return; }
+      if (hit.id === B.HOME_FLAG) { this.ui.toast(homeMessage(this),6000); return; }
       if (hit.id === B.RANGE) {
         this.state = 'range';
         this.clearKeys();
@@ -5600,8 +5715,17 @@ class Game {
     // plants need summat solid underneath
     if (BLOCKS[held.id].kind === 'cutout' && !isSolid(this.world.getBlock(px, py - 1, pz))) return;
 
-    this.world.setBlock(px, py, pz, held.id);
-    if (held.id === B.HOME_FLAG) this.setHomeBase(px, py, pz); // planting a flag marks thi home
+    if (this.world.isProtected(px,pz) || cur === B.HOME_FLAG) return;
+    if (!this.isAdmin() && this.world.gen.geo.realWorld) {
+      const geo=this.world.gen.geo;
+      const line=geo.railInfo?.(px,pz);
+      if (geo.villageColumn(px,pz) || (line && line.d<2.5 && py>=geo.height(px,pz)-1)) {
+        this.ui.toast('Leave the track and village buildings clear. Find open ground to build.',3500); return;
+      }
+    }
+    if (held.id === B.HOME_FLAG) { this.plantBaseFlagHere([px,py,pz]); return; }
+    const earlier = this.player.home && structure(held.id) ? homeSurvey(this) : null;
+    this.world.setBlock(px, py, pz, held.id); // planting a flag marks thi home
     // a fresh strongbox starts empty: clear any stale contents left keyed at this coord
     // (e.g. the block was broken by another player on t' shared moor — edits sync, local
     // box data doesn't, an' a new box mustn't inherit a ghost stash)
@@ -5617,8 +5741,15 @@ class Game {
     this.milestones.onPlace(held.id);
     const eph = this.beachEphemeral(px, py, pz);
     if (this.net) this.net.sendEdit(px, py, pz, held.id, cur, 'build', this.sky.day, this.player.name || '');
-    if (eph) this.queueBeachRevert(px, py, pz, cur, held.id);
+    // Only excavated shore heals on a short tide. Structures use the normal clock.
     this.world.recordEdit(px, py, pz, cur, held.id, this.sky.day, this.player.name || ''); // a build supersedes pending regrowth
+    const h = homeSurvey(this);
+    if (earlier && h && h.radius > earlier.radius) this.ui.toast('<b>More room!</b> '+homeMessage(this),6500,'milestone');
+    else if (!inHome(h,px,pz) && performance.now() >= this._workHint && !this.freeWorld()) {
+      this._workHint = performance.now()+120000;
+      this.ui.toast(h ? 'Outside your '+h.radius+' block home. This work is temporary.' :
+        'Build first. Press B or use Pause to plant your flag. '+homeMessage(this),6400);
+    }
   }
 
   // ---------------- taming & companions ----------------
@@ -5801,7 +5932,8 @@ class Game {
       if (now < r.at) continue;
       this.beachReverts.splice(i, 1);
       if (!this.world.isLoaded(r.x, r.z)) continue; // chunk's gone — t' relay covers t' shared moor
-      if (this.world.getBlock(r.x, r.y, r.z) !== r.newId) continue; // summat else changed it since
+      if (inHome(homeSurvey(this),r.x,r.z) || this.world.getBlock(r.x,r.y,r.z)!==r.newId) continue;
+      this.world.editLedger.delete([r.x,r.y,r.z].join(',')); // summat else changed it since
       this.world.setBlock(r.x, r.y, r.z, r.oldId);
       if (this.world.netEdits) this.world.netEdits.delete(`${r.x},${r.y},${r.z}`);
     }
@@ -6360,9 +6492,11 @@ class Game {
       if (regenDay !== this._lastExpireDay) {
         this._lastExpireDay = regenDay;
         const decayScale = this.bairnLocked() ? 2 : 1;
-        this.world.expireEdits(this.sky.day, decayScale, this.freeWorld());
+        const home = homeSurvey(this);
+        // The relay owns shared expiry. A joining player's day counter is unrelated.
+        if (!this.netActive) this.world.expireEdits(this.sky.day, decayScale, this.freeWorld(), home);
         this.world.expireForage(this.sky.day);
-        this.world.growTrees(this.sky.day);
+        if (!this.netActive) this.world.growTrees(this.sky.day, home);
         this.deedTick();
         const beforeMelt = this.world.snowmanLedger.size;
         this.world.meltSnowmen(this.season);
@@ -6834,8 +6968,8 @@ class Game {
       const st = this.world.gen.geo.nearStation(Math.floor(this.player.pos.x), Math.floor(this.player.pos.z), 16);
       if (st && st !== this.lastStationNear) {
         this.lastStationNear = st;
-        const i = this.world.gen.geo.railway().indexOf(st);
-        this.ui.toast(`<b>${st.name} station.</b> Next train calls in <b>${this.fmtMins(this.nextCallAt(i))}</b> \u2014 right-click t\u2019 board to book on.`, 6000);
+        const next = this.depsForStation(st.name,1)?.[0];
+        this.ui.toast(`<b>${st.name} station.</b> Next train calls in <b>${this.fmtMins(next?.eta ?? Infinity)}</b> \u2014 right-click t\u2019 board to book on.`, 6000);
       } else if (!st) {
         this.lastStationNear = null;
       }
@@ -7339,7 +7473,7 @@ class Game {
   boardLongship(ship) {
     if (!ship || !this.world || !this.player) return;
     this.longshipRide = ship;
-    this.longshipView = 'helm';
+    this.longshipView = 'chase';
     this._shipYaw = ship.yaw;
     this._shipCamPos = null;
     this._shipLookAt = null;
@@ -7475,3 +7609,7 @@ try {
     setTimeout(bye, 20000);
   }
 } catch { /* storage blocked — skip the nudge, never block boot */ }
+
+function protectedItem(id) {
+  return [B.HOME_FLAG, I.AMULET_L, I.AMULET_R, I.BELL_CLAPPER, I.AMULET, I.HIDE_SCRAP, I.PARCEL].includes(id);
+}

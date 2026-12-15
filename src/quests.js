@@ -1,3 +1,5 @@
+import { places, bindHound, rebind } from './places.js';
+import { contributions, homeSurvey, shelterStage } from './homestead.js';
 // Adventures on t' moors: a hand-crafted mystery arc, procedural errands,
 // villager clues (kids blurt it out, elders talk in riddles), barter, and a
 // reputation that can fall as well as rise.
@@ -657,6 +659,10 @@ export class Quests {
     this.game = game;
     this.geo = game.world.gen.geo;
     this.arc = buildArc(this.geo);
+    this.sites = game.era === ERA_VIKING ? null : places(this.geo);
+    bindHound(this.arc,this.sites);
+    this.saga = {};
+    this.lambHome = false;
     // T' Hob o' Farndale: a second curated folklore arc, offered through the
     // same giver flow as the Barghest arc (hobNext in refreshOffers). Kid-safe
     // (mischief, never horror), so it runs in every world, bairns' included.
@@ -664,7 +670,7 @@ export class Quests {
     // The Dracula arc is too dark for any children's world (bairns AND the free kids' world),
     // both of which use the real-Moors seed that would otherwise enable it. Shard-aware via
     // rooms.js so e.g. bairns-2 / bairns-free-2 are covered too.
-    this.dracArc = isChildrensWorld(this.game.netRoom) ? {} : buildDraculaArc(this.geo);
+    this.dracArc = this.game.era===ERA_VIKING || isChildrensWorld(this.game.netRoom) ? {} : buildDraculaArc(this.geo);
     // v2 folklore library — only ever offered in the moors world (see refreshFolkloreOffers)
     this.folklore = this.geo.realWorld ? buildFolkloreQuests(this.geo) : [];
     this.active = [];
@@ -968,6 +974,7 @@ export class Quests {
   }
 
   refreshOffers() {
+    if (this.game.era === ERA_VIKING) return;
     const day = this.game.sky ? this.game.sky.day : 1;
     const sIdx = this.standingIndex();
     const rng = mulberry32((this.game.seed ^ (day * 2654435761)) | 0);
@@ -1142,6 +1149,18 @@ export class Quests {
     };
   }
 
+  startLamb() {
+    if (!this.sites || this.lambHome || this.active.some(a=>a.localLamb)) return false;
+    const job=this.buildLostLamb('board',()=>0);
+    const v=this.geo.village;
+    const step=job.steps[0];
+    Object.assign(step,{x:v.x+22,z:v.z,r:32,objective:'Bring the lamb back to the ewe in Castleton'});
+    Object.assign(job,{title:'A lamb in the lane',desc:step.objective,localLamb:true,turnIn:'auto',
+      doneNote:'Reunited a lamb with its ewe at Castleton.',reward:{items:[[B.WOOL,3],[B.PLANKS,4]],trust:[],
+        text:'The ewe nuzzles her lamb. The shepherd gives you wool and planks. A strand of black wool hangs on the gate…'}});
+    return this.accept(job,true);
+  }
+
   buildLostLamb(giver, rng) {
     const ang = rng() * Math.PI * 2, dist = 110 + rng() * 90;
     const x = Math.floor(this.geo.village.x + Math.cos(ang) * dist);
@@ -1222,7 +1241,8 @@ export class Quests {
   }
 
   buildDelivery(rng) {
-    let spot = DELIVER_SPOTS[(rng() * DELIVER_SPOTS.length) | 0];
+    const stops=this.sites?.deliveries || DELIVER_SPOTS;
+    let spot = stops[(rng()*stops.length)|0];
     let x = spot.x, z = spot.z;
     if (spot.abbey) { const ab = this.geo.abbeySite(); x = ab.x + 8; z = ab.z + 3; }
     return {
@@ -1253,7 +1273,7 @@ export class Quests {
   }
 
   buildTreasure(rng) {
-    const bases = [
+    const bases = this.sites ? [this.sites.cross,this.sites.betty,this.sites.kiln,this.geo.village].filter(Boolean) : [
       { name: 'the Wainstones', x: WAINSTONES.x, z: WAINSTONES.z },
       { name: 't\u2019 owd kilns', x: KILNS.x, z: KILNS.z },
       { name: 't\u2019 village cross', x: this.geo.village.x, z: this.geo.village.z },
@@ -1283,6 +1303,10 @@ export class Quests {
 
   // ---------------- accept / progress / completion ----------------
   accept(inst, fromBoard) {
+    if (this.active.some(q=>q.id===inst.id) || this.completed.includes(inst.id)) return false;
+    if (inst.grantOnAccept?.some(([id])=>id===I.PARCEL) && this.game.player.slots?.every(Boolean)) {
+      this.game.ui.toast('Make room in your pack for the parcel first.',4000); return false;
+    }
     if (this.active.length >= 4) {
       this.game.ui.toast('Tha\u2019s got enough on. Finish summat first.');
       return false;
@@ -1309,6 +1333,7 @@ export class Quests {
   update(dt) {
     const g = this.game, p = g.player;
     this.updateCroft(dt);
+    if (g.era===ERA_VIKING) { this.recordSaga(); return; }
     // promise deadlines: once a day, t' clock collects on broken word
     const day = g.sky.day;
     if (day !== this._lastPromiseDay) {
@@ -1370,7 +1395,19 @@ export class Quests {
             this.fail(inst, 'T\u2019 lamb\u2019s been lost. James\u2019ll not be pleased.');
             continue;
           }
-          if (Math.hypot(inst.lamb.pos.x - this.geo.village.x, inst.lamb.pos.z - this.geo.village.z) < 30) {
+          const v=this.geo.village;
+          if (inst.localLamb && !this.ewe && Math.hypot(p.pos.x-v.x,p.pos.z-v.z)<40) {
+            this.ewe=g.entities.spawnMob('sheep',v.x+0.5,g.world.gen.height(v.x,v.z)+1.2,v.z+0.5);
+            if (this.ewe) {this.ewe.stay=true; this.ewe.home={...this.ewe.pos};}
+          }
+          const dest=inst.localLamb && this.ewe && !this.ewe.dead ? this.ewe.pos : v;
+          if (Math.hypot(inst.lamb.pos.x-dest.x,inst.lamb.pos.z-dest.z)<(inst.localLamb ? 5 : 30)) {
+            if (inst.localLamb) {
+              inst.lamb.naturalLamb=true;
+              inst.lamb.mother=this.ewe;
+              this.lambHome=true;
+              if (Array.isArray(p.vouches) && !p.vouches.some(v=>v.by==='Castleton shepherd')) p.vouches.push({by:'Castleton shepherd',day:g.sky.day});
+            }
             this.stepDone(inst);
           }
         }
@@ -1483,7 +1520,8 @@ export class Quests {
     const n = (villagerName || '').toLowerCase();
     return this.active.find(q => {
       if (q.turnIn === 'auto') return false;
-      if (!n.includes(q.turnIn)) return false;
+      const target=String(q.turnIn || '').trim().toLowerCase();
+      if (!target || (target.includes(' ') ? n.trim()!==target : !n.includes(target))) return false;
       if (q.state === 'return') return true;
       // gather-style: final step is collect & complete
       const s = this.step(q);
@@ -1572,6 +1610,13 @@ export class Quests {
   }
 
   onBlockPlaced(x, y, z, id) {
+    if (this.game.era===ERA_VIKING) {
+      this.saga.placed=(this.saga.placed || 0)+1;
+      if (id===B.LOG || id===B.PLANKS) this.saga.wood=(this.saga.wood||0)+1;
+      this.saga.timber ||= this.saga.wood>=4;
+      this.croftDirty=true;
+      return;
+    }
     for (const inst of this.active) {
       const s = this.step(inst);
       if (!s || inst.state !== 'active') continue;
@@ -1708,6 +1753,8 @@ export class Quests {
   }
 
   croftLine() {
+    if (this.game.player?.home && !this.croftStage) return 'The visitor marked a new home with a flag.';
+    if (!this.croftStage) return 'The visitor may choose a site for their first home.';
     const lines = [
       'The empty croft plot at the south-west corner of the green belongs to the visitor now \u2014 marked out with posts, nothing built yet. If homes or settling down come up, encourage them to build themselves a cottage there.',
       'The visitor has started building on their croft \u2014 first stones and timbers are down. The village is quietly watching with interest.',
@@ -1733,12 +1780,12 @@ export class Quests {
       // Live 4B AI Skald Saga Composer: inject real player exploits so the Skald sings a bespoke stanza!
       if ((villager.role || '').toLowerCase() === 'skald') {
         const pname = (g.player && g.player.name) || 'the Wanderer';
-        const silver = g.player ? Math.floor((g.player.pence || 0) / 2) : 0;
+        const silver = g.player ? Math.floor((g.player.brass || 0) / 12) : 0;
         const sailed = g.hasSailedLongship ? 'has sailed the North Sea aboard a dragon-prowed Drakkar' : 'has not yet sailed a coastal Drakkar';
         const tafl = g.player && g.player.gameRecord && g.player.gameRecord.games && g.player.gameRecord.games.hnefatafl
           ? `has played Hnefatafl at the Mead Hall (${g.player.gameRecord.games.hnefatafl.w || 0} wins)`
           : 'has yet to test their wits at Hnefatafl in the Mead Hall';
-        const built = g.world && g.world.edits ? g.world.edits.size : 0;
+        const built = this.saga.placed || 0;
         parts.push(`SKALD SAGA BRIEF: You are a Norse Skald. Live deeds of ${pname}: Day ${g.sky ? g.sky.day : 1} in ${town}, carries ${silver} øre of hacksilver, placed/shaped ${built} blocks of timber & stone, ${sailed}, and ${tafl}. If ${pname} asks for a song, poem, or saga — or on a grand greeting — weave a vivid, original 4-line alliterative Viking saga stanza celebrating their real deeds above.`);
       }
       const lore = loreFor(who, 2, { day: g.sky.day, nearTags: this.nearTags(), seed: g.seed & 0xff, era: ERA_VIKING });
@@ -1839,7 +1886,7 @@ export class Quests {
 
     // jobs THEY gave that are still afoot: status + hard truth so they never contradict it
     for (const inst of this.active) {
-      if (!name.includes(inst.turnIn === 'auto' ? '\u0000' : inst.turnIn) && !name.includes(inst.giver)) continue;
+      if (!name.includes(inst.turnIn === 'auto' ? '\u0000' : String(inst.turnIn).toLowerCase()) && !name.includes(String(inst.giver).toLowerCase())) continue;
       const s = this.step(inst);
       const stage = inst.state === 'return'
         ? 'They have DONE the task and just need to come and tell you \u2014 if they mention it, be delighted and wrap it up.'
@@ -1873,6 +1920,7 @@ export class Quests {
 
     // t' croft \u2014 everyone has an opinion on a neighbour's building work
     parts.push(this.croftLine());
+    if (this.lambHome) parts.push('The visitor brought the missing lamb back to its ewe at Castleton. The shepherd vouched for them.');
 
     // genuine local knowledge, surfaced only when natural
     const lore = loreFor(villager.t.name, 2, {
@@ -1891,6 +1939,14 @@ export class Quests {
   }
 
   // ---------------- t' croft ----------------
+  recordSaga() {
+    const p=this.game.player;
+    if (!p?.countItem) return;
+    this.saga.timber ||= p.countItem(B.LOG)+p.countItem(B.PLANKS)>=4;
+    this.saga.iron ||= [I.IRON_INGOT,I.I_PICK,I.I_AXE,I.I_SWORD].some(id=>p.countItem(id)>0);
+    this.saga.sailed ||= !!this.game.hasSailedLongship;
+  }
+
   scanCroft() {
     const p = this.geo.village.plot;
     const g = this.geo.village.ground;
@@ -1921,6 +1977,28 @@ export class Quests {
 
   async updateCroft(dt) {
     const g = this.game, p = g.player.pos;
+    if (g.player.home && !g.freeWorld?.()) {
+      if (this.croftStage===4 || !this.croftDirty || (this.croftTimer-=dt)>0) return;
+      this.croftTimer=2;
+      const home=homeSurvey(g);
+      if (!home || Math.hypot(p.x-home.x,p.z-home.z)>45) return;
+      this.croftDirty=false;
+      const stage=shelterStage(home,contributions(g.world));
+      if (stage<=this.croftStage) return;
+      this.croftStage=stage;
+      const news=['','Your neighbours have spotted the first walls.','Walls up! Span ten squares with a roof.','Under cover! Add a window, light and a bench or range.','A housewarming! Your neighbours have left wool and a lantern.'];
+      g.ui.toast(news[stage],6000,'milestone');
+      if (stage===4) {
+        for (const [id,n] of [[B.WOOL,4],[B.LANTERN,1]]) {
+          const left=g.player.addItem(id,n);
+          if (left>0) g.entities.spawnDrop(p.x,p.y+1,p.z,id,left);
+        }
+        g.entities.lastBuild={x:home.x,z:home.z,t:performance.now()};
+        this.doneLog.push({id:'home',title:'A housewarming',day:g.sky.day,giver:'board',doneNote:news[stage],clueHolders:[]});
+      }
+      g.saveNow(false);
+      return;
+    }
     const plot = this.geo && this.geo.village && this.geo.village.plot;
     if (!plot) return;
     // a nudge t' first time tha sets foot on thi plot
@@ -1974,31 +2052,25 @@ export class Quests {
     // Authentic c. 900 AD Viking Age questline: "The Silver of Jórvík"
     if (this.game && this.game.era === ERA_VIKING) {
       const pl = this.game.player;
-      const hasTimber = (pl.countItem(B.LOG) + pl.countItem(B.PLANKS) + (this.game.world?.edits?.size || 0)) >= 4;
-      const hasIron = (pl.countItem(I.IRON_INGOT) + pl.countItem(I.I_PICK) + pl.countItem(I.I_AXE) + pl.countItem(I.I_SWORD)) >= 1;
-      const sailed = !!this.game.hasSailedLongship;
+      this.recordSaga();
+      const {timber:hasTimber,iron:hasIron,sailed}=this.saga;
       const taflRec = pl.gameRecord && pl.gameRecord.games && pl.gameRecord.games.hnefatafl;
       const playedTafl = !!(taflRec && ((taflRec.w || 0) + (taflRec.l || 0) + (taflRec.d || 0) > 0));
       const whitby = (this.geo.villages || []).find(t => t.name === 'Whitby') || v;
-      const hall = (this.geo.villages || []).find(t => t.name === 'Danby' || t.name === 'Grosmont') || v;
+      const hall = [...(this.game.world.gen.inns?.values?.() || [])].map(i=>i.exterior || i).filter(i=>Number.isFinite(i.x)&&Number.isFinite(i.z)).sort((a,b)=>Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))[0] || v;
       const bearingTo = (tx, tz) => {
         const dx = tx - p.x, dz = tz - p.z;
         const d = Math.hypot(dx, dz) | 0;
         return d > 28 ? ` — ${compassDir(dx, dz)} · ${d}m` : '';
       };
-      if (!hasTimber) {
-        return [{ title: 'The Silver of Jórvík · I', text: 'Fell oak or build your timber shelter (gather/place 4 timber)', arc: true }];
-      }
-      if (!sailed) {
-        return [{ title: 'The Silver of Jórvík · II', text: `Journey to Hvítrbýr shore & press F to board a Drakkar longship${bearingTo(whitby.x, whitby.z)}`, arc: true }];
-      }
-      if (!playedTafl) {
-        return [{ title: 'The Silver of Jórvík · III', text: `Enter a Mead Hall & play a match of Hnefatafl${bearingTo(hall.x, hall.z)}`, arc: true }];
-      }
-      if (!hasIron) {
-        return [{ title: 'The Silver of Jórvík · IV', text: 'Smelt bog-iron at a hearth firepit into an iron ingot or blade', arc: true }];
-      }
-      return [{ title: 'The Silver of Jórvík · V', text: `Seek Skald Gunnar at Hvítrbýr (T) to hear your deeds sung in verse${bearingTo(whitby.x, whitby.z)}`, arc: true }];
+      const skald=(this.geo.villages || []).find(t=>t.name==='Grosmont') || hall;
+      const next = !hasTimber ? ['I','Gather four logs or planks for your shelter']
+        : !playedTafl ? ['II','Play Hnefatafl in a mead hall'+bearingTo(hall.x,hall.z)]
+        : !sailed ? ['III','Board a longship on the Hvítrbýr shore (F)'+bearingTo(whitby.x,whitby.z)]
+        : !hasIron ? ['IV','Smelt iron at a hearth']
+        : this.saga.told ? ['VI','Your deeds are remembered in the hall.']
+        : ['V','Find Skald Sigurd in '+eraTownName('Grosmont',ERA_VIKING)+bearingTo(skald.x,skald.z)];
+      return [{title:'The Silver of Jórvík · '+next[0],text:next[1],arc:true}];
     }
     return this.active.map(inst => {
       let s = inst.state === 'return'
@@ -2010,7 +2082,8 @@ export class Quests {
       if (s.kind === 'fetch') cutoff = 5;       // guide thee all t' way in
       if (s.kind === 'escort' && inst.lamb && !inst.lamb.dead) {
         const lambNear = Math.hypot(inst.lamb.pos.x - p.x, inst.lamb.pos.z - p.z) < 24;
-        if (lambNear) { tx = v.x; tz = v.z; cutoff = 28; }
+        if (lambNear) { const dest=inst.localLamb && this.ewe ? this.ewe.pos : v;
+          tx = dest.x; tz = dest.z; cutoff = inst.localLamb ? 4 : 28; }
         else { tx = inst.lamb.pos.x; tz = inst.lamb.pos.z; cutoff = 4; }
       }
       let where = '';
@@ -2038,6 +2111,8 @@ export class Quests {
       doneLog: this.doneLog,
       offers: this.offers,
       boardOffers: this.boardOffers,
+      saga:{...this.saga,sailed:!!(this.saga.sailed || this.game.hasSailedLongship)},
+      lambHome:this.lambHome,
       croftStage: this.croftStage,
       croftToasted: this.croftToasted,
       shame: this.shame,
@@ -2058,12 +2133,23 @@ export class Quests {
     this.doneLog = d.doneLog || [];
     this.offers = d.offers || {};
     this.boardOffers = d.boardOffers || [];
+    this.saga={...d.saga};
+    this.game.hasSailedLongship=!!this.saga.sailed;
+    this.lambHome=!!d.lambHome;
     this.croftStage = d.croftStage || 0;
+    if (this.sites) {
+      for (const k of ['james','glinda','harry','cc','karen']) delete this.offers[k];
+      for (const inst of this.active) if (this.hobArc[inst.id]) inst.turnIn='auto';
+      for (const inst of [...this.boardOffers,...this.active]) rebind(inst,this.sites,this.arc);
+    }
     this.croftToasted = !!d.croftToasted;
     this.shame = d.shame || 0;
     this.lastShameDay = d.lastShameDay || 1;
     this.errandSerial = d.errandSerial || 0;
     this.lastOfferDay = d.lastOfferDay || {};
+    if (this.sites) for (const inst of [...this.active]) {
+      if (inst.state==='return' && inst.turnIn==='auto') this.finish(inst,null);
+    }
     // respawn escort lambs lazily: mark un-spawned so t' lamb reappears
     for (const inst of this.active) {
       const s = this.step(inst);

@@ -24,7 +24,12 @@ def backup(database, output):
             os.fsync(result.fileno())
         # Same-directory hard link publishes the complete file atomically and
         # refuses an existing destination on both NTFS and the EVO's Linux FS.
-        os.link(temporary, output)
+        # Windows rename is also atomic and refuses an existing destination.
+        # This works on Windows filesystems where hard links are restricted.
+        if os.name == "nt":
+            os.rename(temporary, output)
+        else:
+            os.link(temporary, output)
         if os.name == "posix":
             directory = os.open(output.parent, os.O_DIRECTORY)
             try:

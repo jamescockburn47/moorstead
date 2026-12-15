@@ -1,3 +1,4 @@
+import { homeMessage, homeSurvey } from './homestead.js';
 // All DOM UI: title, HUD, inventory/crafting/smelting, chat, quests, pause, death, minimap, toasts.
 import { B, I, RECIPES, SMELTS, FUELS, FOODS, TOOLS, itemName, maxStack, CREATIVE_ITEMS, CHUNK, WATER_LEVEL } from './defs.js';
 import { containerClick, transferBrass } from './save.js';
@@ -546,7 +547,8 @@ export class UI {
     this.loginName.maxLength = 24;
     this.btnLogin = this.el('button', 'mc', this.loginBox, 'Come On In');
     this.loginErr = this.el('div', 'login-err', this.loginBox, '');
-    this.loginGuest = this.el('div', 'muted-note login-guest', this.loginBox, 'no invite? <u>play as a passing rambler</u>');
+    this.loginGuest = this.el('button', 'mc login-guest', this.loginBox, 'Play solo without an invite');
+    this.loginBox.prepend(this.loginGuest);
     this.wardenKey = this.el('input', 'seed hidden', this.loginBox);
     this.wardenKey.placeholder = 'Warden key';
     this.btnWarden = this.el('button', 'mc hidden', this.loginBox, 'Enter as Warden');
@@ -621,6 +623,7 @@ export class UI {
     const pp = this.el('div', 'panel', this.pauseScreen);
     this.el('div', 'inv-title', pp, 'Hod On a Minute (Paused)');
     this.btnResume = this.el('button', 'mc', pp, 'Back to t&rsquo; Moor');
+    this.homeNote = this.el('div','r-needs home-note',pp);
     this.btnSetBase = this.el('button', 'mc mc-base-btn', pp, '&#x1F6A9; Set Base Flag Here (B)');
     this.btnGoBase = this.el('button', 'mc hidden', pp, '&#x1F3E0; Return to Flagged Base');
     this.btnSave = this.el('button', 'mc', pp, 'Save T&rsquo; World');
@@ -676,7 +679,7 @@ export class UI {
     this.deathCause = this.el('div', '', this.deathScreen); this.deathCause.id = 'death-cause';
     this.deathLossNote = this.el('div', 'muted-note death-loss hidden', this.deathScreen);
     this.deathBaseTip = this.el('div', 'muted-note death-base-tip', this.deathScreen,
-      'Tip: Press <b>B</b> anywhere (or place a <b>Base Flag</b>) to mark your own base &mdash; you&rsquo;ll always respawn right beside your flag.');
+      'Tip: Press <b>B</b> on open ground (or place a <b>Base Flag</b>) to mark your own base &mdash; you&rsquo;ll always respawn right beside your flag.');
     this.btnRespawn = this.el('button', 'mc', this.deathScreen, 'Wake on the Moor (Respawn)');
     this.btnDeathQuit = this.el('button', 'mc', this.deathScreen, 'Quit to Title');
 
@@ -820,7 +823,7 @@ ${vk
 <b>T</b> Talk to villager in view / Village chat<br>
 <b>Tab</b> Hold to view full map of the Moors &amp; coast<br>
 <b>F</b> ${vk ? 'Board / disembark Viking Longship · Mount / dismount pony' : 'Mount / dismount pony · Shovel coal on train'}<br>
-<b>Q</b> Drop held item — or open Journal / Notice Board when empty-handed<br>
+<b>Q</b> Journal / Notice Board · <b>Shift + Q</b> drops one ordinary item<br>
 <b>N</b> Sleep at night (under a roof near light)<br>
 <b>L</b> Find nearest shelter bearing &amp; distance<br>
 <b>H / ?</b> Open or close this Field Guide (when no sheepdog is active)<br>
@@ -848,9 +851,9 @@ ${vk
 </ul>
 <h3>Claims and build decay</h3>
 <ul>
-<li><b>Land Claims:</b> Stake a claim deed at the parish notice board to hold a circular plot (8m round) for a charter fee. Unclaimed building edits expire after 30 days.</li>
+<li><b>Land Claims:</b> Stake a claim deed at the parish notice board to hold a circular plot (8m round) for a charter fee. Use a Base Flag for your first home. A deed covers additional land.</li>
 <li><b>Decay Durations:</b> If a claim's weekly upkeep lapses, its builds crumble gradually over 14 days after a 7-day grace period. Inside active claims, builds never decay.</li>
-<li><b>Mode Scaling:</b> In the children's world, claims and builds decay twice as slow. On the <b>Free Moor</b>, builds never crumble, no claim or licence is needed, and deep digging needs only the right pick.</li>
+<li><b>Building:</b> A flag keeps a 10-block radius, growing to 14 after 24 occupied squares and 18 after 64. Dig a cellar to three below ground. Further down, mining rules apply. Outside, the shared moor keeps builds for at least 72 hours, or one week for children. Solo gives you 144 game days. On Free Moor, builds stay.</li>
 <li><b>Breeding:</b> Keeping two or more animals of the same species inside an active claim allows them to breed tamed baby offspring.</li>
 </ul>`,
 
@@ -1434,6 +1437,15 @@ ${vk
   openBoard(fromBoard) {
     const q = this.game.quests;
     this.boardPanel.innerHTML = '';
+    if (this.game.era === ERA_VIKING) {
+      this.el('div','inv-title',this.boardPanel,'The Silver of Jórvík');
+      const line=q.trackerLines()[0];
+      this.el('div','recipe quest-row',this.boardPanel,line ? line.text : 'Your tale is told.');
+      this.el('div','r-needs',this.boardPanel,homeMessage(this.game));
+      if (q.croftStage===4) this.el('div','r-needs',this.boardPanel,'The hall remembers your housewarming.');
+      this.el('button','mc',this.boardPanel,'Back to the moor').onclick=()=>this.game.closeScreens();
+      this.show('boardScreen'); return;
+    }
     this.el('div', 'inv-title', this.boardPanel,
       fromBoard ? 'T&rsquo; Parish Notice Board' : 'Thi Ventures (Journal)');
     this.el('div', 'r-needs', this.boardPanel,
@@ -1494,8 +1506,31 @@ ${vk
 
     this.el('div', 'inv-title', this.boardPanel, 'Pinned Notices');
     const list = this.el('div', 'recipes board-list', this.boardPanel);
-    const arcDef = q.arcNext();
+    const chapter = q.arcNext();
+    if (q.sites && !q.lambHome && !q.active.some(a=>a.localLamb)) {
+      const row=this.el('div','recipe quest-row',list);
+      this.el('div','r-name',row,'<b>A lamb in the lane</b><br>Walk it home in Castleton for wool and planks.');
+      this.el('button','mc chat-btn',row,'Help').onclick=()=>{if (q.startLamb()) this.game.closeScreens();};
+    }
+    if (q.sites && chapter && q.standingIndex()>=chapter.minStanding) {
+      const row=this.el('div','recipe quest-row',list);
+      this.el('div','r-name',row,'<b>'+chapter.title+'</b><br>'+chapter.desc);
+      this.el('button','mc chat-btn',row,'Investigate').onclick=()=>{
+        if(q.accept(q.buildArcInstance(chapter),true)) this.game.closeScreens();
+      };
+    }
+    const hob = q.sites && q.hobNext();
+    if (hob && q.standingIndex()>=hob.minStanding) {
+      const row=this.el('div','recipe quest-row',list);
+      this.el('div','r-name',row,'<b>'+hob.title+'</b><br>'+hob.desc);
+      this.el('button','mc chat-btn',row,'Investigate').onclick=()=>{
+        if(q.accept({...q.buildArcInstance(hob),turnIn:'auto'},false)) this.game.closeScreens();
+      };
+    }
+    const arcDef = q.sites ? null : chapter;
     const dracDef = q.draculaNext();
+    if (q.croftStage===4) this.el('div','r-needs',list,'Your neighbours remember your housewarming.');
+    if (q.lambHome) this.el('div','r-needs',list,'Castleton · The lamb is home. A tuft of black wool caught on the gate still troubles the shepherd.');
     if (dracDef && !q.active.some(a => a.dracArc)) {
       this.el('div', 'recipe unavail quest-row', list,
         `<div class="r-name"><b>\u2020 ${dracDef.title}</b><br><span class="r-needs">A separate mystery at t&rsquo; <b>Dracula Museum in Whitby</b> &mdash; right-click t&rsquo; museum boards by t&rsquo; harbour.</span></div>`);
@@ -1508,6 +1543,7 @@ ${vk
         `<div class="r-name"><b>\u2605 ${arcDef.title}</b><br><span class="r-needs">${q.dispName(arcDef.giver)} wants a word about this &mdash; go an&rsquo; talk to &rsquo;em.</span></div>`);
     }
     for (const [giver, inst] of Object.entries(q.offers)) {
+      if (q.sites && ['james','glinda','harry','cc','karen'].includes(giver)) continue;
       this.el('div', 'recipe unavail quest-row', list,
         `<div class="r-name"><b>${inst.arc ? '\u2605 ' : ''}${inst.title}</b><br><span class="r-needs">${q.dispName(giver)} has this job going &mdash; have a natter wi&rsquo; &rsquo;em.</span></div>`);
     }
@@ -2101,15 +2137,15 @@ ${vk
       { ok: hasLog, title: 'Fell a tree for timber', sub: 'Hold Left-Click on a trunk' },
       { ok: hasBench, title: `Craft a ${benchLbl}`, sub: 'Press <kbd>E</kbd> → Planks, Sticks &amp; Bench' },
       { ok: hasTool, title: 'Craft your first tool', sub: `Place ${benchLbl} (Right-Click) → <kbd>E</kbd> Tools tab` },
-      { ok: hasBase, title: 'Plant your Base Flag', sub: 'Press <kbd>B</kbd> anywhere (or place flag) to set respawn' },
+      { ok: hasBase, title: 'Mark your home', sub: 'Plant a flag with <kbd>B</kbd> or Pause on open ground' },
       { ok: hasTalked, title: vk ? 'Explore &amp; meet settlers' : 'Talk or check the board', sub: vk ? '<kbd>T</kbd> Speak · <kbd>F</kbd> Board Longship' : '<kbd>T</kbd> Talk · <kbd>Q</kbd> Notice Board' },
     ];
     const doneN = steps.filter(s => s.ok).length;
     return `<div class="starter-card">`
       + `<div class="starter-head"><span>${vk ? '⚔ First Steps' : '✦ First Steps'} (${doneN}/${steps.length})</span>`
       + `<button class="starter-close" data-starter-close="1" title="Dismiss checklist">&times;</button></div>`
-      + steps.map((s, i) => `<div class="starter-step${s.ok ? ' done' : ''}">`
-        + `<span class="starter-dot">${s.ok ? '✓' : (i + 1)}</span>`
+      + steps.filter(s=>!s.ok).slice(0,1).map((s, i) => `<div class="starter-step${s.ok ? ' done' : ''}">`
+        + `<span class="starter-dot">${s.ok ? '✓' : (doneN + 1)}</span>`
         + `<div><b>${s.title}</b><span class="starter-sub">${s.sub}</span></div></div>`).join('')
       + `</div>`;
   }
@@ -2121,12 +2157,12 @@ ${vk
     this._trackerNextAt = now + 500;
     const q = g.quests;
     // out of the way when there's nowt tracked, tha's dead, or the big map's up
-    const hide = !q || !q.active.length || (g.player && g.player.dead) || g.peekingMap;
+    const hide = !q || (!q.active.length && g.era !== ERA_VIKING) || (g.player && g.player.dead) || g.peekingMap;
     // the station departure chip rides in the same column (set ~1Hz by game.updateStationChip;
     // only while actually playing — never over the title, the map, or a death screen)
     const station = (g.state === 'playing' && g.player && !g.player.dead && !g.peekingMap)
       ? (this.stationChipHTML || '') : '';
-    const starter = this._starterChecklistHTML();
+    const starter = q?.active.length ? '' : this._starterChecklistHTML();
     const html = starter + station + (hide ? '' : trackerHTML(q.trackerLines()));
     if (this.tracker.innerHTML !== html) {
       this.tracker.innerHTML = html;
@@ -2438,6 +2474,15 @@ ${vk
     if (player.home && Number.isFinite(player.home.x)) {
       const hx = (player.home.z - player.pos.z) * scale + size / 2;
       const hy = -(player.home.x - player.pos.x) * scale + size / 2;
+      const h = homeSurvey(this.game);
+      if (h) {
+        ctx.save();
+        ctx.strokeStyle = '#ffdf87';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3,2]);
+        ctx.beginPath(); ctx.arc(hx,hy,h.radius*scale,0,Math.PI*2); ctx.stroke();
+        ctx.restore();
+      }
       const inView = hx > 8 && hx < size - 8 && hy > 14 && hy < size - 8;
       if (inView) {
         ctx.fillStyle = 'rgba(255, 212, 92, 0.34)';
@@ -3202,6 +3247,7 @@ ${vk
   }
 
   syncPauseBase(home, era = '1900') {
+    if (this.homeNote) this.homeNote.innerHTML = homeMessage(this.game);
     const hasHome = !!(home && Number.isFinite(home.x));
     if (this.btnSetBase) {
       this.btnSetBase.innerHTML = hasHome
@@ -3236,7 +3282,7 @@ ${vk
     if (this.deathBaseTip) {
       this.deathBaseTip.innerHTML = hasHome
         ? `Your <b>Base Flag</b> is planted at (${Math.floor(home.x)}, ${Math.floor(home.z)}) &mdash; you will respawn safely right beside your banner.`
-        : 'No Base Flag set yet! Press <b>B</b> anywhere (or place your <b>Base Flag</b>) to claim your base and set your respawn point.';
+        : 'No Base Flag set yet! Press <b>B</b> on open ground (or place your <b>Base Flag</b>) to claim your base and set your respawn point.';
     }
     this.show('deathScreen');
   }

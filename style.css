@@ -1204,3 +1204,42 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 }
 .mc-base-btn:hover { background: linear-gradient(180deg, #743528, #50231a) !important; }
 .death-base-tip { color: #f2dca0; margin-bottom: 10px; max-width: 440px; text-align: center; }
+
+/* Leave the lower middle of the moor free for building. */
+.home-note { max-width: 28rem; line-height: 1.35; margin: 4px auto 8px; text-align: center; }
+.rail-times { padding: .6rem; background: #dfbe7021; color: #f2d895; }
+.previous-world.mc { font-size:12px; }
+.login-guest.mc { color:#fff1ca; border:1px solid #c39e59; background:#304838; }
+@media(max-width:1250px),(max-height:680px) { #key-hints {display:none!important} }
+@media(max-height:520px) { .starter-card {display:none} .home-note {font-size:12px} }
+
+/* On touch layouts every title control participates in scrolling. */
+@media (max-width: 1000px), (max-height: 560px) {
+  #title-screen { padding: 10px 12px 22px; justify-content:flex-start; overscroll-behavior:contain; touch-action:pan-y; }
+  #title-screen > .title-top { padding:0; justify-content:center; flex:0 0 auto; }
+  .title-brand { max-width:100%; align-items:center; text-align:center; }
+  .title-brand-row { gap:6px; justify-content:center }
+  #title-screen .title-links { position:relative; inset:auto; justify-content:center; gap:5px; flex:0 0 auto; order:3; }
+  #title-screen .title-plate-dock { position:relative; inset:auto; transform:none; width:100%; order:4; }
+  #title-screen .title-plate-caption { display:none; }
+  #title-screen .title-foot { position:relative; inset:auto; order:5; text-align:center; }
+  .era-split-stage { flex:0 0 auto; gap:10px; grid-template-columns:1fr; }
+  .era-center-col { grid-row:1; padding:0; justify-content:center; }
+  .era-card { padding:14px; }
+  #title-screen .era-auth-card { width:100%; max-width:410px; }
+  #title-screen .login-guest.mc { font-size:13px; }
+  #title-screen .title-plate-bar { flex-wrap:wrap; }
+  #title-screen .era-desc { font-size:12px; }
+  .starter-card { max-width: min(205px,45vw); }
+}
+@media (min-width:680px) and (max-height:560px) {
+  .era-split-stage { grid-template-columns:1fr 1fr; }
+  .era-center-col { grid-column:1/-1; }
+  #title-screen .era-auth-card { width:100%; }
+  #title-screen .title-brand { padding:6px 12px; }
+}
+@media (max-width:600px) {
+  .starter-card, .station-chip { display:none!important; }
+  #title-screen .title-credit { max-width:100%; }
+  #title-screen .title-plate-btn { font-size:11px; }
+}

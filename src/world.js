@@ -1,3 +1,4 @@
+import { inHome, worksites, WORK_DAYS, CHILD_WORK_DAYS } from './homestead.js';
 // Chunk storage, streaming, and block access.
 import { B, BLOCKS, CHUNK, HEIGHT, isLiquid, isSolid } from './defs.js';
 import { categoryOf, isExpired, LIFESPAN } from './editledger.js';
@@ -218,6 +219,7 @@ export class World {
   // Record a block change so it can revert or decay later. Tracks all edits.
   recordEdit(x, y, z, was, newId, day, by) {
     const k = `${x},${y},${z}`;
+    this.homeRevision=(this.homeRevision || 0)+1;
     const existing = this.editLedger.get(k);
     const base = existing ? existing.was : was; // the original seed block
     
@@ -227,17 +229,19 @@ export class World {
     } else {
       // Modified state: update/set the edit
       const cat = categoryOf(base, newId);
-      this.editLedger.set(k, { cat, day, by, was: base });
+      this.editLedger.set(k, { cat, day, by, was: base, id: newId });
     }
   }
 
   // Revert expired edits: backfill holes, regrow plants/ores, and crumble unclaimed/lapsed builds.
-  expireEdits(nowDay, decayScale = 1, free = false) {
+  expireEdits(nowDay, decayScale = 1, free = false, home = null) {
     let n = 0;
     const heightFunc = (x, z) => this.gen.height(x, z);
+    const work = worksites(this.editLedger,nowDay,decayScale>1 ? CHILD_WORK_DAYS : WORK_DAYS);
     for (const [k, e] of this.editLedger) {
       const [x, y, z] = k.split(',').map(Number);
-      if (!isExpired(e, nowDay, this.deeds, decayScale, x, y, z, heightFunc, free)) continue;
+      if (e.id == null && this.isLoaded(x,z)) e.id = this.getBlock(x,y,z);
+      if (!isExpired(e, nowDay, this.deeds, decayScale, x, y, z, heightFunc, free, home, work)) continue;
       if (!this.isLoaded(x, z)) continue;          // grows back next time its chunk is loaded
       
       const cur = this.getBlock(x, y, z);
@@ -270,12 +274,13 @@ export class World {
 
   // Gradual tree regrowth: a felled stump sprouts a sapling after the tree lifespan, and a sapling
   // matures into a full tree after more days — so clear-felling leaves saplings (let woods recover).
-  growTrees(nowDay) {
+  growTrees(nowDay, home = null) {
     for (const [k, felledDay] of this.treeRegrowth) {
       if (nowDay - felledDay < LIFESPAN.tree) continue;
       const [x, y, z] = k.split(',').map(Number);
       if (!this.isLoaded(x, z)) continue;
-      if (this.getBlock(x, y, z) !== B.AIR || !isSolid(this.getBlock(x, y - 1, z))) { this.treeRegrowth.delete(k); this.fruitStumps.delete(k); continue; }
+      if (inHome(home,x,z)) continue;
+      if (this.getBlock(x,y+1,z)!==B.AIR || this.getBlock(x, y, z) !== B.AIR || !isSolid(this.getBlock(x, y - 1, z))) { this.treeRegrowth.delete(k); this.fruitStumps.delete(k); continue; }
       const fruit = this.fruitStumps.has(k);
       this.setBlock(x, y, z, B.LOG); this.setBlock(x, y + 1, z, fruit ? B.ORCHARD_LEAVES : B.LEAVES); // a wee sapling
       this.saplings.set(k, nowDay);
@@ -284,6 +289,7 @@ export class World {
     for (const [k, sproutedDay] of this.saplings) {
       const [x, y, z] = k.split(',').map(Number);
       if (!this.isLoaded(x, z)) continue;
+      if (inHome(home,x,z)) continue;
       if (this.getBlock(x, y, z) !== B.LOG) { this.saplings.delete(k); this.fruitStumps.delete(k); continue; } // chopped — forget it
       if (nowDay - sproutedDay < LIFESPAN.sapling) continue;
       const fruit = this.fruitStumps.has(k);
