@@ -140,7 +140,7 @@ input.seed:focus { outline: none; border-color: var(--gold); }
 #title-screen {
   /* Split-Screen Dual-Era Portal: Left = c. 900 AD Viking Age, Open 3D Window in Centre, Right = 1900 Victorian Moors */
   display: flex; flex-direction: column; align-items: stretch; justify-content: space-between;
-  gap: 8px; padding: 12px 20px 68px; overflow-y: auto;
+  gap: 8px; padding: 12px 20px 88px; overflow-y: auto;
   background:
     radial-gradient(ellipse at 25% 45%, rgba(168, 78, 36, 0.28), transparent 52%),
     radial-gradient(ellipse at 75% 45%, rgba(196, 132, 66, 0.28), transparent 52%),
@@ -272,7 +272,7 @@ input.seed:focus { outline: none; border-color: var(--gold); }
 }
 /* [37] Bottom-right engraved plate caption + interactive vista switcher */
 #title-screen .title-plate-dock {
-  position: absolute; right: 24px; bottom: 18px; z-index: 4;
+  position: absolute; right: 24px; bottom: 18px; z-index: 4; max-width: 66%;
   display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
   pointer-events: auto;
 }
@@ -438,7 +438,7 @@ input.seed:focus { outline: none; border-color: var(--gold); }
     linear-gradient(90deg, rgba(8,10,12,0.52) 0%, rgba(8,10,12,0.22) 34%, rgba(8,10,12,0) 58%),
     linear-gradient(0deg, rgba(8,10,12,0.42) 0%, transparent 22%);
 }
-#title-screen > *:not(.title-scene):not(.title-links):not(.title-plate-dock):not(.title-foot) { position: relative; z-index: 1; }
+#title-screen > :is(.title-top, .era-split-stage, .compact-title) { position: relative; z-index: 1; }
 .title-feats {
   display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 10px;
   max-width: 330px; margin: 12px 0 4px;
@@ -1103,6 +1103,7 @@ html.touch #quest-tracker { top: calc(env(safe-area-inset-top) + 100px); max-wid
 html.touch .game { touch-action: none; }
 .touch-hud { position: absolute; inset: 0; z-index: 30; pointer-events: none; touch-action: none; }
 .touch-hud > * { pointer-events: auto; }
+.touch-hud [hidden] { display: none !important; }
 .touch-zone { position: absolute; bottom: 0; touch-action: none; }
 .touch-move { left: 0; width: 42%; height: 55%; }
 .touch-look { right: 0; width: 58%; height: 65%; }
@@ -1213,33 +1214,113 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 @media(max-width:1250px),(max-height:680px) { #key-hints {display:none!important} }
 @media(max-height:520px) { .starter-card {display:none} .home-note {font-size:12px} }
 
-/* On touch layouts every title control participates in scrolling. */
 @media (max-width: 1000px), (max-height: 560px) {
-  #title-screen { padding: 10px 12px 22px; justify-content:flex-start; overscroll-behavior:contain; touch-action:pan-y; }
-  #title-screen > .title-top { padding:0; justify-content:center; flex:0 0 auto; }
-  .title-brand { max-width:100%; align-items:center; text-align:center; }
-  .title-brand-row { gap:6px; justify-content:center }
-  #title-screen .title-links { position:relative; inset:auto; justify-content:center; gap:5px; flex:0 0 auto; order:3; }
-  #title-screen .title-plate-dock { position:relative; inset:auto; transform:none; width:100%; order:4; }
-  #title-screen .title-plate-caption { display:none; }
-  #title-screen .title-foot { position:relative; inset:auto; order:5; text-align:center; }
-  .era-split-stage { flex:0 0 auto; gap:10px; grid-template-columns:1fr; }
-  .era-center-col { grid-row:1; padding:0; justify-content:center; }
-  .era-card { padding:14px; }
-  #title-screen .era-auth-card { width:100%; max-width:410px; }
-  #title-screen .login-guest.mc { font-size:13px; }
-  #title-screen .title-plate-bar { flex-wrap:wrap; }
-  #title-screen .era-desc { font-size:12px; }
   .starter-card { max-width: min(205px,45vw); }
-}
-@media (min-width:680px) and (max-height:560px) {
-  .era-split-stage { grid-template-columns:1fr 1fr; }
-  .era-center-col { grid-column:1/-1; }
-  #title-screen .era-auth-card { width:100%; }
-  #title-screen .title-brand { padding:6px 12px; }
 }
 @media (max-width:600px) {
   .starter-card, .station-chip { display:none!important; }
-  #title-screen .title-credit { max-width:100%; }
-  #title-screen .title-plate-btn { font-size:11px; }
 }
+
+/* A clear centre for the moving panorama. The controls share normal flow
+   even on short screens and when browser text size is increased. */
+.compact-title { display: none; }
+#title-screen.compact { padding: 0; overflow: hidden; }
+#title-screen.compact > :is(.title-top, .title-links, .era-split-stage, .title-plate-dock, .title-foot) { display: none; }
+.compact .title-scrim {
+  background: linear-gradient(#071218bf, transparent 26%, transparent 65%, #06130ed9);
+}
+.compact .compact-title {
+  --gutter: clamp(12px, 4vw, 32px);
+  --top: max(12px, env(safe-area-inset-top));
+  --bottom: max(18px, env(safe-area-inset-bottom));
+  --side: max(var(--gutter), env(safe-area-inset-right), env(safe-area-inset-left));
+  display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+  height: 100%; overflow-y: auto; padding: var(--top) var(--side) var(--bottom);
+  touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%;
+}
+.compact-title svg { width: 25px; height: 25px; flex: none; }
+.compact-title button, .world-choices a {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 44px; min-width: 44px; cursor: pointer; text-decoration: none;
+  color: #fff2cd; background: #0c201eef; border: 1px solid #dec380bb;
+  font: 16px/1.25 Georgia, serif; border-radius: 8px; padding: 8px;
+  box-shadow: inset 0 1px #fff2, 0 3px 9px #030c1066;
+}
+.compact-title :is(button, a):active { filter: brightness(1.2); }
+.compact-title :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.compact-head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 5px; }
+.compact-head button, .sheet-bar button { border-radius: 50%; background: #0c1d20bf; }
+.compact-head h1 {
+  text-align: center; color: #fff1c7; font: 600 clamp(27px, 8.6vw, 56px)/1.12 Georgia, serif;
+  letter-spacing: .045em; text-shadow: 0 2px 3px #111a1a, 0 4px 18px #07191f;
+}
+.compact-head small {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  margin-top: 5px; font: 600 clamp(9px, 2.5vw, 12px)/1.25 Georgia, serif;
+  text-transform: uppercase; letter-spacing: .19em; color: #ffdf95;
+}
+.compact-head small::before, .compact-head small::after { content: ''; width: 2em; height: 1px; background: currentColor; }
+.world-choices {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  width: min(100%, 490px); margin-inline: auto;
+}
+.world-choices a {
+  grid-column: 1/-1; color: #271c0a; font: bold 20px/1.25 Georgia, serif; min-height: 58px;
+  background: linear-gradient(#ffdf92,#e0aa49); border-color: #ffebae;
+  box-shadow: inset 0 0 0 3px #fada8d, inset 0 0 0 4px #96581377, 0 4px 12px #010c0a80;
+}
+.world-choices button { min-height: 54px; font-size: clamp(15px,4.25vw,19px); }
+.world-choices button svg { color: #f6ce75; }
+@media (min-width: 700px), (min-aspect-ratio: 5/4) {
+  .world-choices { width: min(100%, 760px); grid-template-columns: 1fr 1.26fr 1fr; }
+  .world-choices a { grid-area: 1/2; }
+}
+@media (max-height: 500px) {
+  .compact .compact-title { --top: max(8px,env(safe-area-inset-top)); --bottom: max(10px,env(safe-area-inset-bottom)); }
+  .compact-head h1 { font-size: 32px; }
+  .compact-head small { display: none; }
+  .world-choices :is(a,button) { min-height: 48px; font-size: 16px; }
+}
+@media (max-width: 360px), (max-width: 680px) and (orientation: landscape) {
+  .world-choices { gap: 7px; }
+  .world-choices :is(a,button) { gap: 5px; padding-inline: 4px; }
+  .world-choices svg { width: 21px; }
+}
+@media (max-width: 570px) and (orientation: landscape) {
+  .world-choices svg { display: none; }
+  .world-choices :is(a,button) { font-size: 14px; }
+}
+
+/* One scrollable sheet at a time. Keep dismissal outside the scroll area. */
+.title-sheet {
+  margin: auto; width: min(430px, 100vw - 2 * var(--side));
+  max-width: none; max-height: calc(100% - var(--top) - var(--bottom));
+  inset: var(--top) 0 var(--bottom); background: #102421; color: var(--text);
+  border: 1px solid #d7b96b; border-radius: 13px; box-shadow: 0 12px 50px #0009;
+}
+.title-sheet[open] { display: flex; flex-direction: column; }
+.title-sheet::backdrop { background: #06101780; }
+.sheet-bar { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px 9px 17px; border-bottom: 1px solid #f6d58844; }
+.sheet-bar h2 { font: 24px Georgia,serif; color: #ffe19d; }
+.sheet-body { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding: 16px; overscroll-behavior: contain; }
+.sheet-body > * { flex: none; overflow-wrap: anywhere; }
+.sheet-body p { font-size: 16px; line-height: 1.45; }
+#title-screen .sheet-body :is(.title-links,.title-plate-bar,.era-actions) {
+  position: static; display: grid; gap: 8px; grid-template-columns: 100%; margin: 0;
+}
+#title-screen .sheet-body :is(.era-account-pill,.era-auth-card) {
+  width: 100%; border: 0; box-shadow: none; background: none; padding: 0; gap: 8px; align-items: stretch;
+}
+#title-screen .sheet-body :is(.mc,.title-plate-btn,.about-btn,input.seed,.login-request-toggle) {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap; text-align: center;
+  min-height: 44px; margin: 0; padding: 8px; font-size: 16px; letter-spacing: normal; text-transform: none;
+}
+#title-screen .sheet-body input.seed { display: block; user-select: text; }
+#title-screen .sheet-body .login-guest { background: #ebc46e; color: #231b0b; font-weight: bold; }
+#title-screen .sheet-body .title-foot { position: static; max-width: none; font-size: 13px; line-height: 1.5; text-align: center; }
+.sheet-body .era-account-pill .steads-strip { font-size: 13px; line-height: 1.6; letter-spacing: normal; }
+.sheet-body .login-err:empty { display: none; }
+#title-screen .sheet-body .login-request-toggle { gap: 4px; }
+.sheet-body .login-who { line-height: 1.5; text-align: center; color: #ede3cc; }
+.sheet-body #swap-user { display: inline-block; padding: 12px 5px; }
+.sheet-body .who-chip { max-width: 100%; overflow-wrap: anywhere; }

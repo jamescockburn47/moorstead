@@ -1,4 +1,5 @@
 import { homeNews } from './neighbours.js';
+import { mountCompactTitle } from './compactTitle.js';
 import { homeMessage, homeSurvey } from './homestead.js';
 // All DOM UI: title, HUD, inventory/crafting/smelting, chat, quests, pause, death, minimap, toasts.
 import { B, I, RECIPES, SMELTS, FUELS, FOODS, TOOLS, itemName, maxStack, CREATIVE_ITEMS, CHUNK, WATER_LEVEL } from './defs.js';
@@ -622,6 +623,8 @@ export class UI {
     };
     this.el('div', 'title-foot', this.titleScreen, 'Procedurally generated &middot; zero external asset files &middot; local 4B AI &middot; <a href="/about.html?tab=security" style="color:#d8b95a">Security &amp; privacy</a>');
 
+    this.compactTitle = mountCompactTitle(this);
+
     // ---------- pause ----------
     this.pauseScreen = this.el('div', 'overlay hidden', body);
     const pp = this.el('div', 'panel', this.pauseScreen);
@@ -1242,6 +1245,7 @@ ${vk
 
   // ============ screens ============
   show(name) {
+    this.compactTitle?.close();
     if (name) this.eraBanner?.classList.add('hidden');
     for (const s of [this.titleScreen, this.pauseScreen, this.howScreen, this.feedbackScreen, this.deathScreen, this.invScreen, this.rangeScreen, this.loadingScreen, this.chatScreen, this.boardScreen, this.museumScreen, this.wardrobeScreen, this.gameScreen, this.notesScreen]) {
       s.classList.add('hidden');
@@ -2224,6 +2228,7 @@ ${vk
     this.btnShared.classList.toggle('hidden', !loggedIn);
     this.btnContinue.classList.toggle('hidden', !loggedIn);
     this.whoBox.classList.toggle('hidden', !loggedIn);
+    this.compactTitle?.accountChanged(loggedIn);
     if (!loggedIn) return;
     if (auth.guest) {
       this.whoBox.innerHTML = 'Passing through as <b>a rambler</b> &mdash; <u id="swap-user">got an invite?</u>';

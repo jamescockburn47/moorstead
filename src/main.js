@@ -6234,11 +6234,14 @@ class Game {
           const sideX = Math.cos(heading), sideZ = -Math.sin(heading);
           const ahead = 11.5 - ease * 6.5;       // starts 11.5 blocks ahead of loco, glides alongside
           const lateral = 6.2 + ease * 1.6;      // safely inside the cleared rail corridor
-          const elev = 4.6 + ease * 4.2;
+          // Above the station roofs on small screens. A wall can otherwise
+          // occupy the entire portrait frame as the engine leaves the platform.
+          const compact = this.ui.titleScreen.classList.contains('compact');
+          const elev = compact ? 13.5 - ease * 2 : 4.6 + ease * 4.2;
           const wantX = ax + fwdX * ahead + sideX * lateral;
           const wantZ = az + fwdZ * ahead + sideZ * lateral;
           const groundUnderCam = this.world.gen.height(Math.floor(wantX), Math.floor(wantZ));
-          const wantY = Math.max(gy + elev, groundUnderCam + 3.2);
+          const wantY = Math.max(gy + elev, groundUnderCam + (compact ? 10 : 3.2));
           const lookX = ax - fwdX * 4.5 - sideX * 2.2;
           const lookY = gy + 2.3;
           const lookZ = az - fwdZ * 4.5 - sideZ * 2.2;
