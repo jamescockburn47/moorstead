@@ -74,7 +74,7 @@ export class Rails {
 
   sectionSupported(a, b, kind) {
     return !this.supported || [a, b, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, deck: (a.deck + b.deck) / 2 }]
-      .every(p => this.supported(p.x, p.z, p.deck, kind));
+      .every(p => this.supported(p.x, p.z, p.deck, kind, this._viewerPos));
   }
 
   // Is this column part o' a water crossing? T' EXACT signal worldgen.js stampRail
@@ -106,10 +106,12 @@ export class Rails {
     if (this.timer > 0) return;
     this.timer = 0.5;
     // dress every line near the player; rebuild when drifted OR when newly meshed terrain arrives under supported mode
-    const moved = !this.lastPos || Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) >= REBUILD_MOVE;
+    const moveLim = this.supported ? 24 : REBUILD_MOVE;
+    const moved = !this.lastPos || Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) >= moveLim;
     const chunksGrew = this.supported && meshedCount >= 0 && meshedCount !== this._lastMeshed;
     if (!moved && !chunksGrew && this.meshes.length) return;
     this._lastMeshed = meshedCount;
+    this._viewerPos = playerPos;
     this.clear();
     let any = false;
     for (const { path } of this.geo.railPaths()) {
@@ -381,7 +383,7 @@ export class Rails {
       if (this.geo.realWorld) {
         for (let s = Math.ceil(s0 / PIER_EVERY) * PIER_EVERY; s <= s1; s += PIER_EVERY) {
           const sp = this.geo.samplePosOn(path, s);
-          if (this.supported && !this.supported(sp.x, sp.z, sp.deck, 'piers')) continue;
+          if (this.supported && !this.supported(sp.x, sp.z, sp.deck, 'piers', this._viewerPos)) continue;
           if (!this.crossingAt(sp.x, sp.z)) continue;
           const rx = Math.round(sp.x), rz = Math.round(sp.z);
           if (this.geo.coastT && this.geo.coastT(rx, rz) > 0.5) continue;   // sea piers are stamped blocks
@@ -419,7 +421,7 @@ export class Rails {
     let si = 0;
     for (let k = 0; k < nSleep; k++) {
       const sp = this.geo.samplePosOn(path,s0 + k * SLEEPER_EVERY);
-      if (this.supported && !this.supported(sp.x, sp.z, sp.deck, 'sleepers')) continue;
+      if (this.supported && !this.supported(sp.x, sp.z, sp.deck, 'sleepers', this._viewerPos)) continue;
       e.set(-Math.atan(sp.grade), Math.atan2(sp.tx, sp.tz), 0);
       q.setFromEuler(e);
       m.compose(new THREE.Vector3(sp.x, sp.deck + 1.06, sp.z), q, new THREE.Vector3(1, 1, 1));
@@ -441,7 +443,7 @@ export class Rails {
       let pi = 0, fri = 0;
       for (let k = 0; k < nP; k++) {
         const sp = this.geo.samplePosOn(path,s0 + k * EVERY);
-        if (this.supported && !this.supported(sp.x, sp.z, sp.deck, 'posts')) continue;
+        if (this.supported && !this.supported(sp.x, sp.z, sp.deck, 'posts', this._viewerPos)) continue;
         for (const side of [-1, 1]) {
           m.compose(new THREE.Vector3(sp.x + sp.tz * side * FOFF, sp.deck + 1.0 + FH / 2, sp.z - sp.tx * side * FOFF), idq, new THREE.Vector3(1, 1, 1));
           posts.setMatrixAt(pi++, m);

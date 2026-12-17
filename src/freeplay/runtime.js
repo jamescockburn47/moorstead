@@ -4,6 +4,7 @@ import { Player } from '../player.js';
 import { Sky } from '../sky.js';
 import { AudioEngine } from '../audio.js';
 import { initMaterials, getMaterials } from '../mesher.js';
+import { retintAtlasForSeason } from '../textures.js';
 import { UnderwaterLayer } from '../underwater.js';
 import { HorizonSkirt } from '../horizon.js';
 import { updateSharedEnvironment } from '../environmentFrame.js';
@@ -42,8 +43,8 @@ export class FreeplayGame {
     this.world=new FreeplayWorld(this.scene,FREEPLAY.seed);this.world.renderDist=settings.plain?4:6;
     this.player=new Player(this.world);this.player.creative=true;this.player.god=true;this.player.fatigue=0;
     this.player.name=connection.auth.name;this.player.pitch=-.22;this.home();
-    this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.time=.38;
-    this.season=seasonStateAtPhase(.37);
+    this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.time=.38;this.sky.gfx=settings.plain?'plain':'fine';
+    this.season=seasonStateAtPhase(.37);retintAtlasForSeason(this.season);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
     this.audio=new AudioEngine();this.audio.setMuted(!!settings.muted);
     this.activeBlocks=new ActiveBlocksController(this);
@@ -194,8 +195,8 @@ export class FreeplayGame {
       this.vehicles.camera(dt);
       if(this.effects.applyShake)this.effects.applyShake(this.camera.position);
       this.camera.updateMatrixWorld();
-      this.sky.update(0,p.pos,this.season);this.sky.time=.38;this.sky.gfx=this.settings.plain?'plain':'fine';
       const fine=!this.settings.plain;
+      this.sky.gfx=fine?'fine':'plain';this.sky.time=.38;this.sky.update(dt,p.pos,this.season);this.sky.time=.38;
       const cpos=this.camera.position;
       const env=updateSharedEnvironment({
         world:this.world,scene:this.scene,sky:this.sky,horizon:this.horizon,

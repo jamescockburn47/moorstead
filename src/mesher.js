@@ -300,13 +300,13 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         + '    outgoingLight += diffuseColor.rgb * (lp * uLampGlow * vec3(1.32, 0.78, 0.30));\n'
         + '  }\n'
         + '#include <opaque_fragment>')
-      // [1] Valley mist: delicate distant dale wisp (starts past 34m so near & middle distance stay crystal-clear!)
+      // [1] Valley mist: delicate distant dale wisp (starts past 48m so middle-distance trees never bleach white!)
       .replace('#include <fog_fragment>',
         '#include <fog_fragment>\n'
         + '  #ifdef USE_FOG\n'
         + '  if (uMistAmt > 0.001) {\n'
-        + '    float vMist = uMistAmt * (1.0 - exp(-max(0.0, uMistY - vSnowY) * 0.16)) * smoothstep(34.0, 96.0, vFogDepth);\n'
-        + '    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(vMist, 0.0, 0.38));\n'
+        + '    float vMist = uMistAmt * (1.0 - exp(-max(0.0, uMistY - vSnowY) * 0.16)) * smoothstep(48.0, 145.0, vFogDepth);\n'
+        + '    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(vMist, 0.0, 0.24));\n'
         + '  }\n'
         + '  #endif');
     if (glint) {
@@ -597,8 +597,8 @@ function addWater(mat) {
         '#include <fog_fragment>\n'
         + '  #ifdef USE_FOG\n'
         + '  if (uMistAmt > 0.001) {\n'
-        + '    float vMist = uMistAmt * (1.0 - exp(-max(0.0, uMistY - vWY) * 0.16)) * smoothstep(34.0, 96.0, vFogDepth);\n'
-        + '    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(vMist, 0.0, 0.38));\n'
+        + '    float vMist = uMistAmt * (1.0 - exp(-max(0.0, uMistY - vWY) * 0.16)) * smoothstep(48.0, 145.0, vFogDepth);\n'
+        + '    gl_FragColor.rgb = mix(gl_FragColor.rgb, uMistCol, clamp(vMist, 0.0, 0.24));\n'
         + '  }\n'
         + '  #endif');
   };

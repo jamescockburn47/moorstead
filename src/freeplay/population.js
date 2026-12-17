@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mulberry32, strSeed } from '../noise.js';
 import { unstick } from '../physics.js';
 import { steerAroundObstacles, stepGroundedMob } from '../mobMotion.js';
+import { isWithinMeshedView } from '../environmentFrame.js';
 import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
@@ -224,7 +225,7 @@ export class FreeplayPopulation {
 
   step(m, dt, playerPos, audio = null, playerYaw = 0) {
     const { pos, rig } = m;
-    if (!this.world.isLoaded(Math.floor(pos.x), Math.floor(pos.z))) { rig.group.visible = false; return; }
+    if (!isWithinMeshedView(this.world, Math.floor(pos.x), Math.floor(pos.z), playerPos, 16)) { rig.group.visible = false; return; }
     rig.group.visible = true;
     const prevMoved = m.moved;
     if (m.animal && audio && playerPos && !m.launch) {

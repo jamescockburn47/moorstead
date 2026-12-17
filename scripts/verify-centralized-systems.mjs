@@ -9,6 +9,7 @@
 //  7. trainSim: deterministic timetable parity.
 //  8. interactions: canonical Vehicle -> NPC -> Special -> Terrain priority + typing guard.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { B, CHUNK, HEIGHT } from '../src/defs.js';
 import { spatialParams, ANIMAL_HEAR_RANGE } from '../src/animalAudio.js';
 import { AudioEngine } from '../src/audio.js';
@@ -16,7 +17,9 @@ import { collectFelledLogs, collectUnsupportedLeaves } from '../src/treePhysics.
 import { overlapsPlayer, canPlaceBlockAt, appendUnsupportedCutouts } from '../src/blockRules.js';
 import { findBaseFlagSpot, resolveSafeBaseSpawn } from '../src/homeBaseLogic.js';
 import { describeSurroundings, buildDialogueContext } from '../src/npcSpeech.js';
-import { computeMeshedRing } from '../src/environmentFrame.js';
+import { computeMeshedRing, computeAtmosphereRange, isWithinMeshedView } from '../src/environmentFrame.js';
+import { HorizonSkirt } from '../src/horizon.js';
+import * as THREE from 'three';
 import { trainScheduleAt } from '../src/trainSim.js';
 import { resolveInteraction, isTypingTarget } from '../src/interactions.js';
 
@@ -125,6 +128,44 @@ const ok = m => { passed++; console.log('  ok    ' + m); };
   const w = { renderDist: 4, chunkAt: (cx, cz) => (meshed.has(`${cx},${cz}`) ? { meshes: [{}] } : null) };
   assert.equal(computeMeshedRing(w, 8, 8), 1, 'computeMeshedRing detects complete ring 1');
 
+  // Shared cross-world natural aerial haze & HorizonSkirt continuity (Main 1900/Viking & Free Play)
+  const mainClear = computeAtmosphereRange({ fogFar: 98, weather: 'clear', meshedRadius: 120, renderDist: 7, fine: true, hasHorizon: true });
+  const fpClear = computeAtmosphereRange({ fogFar: 98, weather: 'clear', meshedRadius: 104, renderDist: 6, fine: true, hasHorizon: true });
+  const mainMisty = computeAtmosphereRange({ fogFar: 82.8, weather: 'misty', meshedRadius: 120, renderDist: 7, fine: true, hasHorizon: true });
+  const greatFog = computeAtmosphereRange({ fogFar: 7, moorFog: 1, weather: 'clear', meshedRadius: 120, renderDist: 7, fine: true, hasHorizon: true });
+  const plainCap = computeAtmosphereRange({ fogFar: 98, weather: 'clear', meshedRadius: 72, renderDist: 4, fine: false, hasHorizon: false });
+  assert.ok(mainClear.near >= 55 && mainClear.far > 200 && mainClear.far < mainClear.horizonOuter,
+    `Main Fine clear uses natural aerial haze across HorizonSkirt (near=${mainClear.near.toFixed(1)}, far=${mainClear.far.toFixed(1)}, outer=${mainClear.horizonOuter})`);
+  assert.ok(fpClear.near >= 50 && fpClear.far > 200 && fpClear.far < fpClear.horizonOuter,
+    `Free Play Fine clear matches Main natural haze (near=${fpClear.near.toFixed(1)}, far=${fpClear.far.toFixed(1)}, outer=${fpClear.horizonOuter})`);
+  assert.ok(mainMisty.far > 160 && mainMisty.far < mainClear.far, 'misty weather softens visibility gently without a harsh mid-distance white wall');
+  assert.ok(greatFog.far <= 10, 'Great Fog still closes right in tightly');
+  assert.ok(plainCap.far <= 66, 'Plain mode stays strictly inside the meshed edge');
+  assert.ok(mainClear.fogBand >= 0.20 && mainClear.hazeTintAmt > 0.1, 'Fine horizon sky band & cool aerial slate-blue tint prevent white tree silhouettes');
+
+  // Shared meshed-view clipping prevents rails/roads/trains from extending past meshed terrain
+  const liveW = { renderDist: 6, meshedCount: 10, isMeshed: (x, z) => Math.abs(x) < 180 && Math.abs(z) < 180, isLoaded: () => true };
+  assert.equal(isWithinMeshedView(liveW, 50, 0, { x: 0, z: 0 }), true, 'meshed column within renderDist passes');
+  assert.equal(isWithinMeshedView(liveW, 140, 0, { x: 0, z: 0 }), false, 'stale trail chunk beyond renderDist is clipped');
+  assert.equal(isWithinMeshedView({ ...liveW, isMeshed: () => false }, 20, 0, { x: 0, z: 0 }), false, 'unmeshed border chunk is clipped');
+
+  // HorizonSkirt triangles must wind upward (+Y normals) so far-moor hills are front-facing and sunlit, not backface-culled!
+  const hsScene = new THREE.Scene();
+  const hs = new HorizonSkirt(hsScene, { height: () => 30, coastT: () => 0 });
+  hs.update({ x: 0, z: 0 }, { yearPhase: 0.35, greenness: 0.8, snowiness: 0, heather: 0.2 }, 7, '1900', true, 120);
+  const hsNorm = hs.geom.attributes.normal;
+  let upNorms = 0;
+  for (let i = 0; i < hsNorm.count; i++) if (hsNorm.getY(i) > 0.5) upNorms++;
+  assert.equal(upNorms, hsNorm.count, `HorizonSkirt normals must face upward +Y (got ${upNorms}/${hsNorm.count})`);
+  hs.dispose();
+
+  // Structural contract: BOTH Main World and Free Play delegate atmosphere & overlay clipping to environmentFrame.js
+  const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const fpRtSrc = readFileSync(new URL('../src/freeplay/runtime.js', import.meta.url), 'utf8');
+  const fpScSrc = readFileSync(new URL('../src/freeplay/scenery.js', import.meta.url), 'utf8');
+  assert.ok(mainSrc.includes('applyWorldAtmosphere(') && mainSrc.includes('isWithinMeshedView('), 'Main World delegates atmosphere & overlay bounds to environmentFrame.js');
+  assert.ok(fpRtSrc.includes('updateSharedEnvironment(') && fpScSrc.includes('isWithinMeshedView(') && fpScSrc.includes('world.meshedCount'), 'Free Play shares environmentFrame.js atmosphere & meshed rail/road clipping');
+
   const path = { stationS: [0, 200, 500], length: 500 };
   assert.deepEqual(trainScheduleAt(path, 1234), trainScheduleAt(path, 1234), 'trainScheduleAt is deterministic');
 
@@ -132,7 +173,7 @@ const ok = m => { passed++; console.log('  ok    ' + m); };
   assert.equal(isTypingTarget({ tagName: 'CANVAS' }), false);
   const won = resolveInteraction({ tryVehicle: () => false, tryNpc: () => true, tryTerrain: () => true });
   assert.equal(won, 'npc', 'canonical interaction priority chooses NPC over Terrain');
-  ok('environmentFrame, trainSim, and interactions all verified');
+  ok('environmentFrame (unified haze + meshed view clipping), trainSim, and interactions all verified');
 }
 
 console.log(`\nCentralized cross-world systems & spatial animalAudio verification: PASS (${passed} suites).`);

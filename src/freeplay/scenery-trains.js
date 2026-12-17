@@ -1,6 +1,7 @@
 // Free Play trains — delegates schedule & wheel/rod kinematics to centralized src/trainSim.js.
 import { buildTrain } from '../train.js';
 import { trainScheduleAt, poseTrainRake, TRAIN_RAKE_LENGTH } from '../trainSim.js';
+import { isWithinMeshedView } from '../environmentFrame.js';
 import { trackSupported } from './scenery-support.js';
 
 export const scheduleAt = trainScheduleAt;
@@ -41,7 +42,7 @@ export class FreeplayTrains {
       if (state.s === null) { this.hide(route); continue; }
       const lead = Math.max(TRAIN_RAKE_LENGTH, Math.min(path.length - TRAIN_RAKE_LENGTH, state.s));
       const position = geo.samplePosOn(path, lead);
-      if (Math.hypot(position.x - player.pos.x, position.z - player.pos.z) > 160 || !world.isLoaded(position.x, position.z)) {
+      if (!isWithinMeshedView(world, position.x, position.z, player.pos, 16)) {
         this.hide(route); continue;
       }
       if (!route.train) {

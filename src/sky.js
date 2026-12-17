@@ -899,8 +899,8 @@ export class Sky {
           float hf = 1.0 - smoothstep(0.0, uFogBand, dir.y);
           col = mix(col, bottomColor, hf);
           if (uMistBand > 0.001) {
-            float mb = (1.0 - smoothstep(0.0, 0.14, abs(dir.y))) * uMistBand;
-            col = mix(col, bottomColor * 1.08 + vec3(0.04, 0.035, 0.025), mb * 0.55);
+            float mb = (1.0 - smoothstep(0.0, 0.16, abs(dir.y))) * uMistBand;
+            col = mix(col, bottomColor * 1.03 + vec3(0.012, 0.011, 0.008), mb * 0.35);
           }
           gl_FragColor = vec4(col, 1.0);
         }`,

@@ -8,8 +8,17 @@ import { CHUNK, WATER_LEVEL } from './defs.js';
 
 const SEGS = 72;   // 5-degree angular steps around 360°
 const RINGS = 7;   // 7 concentric rings from innerR to innerR + SPAN
-const SPAN = 180;  // extends 180 blocks past the meshed voxel frontier
+export const HORIZON_SPAN = 180; // extends 180 blocks past the meshed voxel frontier
+const SPAN = HORIZON_SPAN;
 const REBUILD_DIST = 22;
+
+// Shared inner-radius rule so HorizonSkirt and the centralized atmosphere/haze engine never drift.
+export function horizonInnerRadius(renderDist = 7, meshedRadius = null) {
+  const fullInner = Math.max(56, renderDist * CHUNK - 12);
+  return (meshedRadius != null && meshedRadius > 16)
+    ? Math.min(fullInner, Math.max(26, Math.round(meshedRadius / 8) * 8 - 8))
+    : fullInner;
+}
 
 export class HorizonSkirt {
   constructor(scene, geo) {
@@ -29,7 +38,8 @@ export class HorizonSkirt {
         const b = a + 1;
         const c = (r + 1) * (SEGS + 1) + s;
         const d = c + 1;
-        indices.push(a, c, b, b, c, d);
+        // Right-handed CCW upward-facing winding: (b - a) x (c - a) = (+Z) x (+X) = +Y (upward!)
+        indices.push(a, b, c, b, d, c);
       }
     }
     this.geom = new THREE.BufferGeometry();
@@ -52,17 +62,18 @@ export class HorizonSkirt {
 
   update(playerPos, season, renderDist = 7, era = '1900', enabled = true, meshedRadius = null) {
     if (!enabled || !this.geo || typeof this.geo.height !== 'function') {
+      this.enabled = false;
       this.mesh.visible = false;
       return;
     }
+    this.enabled = true;
     this.mesh.visible = true;
     const px = playerPos.x, pz = playerPos.z;
     const sBucket = season ? Math.round((season.yearPhase || 0) * 16) : 0;
-    const fullInner = Math.max(56, renderDist * CHUNK - 12);
     // Dynamically hug the actual meshed voxel frontier while streaming so ZERO white gap ever appears!
-    const dynInner = (meshedRadius != null && meshedRadius > 16)
-      ? Math.min(fullInner, Math.max(26, Math.round(meshedRadius / 8) * 8 - 8))
-      : fullInner;
+    const dynInner = horizonInnerRadius(renderDist, meshedRadius);
+    this.innerR = dynInner;
+    this.outerR = dynInner + SPAN;
     const key = `${dynInner}|${era}|${sBucket}`;
     if (key === this._lastKey && Math.hypot(px - this._lastX, pz - this._lastZ) < REBUILD_DIST) return;
     this._lastX = px;

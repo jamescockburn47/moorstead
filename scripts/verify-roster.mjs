@@ -42,8 +42,8 @@ const noId = npcVoxelPos({ state: { kind: 'at', place: 'Whitby' } }, 0, geo);
 ok(noId.x === anchorWh.x && noId.z === anchorWh.z, 'no-id at-state maps exactly to the anchor (back-compat)');
 
 // --- naturalistic walking: skirts obstacles, makes progress on open ground ---
-const openWorld = { getBlock: () => B.AIR, chunkAt: () => ({}) };    // loaded, nothing in the way
 const startA = townAnchor('Whitby', geo), goalB = townAnchor('Sleights', geo);
+const openWorld = { getBlock: (x, y, z) => (y < startA.y ? B.GRASS : B.AIR), chunkAt: () => ({}) };    // loaded, nothing in the way
 const mob = { pos: { x: startA.x, y: startA.y, z: startA.z }, yaw: 0 };
 const d0 = Math.hypot(goalB.x - mob.pos.x, goalB.z - mob.pos.z);
 for (let i = 0; i < 80; i++) steerWalk(mob, startA, goalB, 0, 10000, i * 0.5, openWorld, geo, 0.5);

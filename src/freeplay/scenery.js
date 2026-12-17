@@ -11,6 +11,7 @@ import { LongshipFleet } from '../longship.js';
 import { RippleLayer } from '../ripples.js';
 import { MurmurationLayer } from '../birds.js';
 import { tickFires } from '../fire.js';
+import { isWithinMeshedView } from '../environmentFrame.js';
 import { B } from '../defs.js';
 
 export class FreeplayScenery {
@@ -19,8 +20,12 @@ export class FreeplayScenery {
     const { scene, world } = game;
     this.supportCache = new Map();
     this.placeChecks = new WeakMap();
-    this.rails = new Rails(scene, world.gen.geo, { supported: (x, z, y, kind) => this.trackSupported(x, z, y, kind) });
-    this.roads = new RoadLayer(scene, world, world.gen.geo, { groundAt: (x, z) => roadGround(world, x, z) });
+    this.rails = new Rails(scene, world.gen.geo, {
+      supported: (x, z, y, kind, viewer) => isWithinMeshedView(world, x, z, viewer) && this.trackSupported(x, z, y, kind),
+    });
+    this.roads = new RoadLayer(scene, world, world.gen.geo, {
+      groundAt: (x, z, viewer) => (isWithinMeshedView(world, x, z, viewer) ? roadGround(world, x, z) : null),
+    });
     this.places = new V3WorldLayer(game);
     this.trains = new FreeplayTrains(game);
     this.longships = new LongshipFleet(scene, world.gen.geo);
@@ -79,7 +84,7 @@ export class FreeplayScenery {
       this.ripples.spawn(player.pos.x, sy + 0.90, player.pos.z, 1.8);
       this._ripT = 0.28;
     }
-    this.rails.update(dt, player.pos);
+    this.rails.update(dt, player.pos, world.meshedCount);
     this.roads.update(dt, player.pos, 0);
     this.flora?.update(dt, player.pos, season || sky?.season);
   }

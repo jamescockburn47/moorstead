@@ -4,6 +4,7 @@
 // are only created when buildLongship() / LongshipFleet is instantiated.
 import * as THREE from 'three';
 import { WATER_LEVEL } from './defs.js';
+import { makeVillager, outfitSpecFor, lookFromSpec } from './entities.js';
 
 const COAST_HARBOURS = ['Staithes', 'Sandsend', 'Whitby', "Robin Hood's Bay", 'Ravenscar'];
 
@@ -330,20 +331,52 @@ export function buildLongship(variant = 0) {
   const fireMat = new THREE.MeshLambertMaterial({ color: 0xff9b32, emissive: 0xff6e1a, emissiveIntensity: 2.2 });
   const brazier = addBox(0.42, 0.48, 0.42, fireMat, 0, 2.02, -5.2);
 
-  // 7. Viking crew & helmsman silhouettes (4 compact oarsmen + helmsman)
-  const skinMat = new THREE.MeshLambertMaterial({ color: 0xe3b991 });
-  const tunicA = new THREE.MeshLambertMaterial({ color: variant === 0 ? 0x6f261b : 0x26445e });
-  const tunicB = new THREE.MeshLambertMaterial({ color: 0x4c5838 });
-  const crewSpots = [[-0.8, -1.7], [0.8, -1.7], [-0.8, 1.7], [0.8, 1.7], [0, -4.1]];
-  crewSpots.forEach(([cx, cz], idx) => {
-    const isHelm = idx === 4;
-    const baseY = isHelm ? 1.55 : 1.45;
-    addBox(0.52, 0.65, 0.36, idx % 2 ? tunicA : tunicB, cx, baseY, cz);
-    addBox(0.38, 0.38, 0.38, skinMat, cx, baseY + 0.54, cz);
-    addBox(0.44, 0.22, 0.44, ironMat, cx, baseY + 0.72, cz); // nasal iron helm
+  // 7. Viking crew & helmsman — built via the shared sculpted makeVillager engine (src/entities.js)
+  // so longship crews automatically share organic anatomy, 64x64 faces, Norse tunics & future upgrades.
+  const crewSpecs = [
+    { cx: -0.82, cz: -1.7, role: 'huscarl',    seated: true,  side: -1, phase: 0.55 },
+    { cx:  0.82, cz: -1.7, role: 'shipwright', seated: true,  side:  1, phase: 0.55 },
+    { cx: -0.82, cz:  1.7, role: 'huscarl',    seated: true,  side: -1, phase: 2.20 },
+    { cx:  0.82, cz:  1.7, role: 'skald',      seated: true,  side:  1, phase: 2.20 },
+    { cx:  0.00, cz: -4.1, role: 'jarl',       seated: false, side:  0, phase: 0 },
+  ];
+  const crew = [];
+  crewSpecs.forEach((sp, idx) => {
+    const spec = outfitSpecFor(sp.role, `longship-${variant}-crew-${idx}`);
+    const rig = makeVillager(lookFromSpec(spec));
+    const grp = rig.group;
+    grp.userData.sharedVillager = true;
+    grp.traverse(n => { n.userData.sharedVillager = true; });
+    if (sp.seated) {
+      // Seated on rowing bench (top y=1.20) facing astern/outward toward the oar
+      grp.position.set(sp.cx, 0.64, sp.cz);
+      grp.rotation.y = Math.PI + sp.side * 0.22;
+      for (let li = 0; li < 2; li++) {
+        if (rig.legs[li]) {
+          rig.legs[li].rotation.x = -1.25;
+          rig.legs[li].position.y = 0.46;
+          rig.legs[li].position.z = 0.20;
+        }
+      }
+      for (let ai = 2; ai < 4; ai++) {
+        if (rig.legs[ai]) {
+          rig.legs[ai].rotation.x = -0.95;
+          rig.legs[ai].position.y = 0.88;
+          rig.legs[ai].position.z = 0.14;
+        }
+      }
+    } else {
+      // Standing Jarl helmsman on the stern deck (top y=0.98) looking forward
+      grp.position.set(sp.cx, 0.98, sp.cz);
+      grp.rotation.y = 0;
+      if (rig.legs[2]) rig.legs[2].rotation.x = -0.42;
+      if (rig.legs[3]) rig.legs[3].rotation.x = -0.25;
+    }
+    root.add(grp);
+    crew.push({ rig, seated: sp.seated, side: sp.side, phase: sp.phase, inner: grp.children[0] || null });
   });
 
-  root.userData.parts = { sail, pennant, oars, brazier, bowWake };
+  root.userData.parts = { sail, pennant, oars, brazier, bowWake, crew };
   return root;
 }
 
@@ -418,6 +451,16 @@ export class LongshipFleet {
           o.pivot.rotation.y = s.underway ? Math.sin(ph) * 0.34 * o.side : 0;
           o.pivot.rotation.z = s.underway ? (Math.cos(ph) * 0.16 - 0.05) * o.side : -0.1 * o.side;
         }
+        if (parts.crew) {
+          for (const c of parts.crew) {
+            if (!c.seated) continue;
+            const ph = nowSec * strokeRate + c.phase;
+            const pull = s.underway ? Math.sin(ph) : 0;
+            if (c.inner) c.inner.rotation.x = -0.06 + pull * 0.14;
+            if (c.rig.legs[2]) c.rig.legs[2].rotation.x = -0.95 + pull * 0.32;
+            if (c.rig.legs[3]) c.rig.legs[3].rotation.x = -0.95 + pull * 0.32;
+          }
+        }
         parts.sail.scale.z = 0.85 + Math.sin(nowSec * 1.8 + idx) * 0.15;
         parts.pennant.rotation.y = Math.sin(nowSec * 4.2 + idx) * 0.25;
         const flick = 0.9 + Math.sin(nowSec * 11 + idx * 3) * 0.16;
@@ -469,6 +512,7 @@ export class LongshipFleet {
     for (const s of this.ships) {
       if (s.mesh.parent) s.mesh.parent.remove(s.mesh);
       s.mesh.traverse(c => {
+        if (c.userData && c.userData.sharedVillager) return;
         if (c.geometry) c.geometry.dispose();
         if (c.material) {
           if (c.material.map) c.material.map.dispose();

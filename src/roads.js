@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { B, CHUNK, HEIGHT } from './defs.js';
 import { hash2i, mulberry32 } from './noise.js';
+import { isWithinMeshedView } from './environmentFrame.js';
 
 const WINDOW = 220;        // chainage either side o' t' player kept dressed
 const REBUILD_MOVE = 80;   // rebuild when t' player's drifted this far
@@ -77,12 +78,12 @@ const CLEAR = new Set([
 // it never reaches the relay: a per-client visual carve, deterministic so every client matches, no
 // epoch). Returns the ground's top face, or null for a BUILDING column (skirt — no tile, no carve).
 // Unloaded chunk → DEM fallback (no voxel info yet; it'll carve when the chunk loads + rebuilds).
-function clearAndGround(world, geo, x, z) {
+function clearAndGround(world, geo, x, z, viewerPos = null) {
   const rx = Math.round(x), rz = Math.round(z);
   const dem = geo.height(rx, rz);
   const ch = world.chunkAt(Math.floor(rx / CHUNK), Math.floor(rz / CHUNK));
-  // Require the chunk to be MESHED (not merely generated as a border data ring) so road tiles never float in white fog!
-  if (!ch || (typeof world.isMeshed === 'function' && !world.isMeshed(rx, rz))) return null;
+  // Require the chunk to be MESHED & within active view radius (not merely generated as a border data ring) so road tiles never float!
+  if (!ch || !isWithinMeshedView(world, rx, rz, viewerPos)) return null;
   let softY = null, topSolid = null;
   for (let y = dem + 24; y >= dem - 16 && y > 1; y--) {
     const b = world.getBlock(rx, y, rz);
@@ -142,19 +143,20 @@ export class RoadLayer {
     const chunkCount = (this.world && typeof this.world.meshedCount === 'number')
       ? this.world.meshedCount
       : ((this.world && this.world.chunks) ? this.world.chunks.size : 0);
-    if (this.lastPos && Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) < REBUILD_MOVE &&
+    const moveLim = (this.world && typeof this.world.isMeshed === 'function') ? 24 : REBUILD_MOVE;
+    if (this.lastPos && Math.hypot(playerPos.x - this.lastPos.x, playerPos.z - this.lastPos.z) < moveLim &&
         this.meshes.length && chunkCount === this._lastChunks) return;
     this._lastChunks = chunkCount;
     this.clear();
     let any = false;
     for (const edge of this.geo.roadPaths()) {
       const near = this.nearestSOn(edge.path, playerPos.x, playerPos.z);
-      if (near.d <= 300) { this.build(edge, near.s); any = true; }
+      if (near.d <= 300) { this.build(edge, near.s, playerPos); any = true; }
     }
     this.lastPos = any ? { x: playerPos.x, z: playerPos.z } : null;
   }
 
-  build(edge, centerS) {
+  build(edge, centerS, viewerPos = null) {
     const path = edge.path, pts = path.pts;
     const s0 = Math.max(0, centerS - WINDOW), s1 = Math.min(path.length, centerS + WINDOW);
     let i0 = 0; while (i0 < pts.length - 1 && pts[i0].s < s0) i0++;
@@ -180,7 +182,7 @@ export class RoadLayer {
     const place = [];
     for (const { x, z } of cols.values()) {
       if (hasRiver && this.geo.riverColumn(x, z)) continue;   // ford — no tile over the beck
-      const y = this.groundAt ? this.groundAt(x, z) : clearAndGround(this.world, this.geo, x, z);
+      const y = this.groundAt ? this.groundAt(x, z, viewerPos) : clearAndGround(this.world, this.geo, x, z, viewerPos);
       if (y == null) continue;                                 // building/structure column — skirt (no tile)
       place.push([x, y, z]);
     }

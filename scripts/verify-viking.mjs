@@ -12,7 +12,7 @@ import {
 } from '../src/era.js';
 import { Gen, MOORS_SEED, isMoorsSeed } from '../src/worldgen.js';
 import { B, WATER_LEVEL } from '../src/defs.js';
-import { buildCoastalRoute, longshipSchedule, whitbyAnchorSpot, longshipCamPose, nearestDryShore } from '../src/longship.js';
+import { buildCoastalRoute, longshipSchedule, whitbyAnchorSpot, longshipCamPose, nearestDryShore, buildLongship } from '../src/longship.js';
 import { WARDROBE, OUTFIT_BOXES, canonicalRole, MOB_TYPES, makeRedDeer } from '../src/entities.js';
 import * as hnefatafl from '../src/games/hnefatafl.js';
 import { isBairnsRoom, isChildrensWorld, isVikingRoom, baseRoom } from '../src/rooms.js';
@@ -151,6 +151,19 @@ for (const mode of ['helm', 'prow', 'chase']) {
 }
 const shore = nearestDryShore(genV.geo, anchor.x, anchor.z);
 ok(shore && genV.geo.height(Math.floor(shore.x), Math.floor(shore.z)) >= WATER_LEVEL + 1, `nearestDryShore finds solid land (${Math.round(shore.x)},${Math.round(shore.z)})`);
+
+// 10b. Longship crew uses shared sculpted makeVillager engine (not old 3-box cubes)
+{
+  const ship = buildLongship(0);
+  const crew = ship.userData.parts?.crew;
+  ok(Array.isArray(crew) && crew.length === 5, 'Longship builds 5 crew rigs (4 oarsmen + 1 Jarl helmsman)');
+  for (const c of crew) {
+    ok(c.rig && c.rig.legs.length === 4 && c.rig.body && c.rig.head, 'Longship crewman has articulated legs, arms, body and head');
+    ok(c.rig.body.geometry.attributes.position.count > 24 && c.rig.head.geometry.attributes.position.count > 24,
+      'Longship crewman uses sculpted organic geometry from makeVillager (not plain 24-vert BoxGeometry)');
+    ok(c.rig.group.userData.sharedVillager === true, 'Longship crew tagged sharedVillager so dispose preserves shared caches');
+  }
+}
 
 // 11. Authentic Hnefatafl (7x7 Viking Chess): rules, custodian capture, corner win & Mead Hall tables
 {

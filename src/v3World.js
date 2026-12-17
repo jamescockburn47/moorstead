@@ -1,6 +1,7 @@
 // Bounded visual dressing. No blocks, collision, saves, AI, network or gameplay writes.
 import * as THREE from 'three';
 import { B } from './defs.js';
+import { isWithinMeshedView } from './environmentFrame.js';
 import { V3PropKit } from './v3-props.js';
 import { stationSites, innSite, buildStation, buildInn, buildNoticeboard } from './v3-places.js';
 import { townSites, buildTownFront } from './v3-town.js';
@@ -41,8 +42,8 @@ export class V3WorldLayer {
     const wanted = new Set();
     for (const site of [...sites, ...fronts]) {
       const a = site.anchor;
-      // Wait for real chunk data; removed/replaced anchors suppress decoration.
-      if (world.getBlock(a.x, a.y, a.z) !== a.block) continue;
+      // Wait for real meshed chunk data; removed/replaced anchors suppress decoration.
+      if (!isWithinMeshedView(world, a.x, a.z, p) || world.getBlock(a.x, a.y, a.z) !== a.block) continue;
       wanted.add(site.key);
       if (!this.places.has(site.key)) {
         const builder = site.kind === 'station' ? buildStation : site.kind === 'inn' ? buildInn : site.kind === 'town' ? buildTownFront : buildNoticeboard;

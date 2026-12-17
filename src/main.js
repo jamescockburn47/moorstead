@@ -39,6 +39,7 @@ import { buildTrain } from './train.js';
 import { Rails } from './rails.js';
 import { RoadLayer } from './roads.js';
 import { HorizonSkirt } from './horizon.js';
+import { applyWorldAtmosphere, applyUnderwaterFog, isWithinMeshedView } from './environmentFrame.js';
 import { VillagePropsLayer } from './villageProps.js';
 import { FloraLayer } from './floraLayer.js';
 import { HearthLayer } from './hearthLayer.js';
@@ -1098,8 +1099,10 @@ class Game {
         this.entities.spawnVillager(vc.id, vc.name, sx, sz, v.name, { role: vc.role, roam: vc.roam });
       }
     } else {
-      // Gate rail tracks, sleepers, bridges & embankments on actually-meshed chunks so nothing ever floats in distant fog
-      this.rails = new Rails(this.scene, this.world.gen.geo, { supported: (x, z) => this.world.isMeshed(x, z) });
+      // Gate rail tracks, sleepers, bridges & embankments on the shared meshed view radius so nothing ever pokes past terrain
+      this.rails = new Rails(this.scene, this.world.gen.geo, {
+        supported: (x, z, _y, _kind, viewer) => isWithinMeshedView(this.world, x, z, viewer),
+      });
     }
     if (this.horizon) { this.horizon.dispose(); this.horizon = null; }
     this.horizon = new HorizonSkirt(this.scene, this.world.gen.geo);
@@ -4620,7 +4623,7 @@ class Game {
 
     const p = this.player.pos;
     const near = Math.hypot(x - p.x, z - p.z) < 260;
-    const show = (driving || near || this.state === 'riding') && this.world.isLoaded(Math.floor(x), Math.floor(z));
+    const show = (driving || near || this.state === 'riding') && isWithinMeshedView(this.world, Math.floor(x), Math.floor(z), this.player?.pos, 16);
     if (!this.train) this.train = buildTrain();
     // the smoothed heading (windowed tangent) for the RIDE CAMERA — kept apart from the bodies'
     // square local heading above, so the camera rides continuous while the carriages sit straight
@@ -4773,7 +4776,7 @@ class Game {
       const csp = geo.samplePosOn(bt.path, cc);
       bt.state = { x: csp.x, z: csp.z, s }; // kept current so the warden can ride this line
       bt.camYaw = (Math.hypot(csp.stx, csp.stz) > 0.01) ? Math.atan2(csp.stx * poseFwd, csp.stz * poseFwd) : (bt.camYaw || 0); // smoothed heading for the ride camera
-      const show = Math.hypot(csp.x - pp.x, csp.z - pp.z) < 260 && this.world.isLoaded(Math.floor(csp.x), Math.floor(csp.z));
+      const show = Math.hypot(csp.x - pp.x, csp.z - pp.z) < 260 && isWithinMeshedView(this.world, Math.floor(csp.x), Math.floor(csp.z), pp, 16);
       if (!show) { if (bt.train) for (const part of bt.train.parts) if (part.group.parent) this.scene.remove(part.group); continue; }
       if (!bt.train) bt.train = buildTrain();
       const moving = s.mode === 'run', speed = moving ? s.speed : 0;
@@ -6040,13 +6043,13 @@ class Game {
         this.sky.stormPrecip = scene.precip; this.sky.stormIsSnow = scene.snowing;
         if (this._seasonBucket !== 90 + this._titleSceneIdx) { this._seasonBucket = 90 + this._titleSceneIdx; retintAtlasForSeason(lightSeason); }
         this.sky.update(dt, this.player.pos, lightSeason, false);
+        applyWorldAtmosphere({
+          world: this.world, scene: this.scene, sky: this.sky, horizon: this.horizon,
+          playerPos: { x: ax, z: az }, season: lightSeason, era: this.era,
+          fine: this.gfxQuality === 'fine', ultra: !!this.sky.ultra,
+          mistOverride: scene.mist || 0, grey: scene.snowing ? 0.65 : 0,
+        });
         if (this.gfxQuality === 'fine') {
-          const fc = this.sky.scene.fog.color;
-          // CRITICAL FIX: feed live sky color into uWetSky on title screen too (was stuck at 0,0,0 black!)
-          setWetSky(fc.r, fc.g, fc.b);
-          const goldM = Math.max(0, Math.min(1, this.sky.sol?.golden || 0));
-          _mistScratch.copy(fc).lerp(this.sky.sun.color, goldM * 0.45);
-          setValleyMist(scene.mist || 0, WATER_LEVEL + 6, _mistScratch.r, _mistScratch.g, _mistScratch.b);
           const sd = this.sky.sol?.dir;
           if (sd) {
             const hl = Math.hypot(sd[0], sd[2]);
@@ -6063,9 +6066,7 @@ class Game {
         if (this.summerAir) this.summerAir.update(dt, this.player.pos, lightSeason, this.sky, this.gfxQuality === 'fine');
         if (this.rails) this.rails.update(dt, { x: ax, z: az }, this.world.meshedCount);
         if (this.roads) this.roads.update(dt, { x: ax, z: az }, this.groundWet);
-        const meshedR = this.world.meshedRadius ? this.world.meshedRadius(ax, az) : null;
-        if (this.horizon) this.horizon.update({ x: ax, z: az }, lightSeason, this.world.renderDist, this.era, this.gfxQuality === 'fine', meshedR);
-        if (this.villageProps) this.villageProps.update({ x: ax, z: az }, this.gfxQuality === 'fine', (x, z) => this.world.isMeshed(x, z));
+        if (this.villageProps) this.villageProps.update({ x: ax, z: az }, this.gfxQuality === 'fine', (x, z) => isWithinMeshedView(this.world, x, z, { x: ax, z: az }));
         if (this.rosterClient) { this.rosterClient.update(dt); this._titlePopulateTrain(br); } // drive the roster + keep the watched train busy with boarders
         this.entities.update(dt, this.player, false, this.audio, () => {});
         // [37] Keyframed cinematic camera plates:
@@ -6226,9 +6227,7 @@ class Game {
       if (this.longships) this.longships.update(dt, Date.now() / 1000, this.player.pos, this.rippleLayer, this.audio);
       if (this.rails) this.rails.update(dt, this.player.pos, this.world.meshedCount);
       if (this.roads) this.roads.update(dt, this.player.pos, this.groundWet);
-      const playMeshedR = this.world.meshedRadius ? this.world.meshedRadius(this.player.pos.x, this.player.pos.z) : null;
-      if (this.horizon) this.horizon.update(this.player.pos, this.season, this.world.renderDist, this.era, this.gfxQuality === 'fine', playMeshedR);
-      if (this.villageProps) this.villageProps.update(this.player.pos, this.gfxQuality === 'fine', (x, z) => this.world.isMeshed(x, z));
+      if (this.villageProps) this.villageProps.update(this.player.pos, this.gfxQuality === 'fine', (x, z) => isWithinMeshedView(this.world, x, z, this.player.pos));
       if (this.state === 'riding' && this.ride) {
         this.updateRide(dt);
       } else if (this.state === 'riding' && this.longshipRide) {
@@ -6471,16 +6470,7 @@ class Game {
       // [6] Baked lamp light: tier-flat warm amber pools around every torch, lantern, safety
       // lamp and range — subtle interior warmth by day (0.08), full golden glow at dusk/night.
       setLampGlow(0.08 + (1 - dayness) * 0.92);
-      // [1] Valley mist: luminous height-gated mist lying in the dales (Fine-only; Plain = 0)
-      if (this.gfxQuality === 'fine' && this.sky) {
-        const vm = this.sky.valleyMist || 0;
-        const fc = this.sky.scene.fog.color;
-        const goldM = Math.max(0, Math.min(1, this.sky.sol.golden || 0)) * (this.sky.sol.sunAlt > -0.05 ? 1 : 0);
-        _mistScratch.copy(fc).lerp(this.sky.sun.color, goldM * 0.35);
-        setValleyMist(vm * 0.45, WATER_LEVEL + 6, _mistScratch.r, _mistScratch.g, _mistScratch.b);
-      } else {
-        setValleyMist(0);
-      }
+      // [1] Valley mist, HorizonSkirt & natural aerial haze are driven centrally by applyWorldAtmosphere() right after sky.update() below.
       // [D9] eaves drip for minutes after t' rain stops: only in t' just-stopped window,
       // fadin' as t' ground dries (reads groundWet + live rain + frozen).
       if (this.dripLayer) this.dripLayer.update(dt, this.player.pos, { groundWet: this.groundWet, rainAmount: this.sky.rainAmount, frozen: _frozen });
@@ -6556,6 +6546,12 @@ class Game {
       }
       this._covered = covered; // [25] eye-adaptation reads t' roof flag in renderFrame (+0.15 exposure under cover)
       const msg = this.sky.update(dt, this.player.pos, season, covered);
+      const _atmGrey = overcastGrey(this.sky.weather, this.sky.snowAmount || 0, this.sky.rainAmount);
+      this._atm = applyWorldAtmosphere({
+        world: this.world, scene: this.scene, sky: this.sky, horizon: this.horizon,
+        playerPos: this.player.pos, season, era: this.era,
+        fine: this.gfxQuality === 'fine', ultra: !!this.sky.ultra, grey: _atmGrey,
+      });
 
       // economy on the game clock: deliver any due shipments and refill vendor drop-in purses.
       // `now` is GAME-DAYS (sky.day + sky.time) — the time contract the trade engine expects.
@@ -6780,30 +6776,25 @@ class Game {
     if (this.ui && this.ui.uwOverlay) {
       this.ui.uwOverlay.style.opacity = (this.state !== 'title' || this._photoCam) ? this._uwBlend.toFixed(3) : '0';
     }
-    if (this._uwBlend > 0.002 && this.scene && this.scene.fog) {
-      const day = (this.sky && this.sky.sol) ? this.sky.sol.dayness : 1.0;
-      const lum = 0.24 + 0.76 * day;
-      // Luminous Yorkshire sea-teal in coastal bays, clear jade-emerald in River Esk
-      const ur = (uwIsRiver ? 0.09 : 0.06) * lum;
-      const ug = (uwIsRiver ? 0.38 : 0.36) * lum;
-      const ub = (uwIsRiver ? 0.33 : 0.44) * lum;
+    if (this.scene && this.scene.fog) {
       if (!this._uwFogCol) this._uwFogCol = new THREE.Color();
-      this._uwFogCol.setRGB(ur, ug, ub);
-      this.scene.fog.color.lerp(this._uwFogCol, this._uwBlend);
-      this.scene.fog.near = this.scene.fog.near + (1.4 - this.scene.fog.near) * this._uwBlend;
-      this.scene.fog.far  = this.scene.fog.far  + (26.0 - this.scene.fog.far) * this._uwBlend;
-      const deepSub = this._uwBlend > 0.55;
-      this.scene.background = deepSub ? this.scene.fog.color : null;
-      if (this.sky && this.sky.dome) this.sky.dome.visible = !deepSub;
-      if (this.horizon && this.horizon.mesh) this.horizon.mesh.visible = !deepSub;
-      if (!this._photoCam && this.state === 'playing') {
-        const tUw = this.clock.elapsedTime;
-        this.camera.rotation.z += Math.sin(tUw * 1.35) * 0.015 * this._uwBlend;
+      applyUnderwaterFog({
+        world: this.world, scene: this.scene, sky: this.sky, horizon: this.horizon,
+        cameraPos: this.camera.position, blend: this._uwBlend,
+        baseNear: this._atm?.range?.near ?? this.scene.fog.near,
+        baseFar: this._atm?.range?.far ?? this.scene.fog.far,
+        scratchColor: this._uwFogCol, uwIsRiver,
+      });
+      if (this._uwBlend > 0.002) {
+        const deepSub = this._uwBlend > 0.55;
+        this.scene.background = deepSub ? this.scene.fog.color : null;
+        if (!this._photoCam && this.state === 'playing') {
+          const tUw = this.clock.elapsedTime;
+          this.camera.rotation.z += Math.sin(tUw * 1.35) * 0.015 * this._uwBlend;
+        }
+      } else if (this.scene.background) {
+        this.scene.background = null;
       }
-    } else if (this.scene) {
-      if (this.scene.background) this.scene.background = null;
-      if (this.sky && this.sky.dome && !this.sky.dome.visible) this.sky.dome.visible = true;
-      if (this.horizon && this.horizon.mesh && !this.horizon.mesh.visible) this.horizon.mesh.visible = true;
     }
 
     const playerSwimming = !!(this.player && this.world &&
