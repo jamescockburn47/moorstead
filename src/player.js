@@ -189,6 +189,11 @@ export class Player {
     // t' beck's carry rides on top o' thi own intent: stand still an' tha drifts
     // downstream at t' full current; swim an' it adds to (or fights) thi stroke.
     if (cur) { wishX += cur.x; wishZ += cur.z; }
+    const carry = this.surfaceCarry;
+    if (carry) {
+      wishX += carry.x; wishZ += carry.z;
+      this.surfaceCarry = null;
+    }
 
     const accel = swimming ? SWIM.ACCEL : slippery ? 1.5 : (this.onGround || this.flying ? 18 : 5);
     this.vel.x += (wishX - this.vel.x) * Math.min(1, accel * dt);
@@ -277,6 +282,18 @@ export class Player {
     if (this.mounted && this.hitWall && wantsMove && this.onGround && !this.flying &&
         !boxCollides(this.world, this.pos.x, this.pos.y + 1.25, this.pos.z, this.hw, 0.7)) {
       this.vel.y = Math.max(this.vel.y, JUMP_VEL * 1.1);
+    }
+    // Smooth 1-block auto-step onto stepped conveyor belt inclines in Free Play
+    if (carry?.stepBelt && this.hitWall && !this.flying &&
+        !boxCollides(this.world, this.pos.x, this.pos.y + 1.25, this.pos.z, this.hw, 0.7)) {
+      const sy = Math.floor(this.pos.y + 0.05);
+      const sx = Math.floor(this.pos.x + Math.sign(carry.x || 0) * (this.hw + 0.28));
+      const sz = Math.floor(this.pos.z + Math.sign(carry.z || 0) * (this.hw + 0.28));
+      if (this.world.getBlock(sx, sy, sz) === 216) {
+        this.pos.y = sy + 1.001;
+        if (this.vel.y < 0) this.vel.y = 0;
+        this.onGround = true;
+      }
     }
 
     // sneak edge-guard: don't walk off edges while sneaking

@@ -6,6 +6,7 @@ import { mulberry32, strSeed } from '../noise.js';
 import { unstick } from '../physics.js';
 import { steerAroundObstacles, stepGroundedMob } from '../mobMotion.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
+import { stepMobOnActiveBlocks } from './conveyor.js';
 import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
@@ -256,7 +257,7 @@ export class FreeplayPopulation {
       } else {
         m.recovery = Math.max(0, m.recovery - dt);
         if (m.recovery) stepGroundedMob(this.world, m, 0, 0, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
-        else this._steer(m, dt, playerPos);
+        else if (!stepMobOnActiveBlocks(this.world, m, dt)) this._steer(m, dt, playerPos);
       }
       rig.group.rotation.z = m.recovery ? Math.sin(m.recovery * 10) * .1 : 0;
     }

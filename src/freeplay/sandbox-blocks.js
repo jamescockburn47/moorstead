@@ -11,7 +11,7 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 213, tile: 133, name: 'TNT barrel', cat: 'active', description: 'Volatile powder keg! Punch it or blast near it for an instant chain explosion.' },
   { id: 214, tile: 134, name: 'Jump geyser', cat: 'active', description: 'Thermal updraft vent! Stand above it to ride a rising column of mist into the sky.' },
   { id: 215, tile: 135, name: 'Ice rink', cat: 'active', description: 'Gleaming glacier ice! Slide and skate at super-smooth speed.' },
-  { id: 216, tile: 136, name: 'Conveyor belt', cat: 'active', description: 'Moving golden belt! Carries players smoothly along the track.' },
+  { id: 216, tile: 136, name: 'Conveyor belt', cat: 'active', description: 'Moving golden belt! Carries players, blocks, folk, animals and cars along the track.' },
   { id: 217, tile: 137, name: 'Fireworks box', cat: 'active', light: true, description: 'Festive mortar! Punch or walk past to launch colourful bursting firework rockets.' },
   { id: 218, tile: 138, name: 'Viking runestone', cat: 'viking', description: 'Carved Norse granite etched with glowing crimson Elder Futhark runes.' },
   { id: 219, tile: 139, name: 'Dragon timber', cat: 'viking', description: 'Dark tarred Norse oak carved with intertwined Viking knotwork.' },

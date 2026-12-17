@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { PopulationModels } from './population-models.js';
 import { nearbySurface, safeSurface } from './population-ground.js';
+import { CONVEYOR_ID, BELT_MOB_SPEED, resolveConveyorDir } from './conveyor.js';
 
 const CAPACITY = 8, FLIGHT = .8, AMBLE = 10;
 export const validSheepOrigin = value => Array.isArray(value) && value.length === 3
@@ -57,10 +58,23 @@ export class SheepProjectiles {
         if (!recovery) { this.retire(slot); return; }
         pos.set(recovery.x, recovery.y, recovery.z);
       } else pos.y = ground;
-      const direction = slot.heading + Math.sin(slot.age * .4) * .35;
-      const x = pos.x + Math.sin(direction) * dt * .7, z = pos.z + Math.cos(direction) * dt * .7;
-      const next = safeSurface(world, x, z);
-      if (next != null && Math.abs(next - pos.y) <= 1) { pos.set(x, next, z); rig.group.rotation.y = direction; }
+      const bx = Math.floor(pos.x), by = Math.floor(pos.y - 0.15), bz = Math.floor(pos.z);
+      if (world.getBlock(bx, by, bz) === CONVEYOR_ID) {
+        slot.beltDir = resolveConveyorDir(world, bx, by, bz, slot.beltDir, { x: Math.sin(slot.heading), z: Math.cos(slot.heading) });
+        slot.age = Math.min(slot.age, AMBLE - 3);
+        const x = pos.x + slot.beltDir.dx * dt * BELT_MOB_SPEED, z = pos.z + slot.beltDir.dz * dt * BELT_MOB_SPEED;
+        const next = safeSurface(world, x, z);
+        if (next != null && next - pos.y <= 1.2) {
+          pos.set(x, next, z); slot.heading = Math.atan2(slot.beltDir.dx, slot.beltDir.dz);
+          rig.group.rotation.y = slot.heading;
+        }
+      } else {
+        slot.beltDir = null;
+        const direction = slot.heading + Math.sin(slot.age * .4) * .35;
+        const x = pos.x + Math.sin(direction) * dt * .7, z = pos.z + Math.cos(direction) * dt * .7;
+        const next = safeSurface(world, x, z);
+        if (next != null && Math.abs(next - pos.y) <= 1) { pos.set(x, next, z); rig.group.rotation.y = direction; }
+      }
       rig.legs.forEach((leg, index) => { leg.rotation.x = Math.sin(slot.age * 7 + index % 2 * Math.PI) * .35; });
     }
     rig.group.visible = world.isLoaded(Math.floor(pos.x), Math.floor(pos.z));

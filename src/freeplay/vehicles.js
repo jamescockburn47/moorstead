@@ -8,6 +8,7 @@ import { connectedVehicleCells } from './vehicle-selection.js';
 import { VehicleKitPlacement } from './vehicle-kit-placement.js';
 import { vehicleKit } from './vehicle-kits.js';
 import { VehicleEffects } from './vehicle-fx.js';
+import { sampleVehicleBelt } from './conveyor.js';
 
 export class FreeplayVehicles{
   constructor(game){
@@ -150,7 +151,10 @@ export class FreeplayVehicles{
         this.boosting=boost;
         if(g.connection.connected&&!g.connection.stage&&!g.paused&&!this.parking&&!g.applying&&!g.transactions.length){
           const probe=(x,y,z)=>({loaded:g.world.isLoaded(x,z),solid:!!isSolid(g.world.getBlock(x,y,z)),water:g.world.getBlock(x,y,z)===B.WATER});
-          let result=stepVehicle(body,v.pose,{forward,turn,lift},dt,{mode:v.mode,probe});
+          const belt=v.mode!=='plane'?sampleVehicleBelt(g.world,body,v.pose,vehiclePoint,v._beltDir):null;
+          v._beltDir=belt?belt.dir:null;
+          const carry=belt?{x:belt.vx,z:belt.vz}:null;
+          let result=stepVehicle(body,v.pose,{forward,turn,lift},dt,{mode:v.mode,probe,carry});
           v.pose=result.pose;
           // Turbo boost: smooth extra half-step (validated by updated server speed budget)
           if(boost&&!result.blocked){

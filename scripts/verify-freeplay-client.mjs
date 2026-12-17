@@ -106,3 +106,4 @@ await import('./verify-freeplay-vehicle-kits.mjs');
 await import('./verify-freeplay-reset.mjs');
 await import('./verify-freeplay-help.mjs');
 await import('./verify-freeplay-npcs.mjs');
+await import('./verify-freeplay-conveyor.mjs');

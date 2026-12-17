@@ -84,7 +84,7 @@ export class FreeplayGame {
   transaction(value){
     if(value.snapshot||value.replace){
       // A complete authoritative state already contains all earlier operations.
-      this.transactions.length=0;this.applying=null;this.resyncPending=false;this.actions.cancel();this.waterSync?.cancel();
+      this.transactions.length=0;this.applying=null;this.resyncPending=false;this.actions.cancel();this.waterSync?.cancel();this.activeBlocks?.clearRiders();
     }else if(this.resyncPending)return;
     const retained=[...this.transactions,value];
     if(this.applying)retained.push(this.applying.transfer);
@@ -182,7 +182,7 @@ export class FreeplayGame {
       const centerReady=!!this.world.chunkAt(pcx,pcz)?.meshes;
       this.world.update(p.pos.x,p.pos.z,centerReady?{budgetMs:7,maxGenerate:2,maxMesh:2}:{budgetMs:18,maxGenerate:4,maxMesh:4});
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
-      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving)p.update(dt,this.input,this.audio,this.season);}
+      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving){this.activeBlocks.beforePlayer(dt);p.update(dt,this.input,this.audio,this.season);}}
       this.activeBlocks.update(dt);
       this.waterSync.update(dt);
       this.homeBase.update(dt,p.pos);

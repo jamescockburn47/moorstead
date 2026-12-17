@@ -117,7 +117,7 @@ function groundStep(body, current, target, dt, probe, car) {
   return settle(body, next, VEHICLE_LIMITS.fallSpeed * dt, probe);
 }
 
-export function stepVehicle(body, pose, input, dt, { mode = 'car', probe } = {}) {
+export function stepVehicle(body, pose, input, dt, { mode = 'car', probe, carry = null } = {}) {
   if (!body?.cells || !finitePose(pose) || !VEHICLE_MODES[mode] || typeof probe !== 'function'
     || !Number.isFinite(dt) || dt < 0) throw new Error('Invalid vehicle movement input.');
   const cache = new Map();
@@ -133,7 +133,9 @@ export function stepVehicle(body, pose, input, dt, { mode = 'car', probe } = {})
   const initial = collision(body, current, terrain);
   if (initial || !dt) return { pose: current, blocked: !!initial, reason: initial };
   const elapsed = Math.min(dt, VEHICLE_LIMITS.dt), forward = axisInput(input?.forward), turn = axisInput(input?.turn), lift = axisInput(input?.lift);
-  const spec = VEHICLE_MODES[mode], travel = Math.hypot(spec.speed * forward, Math.max(spec.lift * Math.abs(lift), VEHICLE_LIMITS.fallSpeed));
+  const carryX = Number.isFinite(carry?.x) ? clamp(carry.x, -12, 12) : 0;
+  const carryZ = Number.isFinite(carry?.z) ? clamp(carry.z, -12, 12) : 0;
+  const spec = VEHICLE_MODES[mode], travel = Math.hypot(spec.speed * Math.abs(forward) + Math.hypot(carryX, carryZ), Math.max(spec.lift * Math.abs(lift), VEHICLE_LIMITS.fallSpeed));
   const steps = Math.min(VEHICLE_LIMITS.substeps, Math.max(1, Math.ceil(elapsed * (travel + Math.abs(turn) * VEHICLE_LIMITS.turnSpeed * body.radius) / STRIDE)));
   const delta = elapsed / steps;
   let reason = null;
@@ -142,9 +144,9 @@ export function stepVehicle(body, pose, input, dt, { mode = 'car', probe } = {})
     const grounded = mode === 'car' || mode === 'submarine' && !underwater;
     const speed = mode === 'submarine' && !underwater ? 4 : spec.speed;
     const yaw = wrap(current.yaw + turn * VEHICLE_LIMITS.turnSpeed * delta);
-    const target = { x: current.x + Math.sin(yaw) * forward * speed * delta,
+    const target = { x: current.x + (Math.sin(yaw) * forward * speed + (grounded ? carryX : 0)) * delta,
       y: current.y + (grounded ? 0 : lift * spec.lift * delta),
-      z: current.z - Math.cos(yaw) * forward * speed * delta, yaw };
+      z: current.z + (-Math.cos(yaw) * forward * speed + (grounded ? carryZ : 0)) * delta, yaw };
     if (underwater && lift > 0 && !controlWater(body, target, terrain)) { target.y = current.y; reason = 'surface'; }
     if (grounded) {
       const result = groundStep(body, current, target, delta, terrain, mode === 'car');

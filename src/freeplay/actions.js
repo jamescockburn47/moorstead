@@ -111,6 +111,10 @@ export class FreeplayActions {
       if(msgs[check.reason])g.ui.message(msgs[check.reason]);
       return;
     }
+    if(g.activeBlocks?.tryLaunchBlock?.(x,y,z,this.selected.id,{x:this.direction.x,z:this.direction.z})){
+      g.audio?.place?.();
+      return;
+    }
     if(g.send('edit',{edits:[[x,y,z,this.selected.id]]})){
       g.audio?.place?.();
       if(this.selected.id===B.HOME_FLAG)g.homeBase?.set(x,y,z,true);
@@ -135,8 +139,15 @@ export class FreeplayActions {
     }else{
       edits=appendUnsupportedCutouts(g.world,planWaterFillAfterEdits(g.world,[[hit.x,hit.y,hit.z,B.AIR]],{maxEdits:64}),64);
     }
+    const woken=id===B.LOG?[]:(g.activeBlocks?.collectWokenBlocks?.(hit.x,hit.y,hit.z)||[]);
+    const launched=[];
+    for(const item of woken){
+      if(edits.length>=64||edits.some(c=>c[0]===item.x&&c[1]===item.y&&c[2]===item.z))continue;
+      edits.push([item.x,item.y,item.z,B.AIR]); launched.push(item);
+    }
     if(g.send('edit',{edits})){
       g.audio?.breakBlock?.();
+      for(const item of launched)g.activeBlocks?.spawnBlockRider?.(item.x,item.y,item.z,item.id,item.dir);
       if(edits.some(c=>c[3]===B.WATER))g.audio?.splash?.();
       if(id!==B.LOG&&edits.length>=64)g.waterSync?.queue(edits.map(([x,y,z])=>[x,y,z]),3);
       if(id===B.HOME_FLAG){
