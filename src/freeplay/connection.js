@@ -11,6 +11,7 @@ export class FreeplayConnection {
     this.auth = auth; this.callbacks = callbacks; this.Socket = Socket;
     this.epoch = 0; this.revision = 0; this.connected = false; this.pending = null;
     this.active = true; this.attempt = 0; this.stage = null; this.history = []; this.checkpoint = false;
+    this.legacyNpcSpawn = false; this.lastNpcSpawn = null; this.npcRetryTimer = null;
   }
   connect() {
     if (!this.active) return;
@@ -137,8 +138,15 @@ export class FreeplayConnection {
           break;
         }
         if ((m.code === 'shape' || m.code === 'npc') && this.lastNpcSpawn) {
-          const prev = this.lastNpcSpawn; this.lastNpcSpawn = null; this.pending = null;
-          this.command('npc-spawn', { role: legacyRoleFor(prev.role), name: prev.name, pos: prev.pos });
+          const prev = this.lastNpcSpawn; this.lastNpcSpawn = null; this.legacyNpcSpawn = true;
+          clearTimeout(this.npcRetryTimer);
+          this.npcRetryTimer = setTimeout(() => {
+            this.npcRetryTimer = null;
+            if (!this.active || !this.connected || this.socket?.readyState !== 1) { this.pending = null; return; }
+            this.pending = null;
+            try { this.command('npc-spawn', { role: legacyRoleFor(prev.role), name: prev.name, pos: prev.pos }); }
+            catch (err) { this.callbacks.error(err.message); }
+          }, 220);
           break;
         }
         this.lastNpcSpawn = null;
@@ -192,9 +200,15 @@ export class FreeplayConnection {
   command(type, fields = {}) {
     if (!this.connected || this.stage || this.pending || this.socket?.readyState !== 1) throw new Error('Wait for the shared world to finish saving.');
     const requestId = crypto.randomUUID(); this.pending = requestId;
-    this.lastNpcSpawn = type === 'npc-spawn' && fields.profile ? { role: fields.role, name: fields.name || '', pos: fields.pos } : null;
-    try { this.socket.send(JSON.stringify({ ...fields, type, requestId, epoch: this.epoch, baseRevision: this.revision })); }
-    catch (error) { this.pending = null; throw error; }
+    let payload = fields;
+    if (type === 'npc-spawn' && fields.profile && this.legacyNpcSpawn) {
+      payload = { role: legacyRoleFor(fields.role), name: fields.name || '', pos: fields.pos };
+      this.lastNpcSpawn = null;
+    } else {
+      this.lastNpcSpawn = type === 'npc-spawn' && fields.profile ? { role: fields.role, name: fields.name || '', pos: fields.pos } : null;
+    }
+    try { this.socket.send(JSON.stringify({ ...payload, type, requestId, epoch: this.epoch, baseRevision: this.revision })); }
+    catch (error) { this.pending = null; this.lastNpcSpawn = null; throw error; }
     this.callbacks.state('saving'); return requestId;
   }
   position(point) {
@@ -209,7 +223,7 @@ export class FreeplayConnection {
   battle(type,fields={}){return this.vehicle(type,fields);}
   reconnect() { this.attempt = 0; this.socket?.close(); this.connect(); }
   dispose() {
-    this.active = false; this.connected = false; clearTimeout(this.retryTimer); clearInterval(this.watchdog);
-    this.socket?.close(1000, 'leaving'); this.stage = null; this.pending = null;
+    this.active = false; this.connected = false; clearTimeout(this.retryTimer); clearTimeout(this.npcRetryTimer); clearInterval(this.watchdog);
+    this.socket?.close(1000, 'leaving'); this.stage = null; this.pending = null; this.lastNpcSpawn = null;
   }
 }

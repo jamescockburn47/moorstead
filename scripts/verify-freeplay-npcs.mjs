@@ -89,13 +89,15 @@ try {
   assert.equal(transfers[1].npcs.get(npc2.id).name, 'Bram');
   assert.equal(transfers[1].npcs.get(childNpc.id).profile.dream, 'a brave knight');
 
-  // Legacy worldsvc fallback check: if server rejects profile with code='shape', client retries cleanly
+  // Legacy worldsvc fallback check: if server rejects profile with code='shape', client waits past 100ms rate limit and retries cleanly
   net.command('npc-spawn', { role: 'knight', name: 'Sir Pip', pos: [4, 31, 4], profile: customProfile });
   net.receive({ type: 'error', code: 'shape', message: 'Unexpected fields' });
+  await new Promise(r => setTimeout(r, 260));
   const retry = Socket.last.sent.at(-1);
   assert.equal(retry.type, 'npc-spawn');
   assert.equal(retry.role, 'guard');
   assert.equal(retry.profile, undefined);
+  assert.equal(net.legacyNpcSpawn, true);
 } finally {
   net.dispose();
 }
