@@ -2,7 +2,7 @@
 
 ## Overview & Repository
 - **Repo:** `github.com/jamescockburn47/moorstead` (`main` branch).
-  - **Linux EVO workspace:** `/home/james/.gemini/antigravity/scratch/moorstead`
+  - **Linux EVO workspace:** `/home/james/moorstead/repo` (inside the `/home/james/moorstead` project root; never touch the old June 2026 `/home/james/moorstead/game-src` folder)
   - **Windows laptop workspace:** `C:\Users\James\Projects\moorstead`
 - **Never touch:** `C:\Users\James\Desktop\Moorcraft` (old unrelated copy).
 - **Branch discipline:** Work off `main`. Do **not** merge unrelated unmerged feature branches (e.g. `origin/feature/homesteads-and-first-evenings`) unless explicitly requested.
