@@ -75,7 +75,46 @@ class NpcStoreTests(unittest.TestCase):
             self.apply("npc-remove", npcId="not-a-valid-hex-id")
         self.assertIn("rider", NPC_ROLES)
         self.assertIn("guard", NPC_ROLES)
-        for i in range(MAX_NPCS):
+        self.assertIn("knight", NPC_ROLES)
+        self.assertIn("spawner-sheep", NPC_ROLES)
+
+        # Custom profile + pen spawner persistence and validation
+        custom = self.apply(
+            "npc-spawn",
+            role="knight",
+            name="Daisy",
+            pos=[6, 35, 6],
+            profile={
+                "ageGroup": "child",
+                "age": 9,
+                "gender": "girl",
+                "parents": "Martha & Bram",
+                "friends": ["Alfie"],
+                "family": "Martha, Bram",
+                "dream": "a brave knight",
+                "hobby": "painting",
+                "personality": "cheeky and kind",
+                "routines": {"morning": "walk", "midday": "play", "afternoon": "paint", "evening": "rest"},
+                "clothesSeed": 12345,
+                "hairStyle": 2,
+                "spawner": False,
+            },
+        )
+        created = next(iter(custom["npcChanges"].values()))
+        self.assertEqual(created["profile"]["age"], 9)
+        self.assertEqual(created["profile"]["dream"], "a brave knight")
+        sp = self.apply(
+            "npc-spawn",
+            role="spawner-sheep",
+            name="Sheep Pen",
+            pos=[12, 35, 12],
+            profile={"ageGroup": "adult", "age": 3, "gender": "boy", "animalPersonality": "playful", "spawner": True},
+        )
+        self.assertEqual(next(iter(sp["npcChanges"].values()))["role"], "spawner-sheep")
+        with self.assertRaises(Refused):
+            self.apply("npc-spawn", role="villager", name="BadAge", pos=[1, 35, 1], profile={"ageGroup": "alien", "age": 5, "gender": "boy"})
+
+        for i in range(MAX_NPCS - 2):
             self.apply("npc-spawn", role="villager", name=f"Folk {i}", pos=[i, 35, 0])
         with self.assertRaises(Refused) as ctx:
             self.apply("npc-spawn", role="villager", name="Overflow", pos=[0, 35, 5])

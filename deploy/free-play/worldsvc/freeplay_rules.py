@@ -74,6 +74,8 @@ def validate_command(value):
         allowed.add("size")
     if kind == "weapon" and value.get("weapon") == "sheep":
         allowed.add("origin")
+    if kind == "npc-spawn" and "profile" in value:
+        allowed.add("profile")
     if set(value) != allowed:
         raise Refused("shape", "Unexpected or missing command fields.")
     rid = value.get("requestId")

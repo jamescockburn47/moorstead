@@ -1,5 +1,6 @@
-// Free Play spawnable town folk & animal catalogue, validation, and period-fitted names.
+// Free Play spawnable town folk, animals, pen spawners, validation, and period-fitted names.
 import { mulberry32, strSeed } from '../noise.js';
+import { validNpcProfile } from './npc-profile.js';
 
 export const MAX_NPCS = 64;
 
@@ -20,6 +21,8 @@ export const NPC_CATALOGUE = Object.freeze([
     description: 'Proud railwayman who watches the tracks, timetables, and passing trains.' },
   { id: 'doctor', name: 'Doctor', category: 'folk', wardrobe: 'doctor', speed: 1.6, radius: 26,
     description: 'Kind village doctor making rounds to check up on everyone in town.' },
+  { id: 'knight', name: 'Knight', category: 'folk', wardrobe: 'constable', knight: true, speed: 1.75, radius: 32,
+    description: 'Brave armoured knight who guards the village and goes on bold adventures.' },
   { id: 'child', name: 'Youngster', category: 'folk', wardrobe: 'child', speed: 2.15, radius: 26,
     description: 'Playful town kid who dashes around courtyards and marvels at cool builds.' },
   { id: 'rider', name: 'Horse Rider', category: 'folk', wardrobe: 'drover', mounted: true, speed: 3.4, radius: 44,
@@ -44,34 +47,51 @@ export const NPC_CATALOGUE = Object.freeze([
     description: 'Gentle brown-and-white dairy cow for farms and meadows.' },
   { id: 'dog', name: 'Sheepdog', category: 'animal', animal: true, speed: 2.4, radius: 28,
     description: 'Energetic collie who trots alongside townsfolk and chases around the green.' },
+  { id: 'spawner-sheep', name: 'Sheep Pen Spawner', category: 'spawner', spawner: true, animal: true, animalKind: 'sheep', speed: 0, radius: 6,
+    description: 'Place inside a pen — spawns Swaledale sheep right inside the pen!' },
+  { id: 'spawner-cow', name: 'Cow Pen Spawner', category: 'spawner', spawner: true, animal: true, animalKind: 'cow', speed: 0, radius: 6,
+    description: 'Place inside a pen — spawns Yorkshire cows right inside the pen!' },
+  { id: 'spawner-pony', name: 'Pony Pen Spawner', category: 'spawner', spawner: true, animal: true, animalKind: 'pony', speed: 0, radius: 6,
+    description: 'Place inside a pen — spawns Moorland ponies right inside the pen!' },
+  { id: 'spawner-dog', name: 'Dog Pen Spawner', category: 'spawner', spawner: true, animal: true, animalKind: 'dog', speed: 0, radius: 6,
+    description: 'Place inside a pen — spawns Sheepdogs right inside the pen!' },
 ]);
 
 const BY_ID = new Map(NPC_CATALOGUE.map(row => [row.id, row]));
 export function npcRoleById(id) { return BY_ID.get(id) || null; }
 
+// Fallback role if an older worldsvc rejects newly added role IDs
+export function legacyRoleFor(role) {
+  if (role === 'knight') return 'guard';
+  if (role.startsWith('spawner-')) return role.slice('spawner-'.length);
+  return role;
+}
+
 const FIRST_M = ['Amos', 'Bram', 'Caleb', 'Enoch', 'Ezra', 'Gideon', 'Jonty', 'Ned', 'Reuben', 'Silas', 'Tom', 'Walter', 'Wilf'];
 const FIRST_F = ['Ada', 'Bess', 'Dora', 'Edith', 'Esther', 'Florrie', 'Grace', 'Hannah', 'Lottie', 'Martha', 'Mary', 'Nelly', 'Ruth'];
-const CHILD_N = ['Alfie', 'Billy', 'Daisy', 'Dot', 'Eddie', 'Evie', 'Jack', 'Lily', 'Pip', 'Robin', 'Tilly', 'Tommy'];
+const CHILD_M = ['Alfie', 'Billy', 'Eddie', 'Jack', 'Pip', 'Robin', 'Tommy', 'Sam'];
+const CHILD_F = ['Daisy', 'Dot', 'Evie', 'Lily', 'Tilly', 'Poppy', 'Ruby', 'Maisie'];
 const SURNAMES = ['Agar', 'Atkinson', 'Boyes', 'Burnett', 'Calvert', 'Coverdale', 'Dinsdale', 'Featherstone', 'Garbutt', 'Harland', 'Hartley', 'Hodgson', 'Medd', 'Pennock', 'Raw', 'Stonehouse', 'Thornton', 'Verrill', 'Wetherill'];
 const FEMALE_PREFERRED = new Set(['baker', 'innkeeper', 'shieldmaiden', 'seeress']);
 const NORSE_M = ['Björn', 'Erik', 'Gunnar', 'Haldan', 'Ivar', 'Leif', 'Ragnar', 'Sigurd', 'Torsten', 'Ulf'];
 const NORSE_F = ['Astrid', 'Freya', 'Gudrun', 'Helga', 'Ingrid', 'Lagertha', 'Ragnhild', 'Sigrid', 'Solveig', 'Thyra'];
 const NORSE_BY = ['Ironside', 'Bloodaxe', 'Oar-Breaker', 'Forkbeard', 'Raven-Eye', 'Storm-Born', 'Shield-Bearer', 'Wolf-Heart'];
 
-export function defaultNpcName(role, seedStr) {
+export function defaultNpcName(role, seedStr, gender = null, ageGroup = null) {
   const rng = mulberry32(strSeed(`${role}:${seedStr}`));
   const pick = list => list[Math.floor(rng() * list.length)];
   const spec = npcRoleById(role);
   if (spec?.animal) return spec.name;
+  const female = gender === 'girl' ? true : gender === 'boy' ? false : (FEMALE_PREFERRED.has(role) ? rng() < 0.72 : rng() < 0.45);
   if (spec?.viking) {
-    const fem = FEMALE_PREFERRED.has(role) ? rng() < 0.85 : rng() < 0.25;
     const prefix = role === 'jarl' ? 'Jarl ' : role === 'seeress' ? 'Völva ' : role === 'skald' ? 'Skald ' : '';
-    return `${prefix}${pick(fem ? NORSE_F : NORSE_M)} ${pick(NORSE_BY)}`.slice(0, 32);
+    return `${prefix}${pick(female ? NORSE_F : NORSE_M)} ${pick(NORSE_BY)}`.slice(0, 32);
   }
-  if (role === 'child') return `${pick(CHILD_N)} ${pick(SURNAMES)}`;
-  const female = FEMALE_PREFERRED.has(role) ? rng() < 0.7 : rng() < 0.45;
+  if (ageGroup === 'baby' || ageGroup === 'child' || role === 'child') {
+    return `${pick(female ? CHILD_F : CHILD_M)} ${pick(SURNAMES)}`;
+  }
   const first = pick(female ? FIRST_F : FIRST_M);
-  const title = role === 'constable' ? 'PC ' : role === 'doctor' ? 'Dr ' : '';
+  const title = role === 'constable' ? 'PC ' : role === 'doctor' ? 'Dr ' : role === 'knight' ? 'Sir ' : '';
   return `${title}${first} ${pick(SURNAMES)}`;
 }
 
@@ -84,6 +104,7 @@ const REMARKS = {
   constable: ["All quiet on patrol — keep it lawful now!", "Fine tidy streets tha's laid out here.", "Everything shipshape and proper."],
   stationmaster: ["Right on time, like a North Eastern Railway clock!", "Grand place for a railway stop, this.", "Mind t' platform edge when she steams in."],
   doctor: ["Fresh moorland air does wonders for everybody.", "Good health to thee and all thi neighbours!", "Just doin' my afternoon rounds."],
+  knight: ["Fear not, villager! My shield defends this fair town!", "A noble castle deserves a noble knight!", "I swear by my helm to keep every street safe!"],
   child: ["Whoa, look how tall that building is!", "Bet I can race thee to t' corner!", "This is the coolest town on the whole moor!"],
   rider: ["Whoa there, steady lass! Grand lane for a trot.", "Nothing beats seeing the town from horseback!", "Clip-clop, off down the road we go!"],
   guard: ["Walls are holding strong — nobody sneaks past me!", "Keeping sharp watch over the battlements.", "All clear on the perimeter, captain!"],
@@ -107,5 +128,6 @@ export function validNpc(value) {
     && typeof value.name === 'string' && value.name.length <= 32
     && Array.isArray(value.home) && value.home.length === 3
     && value.home.every(n => Number.isSafeInteger(n))
-    && value.home[1] >= 1 && value.home[1] <= 63;
+    && value.home[1] >= 1 && value.home[1] <= 63
+    && validNpcProfile(value.profile);
 }

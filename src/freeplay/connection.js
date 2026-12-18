@@ -3,7 +3,7 @@ import { integer, validCells, validHistory, validPosition, versioned } from './p
 import { OverrideStore } from './terrain-overrides.js';
 import { validVehicle, validPose, MAX_VEHICLES } from './vehicle-data.js';
 import { validBattleState, validBattleEvent } from './battle-protocol.js';
-import { validNpc, MAX_NPCS } from './npc-catalogue.js';
+import { validNpc, legacyRoleFor, MAX_NPCS } from './npc-catalogue.js';
 
 export class FreeplayConnection {
   constructor(auth, callbacks, Socket = WebSocket) {
@@ -136,6 +136,12 @@ export class FreeplayConnection {
           }
           break;
         }
+        if ((m.code === 'shape' || m.code === 'npc') && this.lastNpcSpawn) {
+          const prev = this.lastNpcSpawn; this.lastNpcSpawn = null; this.pending = null;
+          this.command('npc-spawn', { role: legacyRoleFor(prev.role), name: prev.name, pos: prev.pos });
+          break;
+        }
+        this.lastNpcSpawn = null;
         this.pending = null;
         this.callbacks.error(typeof m.message === 'string' ? m.message.slice(0, 240) : 'The change could not be saved.');
         if (m.code === 'stale') this.socket.close(4001, 'resync');
@@ -179,13 +185,14 @@ export class FreeplayConnection {
     if((stage.snapshot||stage.meta.replace)&&stage.meta.npcCount!=null&&stage.npcs.size!==stage.meta.npcCount)throw Error('Incomplete NPCs');
     this.stage = null; this.epoch = commit.epoch; this.revision = commit.revision; this.connected = true;
     if (stage.meta.replace) {this.callbacks.peers?.([]);this.callbacks.resetVote?.({voters:[],remaining:0});}
-    if (commit.requestId === this.pending || stage.snapshot) this.pending = null;
+    if (commit.requestId === this.pending || stage.snapshot) { this.pending = null; this.lastNpcSpawn = null; }
     this.callbacks.transaction({ ...stage.meta, ...commit, snapshot: stage.snapshot, edits: stage.store, vehicles:stage.vehicles, npcs:stage.npcs });
     this.callbacks.state('ready');
   }
   command(type, fields = {}) {
     if (!this.connected || this.stage || this.pending || this.socket?.readyState !== 1) throw new Error('Wait for the shared world to finish saving.');
     const requestId = crypto.randomUUID(); this.pending = requestId;
+    this.lastNpcSpawn = type === 'npc-spawn' && fields.profile ? { role: fields.role, name: fields.name || '', pos: fields.pos } : null;
     try { this.socket.send(JSON.stringify({ ...fields, type, requestId, epoch: this.epoch, baseRevision: this.revision })); }
     catch (error) { this.pending = null; throw error; }
     this.callbacks.state('saving'); return requestId;

@@ -28,6 +28,7 @@ import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
 import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
+import { rememberLocalProfile, normalizeProfile } from './npc-profile.js';
 
 export class FreeplayGame {
   constructor(ui,connection,settings) {
@@ -150,6 +151,12 @@ export class FreeplayGame {
   send(type,fields={}){
     if(!this.canEdit())return false;
     try{this.connection.command(type,fields);return true;}catch(error){this.ui.report(error.message);return false;}
+  }
+  spawnCustomNpc(role,name,pos,profile=null){
+    const cleanPos=[Math.round(pos[0]),Math.max(1,Math.min(63,Math.round(pos[1]))),Math.round(pos[2])];
+    const cleanProfile=profile?normalizeProfile(profile,role):null;
+    if(cleanProfile)rememberLocalProfile({role,name:name||'',home:cleanPos,profile:cleanProfile});
+    return this.send('npc-spawn',cleanProfile?{role,name:name||'',pos:cleanPos,profile:cleanProfile}:{role,name:name||'',pos:cleanPos});
   }
   peoplePanel(parent){renderPeoplePanel(parent,this);}
   talkPanel(parent,member){renderTalkPanel(parent,this,member);}

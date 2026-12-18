@@ -95,7 +95,7 @@ export class FreeplayActions {
       const [dx,dy,dz]=hit.face,x=hit.x+dx,y=hit.y+dy,z=hit.z+dz;
       if(y<1||y>63)return g.ui.message('Place town folk on solid ground between bedrock and sky.');
       if(!g.world.isLoaded(x,z))return g.ui.message('Wait for that part of the moor to load.');
-      g.send('npc-spawn',{role:this.selected.role,name:this.selected.name||'',pos:[x,y,z]});
+      g.spawnCustomNpc(this.selected.role,this.selected.name||'',[x,y,z],this.selected.profile||null);
       return;
     }
     if(this.selected.type==='weapon'){this.weapons.fire(weaponById(this.selected.id),hit);return;}

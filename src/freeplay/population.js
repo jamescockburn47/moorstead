@@ -1,6 +1,6 @@
-// Living village & player-spawned town life: uses the centralized mobMotion navigation
-// engine (shared with Victorian 1900, Viking 900 AD & Multiplayer), mounted horse riders,
-// neighbour socializing, blast recovery, and AI speech hooks.
+// Living village & player-spawned town life: uses centralized mobMotion navigation,
+// custom profiles, routines, personalities, surprises, expressions, baby carrying/crawling,
+// daily outfit changes, animal mini-personalities, and pen spawners.
 import * as THREE from 'three';
 import { mulberry32, strSeed } from '../noise.js';
 import { unstick } from '../physics.js';
@@ -10,9 +10,14 @@ import { stepMobOnActiveBlocks } from './conveyor.js';
 import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
+import { normalizeProfile, lookupLocalProfile, analyzePersonality } from './npc-profile.js';
+import {
+  pickSmartGoal, stepBabyBehavior, stepDailyOutfits,
+  stepPenSpawners, stepExpressionsAndReactions, scanSocialPairs,
+} from './npc-brain.js';
 import { pickNpc, findNearestTalkable } from './npc-pick.js';
 
-const CAPACITY = 56, RANGE = 130;
+const CAPACITY = 64, RANGE = 130;
 const KINDS = ['villager', 'villager', 'villager', 'villager', 'sheep', 'sheep', 'sheep', 'sheep', 'cow', 'dog'];
 const AMBIENT_ROLES = ['farmer', 'baker', 'blacksmith', 'villager'];
 
@@ -23,10 +28,11 @@ function angleLerp(cur, target, t) {
   return cur + d * Math.min(1, t);
 }
 
-function bodyDims(spec) {
+function bodyDims(spec, profile = null) {
+  const ag = profile?.ageGroup;
   return {
-    hw: spec?.mounted ? 0.46 : spec?.animal ? 0.4 : 0.3,
-    h: spec?.mounted ? 2.3 : spec?.animal ? 1.1 : 1.7,
+    hw: spec?.mounted ? 0.46 : spec?.animal ? 0.4 : ag === 'baby' ? 0.2 : 0.3,
+    h: spec?.mounted ? 2.3 : spec?.animal ? 1.1 : ag === 'baby' ? 0.85 : ag === 'child' ? 1.3 : 1.7,
     vel: { x: 0, y: 0, z: 0 }, onGround: true, passGate: !spec?.animal,
   };
 }
@@ -36,7 +42,8 @@ export class FreeplayPopulation {
     this.scene = scene; this.world = world; this.models = new PopulationModels();
     this.group = new THREE.Group(); this.group.name = 'freeplay-population'; scene.add(this.group);
     this.clock = 0; this.refresh = 0; this.socialScan = 0; this.disposed = false;
-    this.seen = new Set(); this.members = []; this.custom = new Map();
+    this._lastOutfitDay = 1; this._spawnerTick = 1.5;
+    this.seen = new Set(); this.members = []; this.custom = new Map(); this.penAnimals = [];
     const villages = (world.gen?.geo?.villages || []).slice(0, 64);
     for (const village of villages) {
       const random = mulberry32(strSeed(`${seed}:${village.name}`));
@@ -48,23 +55,28 @@ export class FreeplayPopulation {
         const spec = npcRoleById(role);
         this.members.push({
           id: `${village.name}:${i}`, kind: KINDS[i], role, variant: i < 4 ? i : 0, custom: false,
-          animal: !!spec?.animal, name: defaultNpcName(role, `${village.name}:${i}`),
-          home, pos: null, rig: null, phase: random() * Math.PI * 2, yaw: random() * Math.PI * 2,
+          animal: !!spec?.animal, spawner: false, name: defaultNpcName(role, `${village.name}:${i}`),
+          profile: null, home, pos: null, rig: null, phase: random() * Math.PI * 2, yaw: random() * Math.PI * 2,
           state: 'stroll', timer: 1 + random() * 4, goal: null, partner: null, socialCool: 0,
+          mood: 'neutral', expression: 'neutral', exprTimer: 0, huffTimer: 0, outfitSeed: 0,
           launch: null, recovery: 0, moved: 0, talking: false, ...bodyDims(spec),
         });
       }
     }
   }
 
-  allMembers() { return this.custom.size ? [...this.custom.values(), ...this.members] : this.members; }
+  allMembers() {
+    const base = this.penAnimals.length ? [...this.penAnimals, ...this.members] : this.members;
+    return this.custom.size ? [...this.custom.values(), ...base] : base;
+  }
   customList() { return [...this.custom.values()]; }
 
   apply(transfer) {
     if (!transfer?.npcs) return;
     if (transfer.snapshot || transfer.replace) {
       for (const m of this.custom.values()) if (m.rig) { this.models.release(m.rig); m.rig = null; }
-      this.custom.clear();
+      for (const a of this.penAnimals) if (a.rig) { this.models.release(a.rig); a.rig = null; }
+      this.custom.clear(); this.penAnimals.length = 0;
     }
     for (const [id, data] of transfer.npcs) {
       const existing = this.custom.get(id);
@@ -74,16 +86,22 @@ export class FreeplayPopulation {
         continue;
       }
       if (existing) continue;
+      const rawProfile = data.profile || lookupLocalProfile({ id, role: data.role, name: data.name, home: data.home });
+      const profile = rawProfile ? normalizeProfile(rawProfile, data.role) : null;
       const spec = npcRoleById(data.role);
       const rng = mulberry32(strSeed(`fp-npc:${id}`));
-      const displayName = data.name || defaultNpcName(data.role, id);
+      const displayName = data.name || defaultNpcName(data.role, id, profile?.gender, profile?.ageGroup);
+      const traits = analyzePersonality(profile?.personality);
       this.custom.set(id, {
         id, kind: data.role, role: data.role, variant: id.slice(0, 8), custom: true,
-        animal: !!spec?.animal, name: displayName,
+        animal: !!spec?.animal, spawner: !!spec?.spawner, name: displayName, profile,
         home: { x: data.home[0] + 0.5, y: data.home[1], z: data.home[2] + 0.5 },
         pos: null, rig: null, phase: rng() * Math.PI * 2, yaw: rng() * Math.PI * 2,
         state: 'pause', timer: 1.5 + rng() * 2, goal: null, partner: null, socialCool: 0,
-        launch: null, recovery: 0, moved: 0, talking: false, ...bodyDims(spec),
+        mood: traits.grumpy > 0.7 ? 'grumpy' : 'neutral',
+        expression: traits.grumpy > 0.7 ? 'frown' : 'neutral',
+        exprTimer: 0, huffTimer: 0, outfitSeed: 0, crawling: false,
+        launch: null, recovery: 0, moved: 0, talking: false, ...bodyDims(spec, profile),
       });
     }
     this.refresh = 0;
@@ -92,8 +110,7 @@ export class FreeplayPopulation {
   refreshVisible(player) {
     const all = this.allMembers();
     const nearby = all.filter(m => Math.hypot((m.pos || m.home).x - player.x, (m.pos || m.home).z - player.z) < RANGE);
-    // Prioritize player-spawned custom town folk first, then nearest ambient residents
-    nearby.sort((a, b) => (b.custom - a.custom)
+    nearby.sort((a, b) => (b.custom - a.custom) || (!!b.penHome - !!a.penHome)
       || (Math.hypot((a.pos || a.home).x - player.x, (a.pos || a.home).z - player.z)
         - Math.hypot((b.pos || b.home).x - player.x, (b.pos || b.home).z - player.z)));
     const selected = new Set(nearby.slice(0, CAPACITY));
@@ -104,18 +121,16 @@ export class FreeplayPopulation {
       }
       if (m.rig) continue;
       const site = m.pos || m.home;
-      const ground = nearbySurface(this.world, site.x, site.z);
+      const ground = m.spawner ? { x: m.home.x, y: m.home.y, z: m.home.z } : nearbySurface(this.world, site.x, site.z);
       if (!ground) continue;
       m.pos = new THREE.Vector3(ground.x, ground.y, ground.z);
       m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true;
       const spec = npcRoleById(m.role);
-      const label = m.animal ? '' : m.name;
-      const roleLabel = m.animal ? '' : (spec?.name || m.role);
-      m.rig = this.models.acquire(m.custom ? m.role : m.kind, m.variant, label, roleLabel);
-      m.rig.group.name = `freeplay:${m.id}`;
-      m.rig.group.position.copy(m.pos);
-      m.rig.group.rotation.y = m.yaw;
-      this.group.add(m.rig.group);
+      const label = m.spawner ? (m.name || spec?.name) : m.animal ? '' : m.name;
+      const ageBit = m.profile && !m.animal ? `${m.profile.ageGroup} · ${m.profile.age}` : '';
+      const roleLabel = m.spawner ? 'Pen Spawner' : m.animal ? '' : (ageBit ? `${spec?.name || m.role} (${ageBit})` : (spec?.name || m.role));
+      m.rig = this.models.acquire(m.custom ? m.role : m.kind, m.variant, label, roleLabel, m.profile, m.outfitSeed || 0);
+      m.rig.group.name = `freeplay:${m.id}`; m.rig.group.position.copy(m.pos); m.rig.group.rotation.y = m.yaw; this.group.add(m.rig.group);
     }
   }
 
@@ -125,7 +140,7 @@ export class FreeplayPopulation {
     if (event.id != null) { this.seen.add(event.id); if (this.seen.size > 128) this.seen.delete(this.seen.values().next().value); }
     let count = 0;
     for (const m of this.allMembers()) {
-      if (!m.rig || !m.pos) continue;
+      if (!m.rig || !m.pos || m.spawner) continue;
       const dx = m.pos.x - event.x, dz = m.pos.z - event.z;
       if (Math.hypot(dx, dz) > event.radius * 1.25 || Math.abs(m.pos.y - event.y) > event.radius) continue;
       const random = mulberry32(strSeed(`${event.id}:${m.id}`));
@@ -136,21 +151,20 @@ export class FreeplayPopulation {
       if (!target) continue;
       m.launch = { from: m.pos.clone(), target, age: 0, duration: 2 + random(),
         height: 5 + event.radius * (.3 + random() * .2), spin: random() > .5 ? 1 : -1 };
-      m.recovery = 0; m.partner = null; m.goal = null; count++;
-      if (!m.animal && chat && count <= 2) chat.speak(m, fallbackRemark(m.role, random, true), 4.5);
+      m.recovery = 0; m.partner = null; m.goal = null; m.expression = 'surprised'; m.exprTimer = 5; count++;
+      if (!m.animal && chat && count <= 2) chat.speak(m, fallbackRemark(m.role, random, true), 4.5, { speakVoice: true });
     }
     return count;
   }
 
   _pickGoal(m) {
-    const spec = npcRoleById(m.role);
-    const maxR = spec?.radius || 22;
+    const smart = pickSmartGoal(this, m);
+    if (smart) return smart;
+    const maxR = m.profile?.ageGroup === 'baby' ? 5 : (npcRoleById(m.role)?.radius || 22);
     const rng = mulberry32(strSeed(`${m.id}:${Math.floor(this.clock * 2)}`));
     for (let tries = 0; tries < 8; tries++) {
-      const ang = rng() * Math.PI * 2;
-      const dist = 4 + rng() * Math.max(8, maxR - 4);
-      const tx = m.home.x + Math.cos(ang) * dist;
-      const tz = m.home.z + Math.sin(ang) * dist;
+      const ang = rng() * Math.PI * 2, dist = 3 + rng() * Math.max(6, maxR - 3);
+      const tx = m.home.x + Math.cos(ang) * dist, tz = m.home.z + Math.sin(ang) * dist;
       const gy = safeSurface(this.world, tx, tz);
       if (gy != null && Math.abs(gy - m.pos.y) <= 5) return { x: tx, y: gy, z: tz };
     }
@@ -164,11 +178,12 @@ export class FreeplayPopulation {
       if (playerPos) m.yaw = angleLerp(m.yaw, Math.atan2(playerPos.x - m.pos.x, playerPos.z - m.pos.z), dt * 6);
       settle(); return;
     }
+    const traits = analyzePersonality(m.animal ? m.profile?.animalPersonality : m.profile?.personality);
     if (m.state === 'social') {
       const p = m.partner;
       m.timer -= dt;
       if (!p || !p.rig || !p.pos || p.launch || m.timer <= 0 || Math.hypot(p.pos.x - m.pos.x, p.pos.z - m.pos.z) > 5.5) {
-        m.state = 'stroll'; m.partner = null; m.socialCool = 18; m.timer = 3;
+        m.state = 'stroll'; m.partner = null; m.socialCool = traits.chatty > 0.7 ? 10 : traits.shy > 0.65 ? 28 : 18; m.timer = 3;
       } else {
         m.yaw = angleLerp(m.yaw, Math.atan2(p.pos.x - m.pos.x, p.pos.z - m.pos.z), dt * 5);
       }
@@ -176,58 +191,46 @@ export class FreeplayPopulation {
     }
     if (m.state === 'pause') {
       m.timer -= dt;
-      if (!m.animal && playerPos && Math.hypot(playerPos.x - m.pos.x, playerPos.z - m.pos.z) < 6) {
+      if (!m.animal && playerPos && Math.hypot(playerPos.x - m.pos.x, playerPos.z - m.pos.z) < 6 && m.huffTimer <= 0) {
         m.yaw = angleLerp(m.yaw, Math.atan2(playerPos.x - m.pos.x, playerPos.z - m.pos.z), dt * 4);
       }
-      if (m.timer <= 0) {
-        m.state = 'stroll'; m.goal = this._pickGoal(m); m.timer = 7 + (m.phase % 6);
+      if (m.timer <= 0 || m.huffTimer > 0) {
+        m.state = 'stroll'; m.goal = this._pickGoal(m); m.timer = (traits.sleepy > 0.6 ? 5 : 7) + (m.phase % 6);
       }
       settle(); return;
     }
-    // Strolling via the centralized mobMotion 3D steering + smooth 1-block climbing engine
     const spec = npcRoleById(m.role);
-    const speed = spec?.speed || 1.45;
+    let speed = (spec?.speed || 1.45) * (m.profile?.ageGroup === 'baby' ? 0.42 : m.profile?.ageGroup === 'elderly' ? 0.78 : 1);
+    if (m.huffTimer > 0) speed *= 1.45;
+    else if (m.animal && traits.cheeky > 0.65) speed *= 1.3;
+    else if (m.animal && traits.sleepy > 0.65) speed *= 0.6;
     m.timer -= dt;
     if (!m.goal || m.timer <= 0 || Math.hypot(m.goal.x - m.pos.x, m.goal.z - m.pos.z) < 1.35) {
-      m.state = 'pause'; m.goal = null; m.timer = 2.2 + (m.phase % 4.5);
+      m.state = 'pause'; m.goal = null; m.timer = (2.2 + (m.phase % 4.5)) * (traits.sleepy > 0.65 ? 2.1 : traits.cheeky > 0.65 ? 0.55 : 1);
       settle(); return;
     }
-    const baseAng = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z);
-    const steered = steerAroundObstacles(this.world, m, baseAng, {
-      isAnimal: m.animal, climbBuilt: !m.animal, ford: false, dt,
+    const steered = steerAroundObstacles(this.world, m, Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z), {
+      isAnimal: m.animal, climbBuilt: !m.animal, ford: !!m.goal.allowWater, dt,
     });
-    if (steered.blocked || steered.heading == null) {
-      m.goal = null; m.state = 'pause'; m.timer = 1.5; settle(); return;
-    }
-    const vx = Math.sin(steered.heading) * speed, vz = Math.cos(steered.heading) * speed;
-    const res = stepGroundedMob(this.world, m, vx, vz, dt, {
+    if (steered.blocked || steered.heading == null) { m.goal = null; m.state = 'pause'; m.timer = 1.5; settle(); return; }
+    const res = stepGroundedMob(this.world, m, Math.sin(steered.heading) * speed, Math.cos(steered.heading) * speed, dt, {
       isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false,
     });
-    m.moved += res.moved;
-    m.yaw = angleLerp(m.yaw, steered.heading, dt * 8);
+    m.moved += res.moved; m.yaw = angleLerp(m.yaw, steered.heading, dt * 8);
     if (m._stuckT > 2.0) { m.goal = null; m.state = 'pause'; m.timer = 1.2; m._stuckT = 0; }
   }
 
-  _scanSocial() {
-    const active = this.allMembers().filter(m => m.rig && m.pos && !m.animal && !m.launch && !m.talking && !m.recovery && m.state !== 'social' && m.socialCool <= 0);
-    for (let i = 0; i < active.length; i++) {
-      const a = active[i]; if (a.partner) continue;
-      for (let j = i + 1; j < active.length; j++) {
-        const b = active[j]; if (b.partner) continue;
-        if (Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z) < 3.4) {
-          const dur = 5.5 + ((a.phase + b.phase) % 4);
-          a.state = 'social'; a.partner = b; a.timer = dur; a.goal = null;
-          b.state = 'social'; b.partner = a; b.timer = dur; b.goal = null;
-          break;
-        }
-      }
-    }
-  }
+  _scanSocial() { scanSocialPairs(this.allMembers()); }
 
   step(m, dt, playerPos, audio = null, playerYaw = 0) {
     const { pos, rig } = m;
     if (!isWithinMeshedView(this.world, Math.floor(pos.x), Math.floor(pos.z), playerPos, 16)) { rig.group.visible = false; return; }
     rig.group.visible = true;
+    if (m.spawner) {
+      if (rig.badge) { rig.badge.rotation.y = this.clock * 1.1; rig.badge.position.y = 1.56 + Math.sin(this.clock * 2.5) * 0.08; }
+      rig.group.position.copy(pos); return;
+    }
+    if (stepBabyBehavior(this, m, dt)) return;
     const prevMoved = m.moved;
     if (m.animal && audio && playerPos && !m.launch) {
       m.voiceT = (m.voiceT ?? (4 + (m.phase % 10))) - dt;
@@ -245,15 +248,14 @@ export class FreeplayPopulation {
         launch.from.z + (launch.target.z - launch.from.z) * t);
       rig.group.rotation.z = Math.sin(t * Math.PI) * Math.PI * 2 * launch.spin;
       if (t === 1) {
-        const landing = nearbySurface(this.world, pos.x, pos.z);
-        if (landing) { pos.set(landing.x, landing.y, landing.z); m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true; m.recovery = 1.5; m.launch = null; }
+        const l = nearbySurface(this.world, pos.x, pos.z);
+        if (l) { pos.set(l.x, l.y, l.z); m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true; m.recovery = 1.5; m.launch = null; }
       }
     } else {
       unstick(this.world, m);
       if (pos.y < 1) {
-        const nearby = nearbySurface(this.world, pos.x, pos.z);
-        if (nearby) { pos.set(nearby.x, nearby.y, nearby.z); m.vel.y = 0; m.onGround = true; }
-        else rig.group.visible = false;
+        const n = nearbySurface(this.world, pos.x, pos.z);
+        if (n) { pos.set(n.x, n.y, n.z); m.vel.y = 0; m.onGround = true; } else rig.group.visible = false;
       } else {
         m.recovery = Math.max(0, m.recovery - dt);
         if (m.recovery) stepGroundedMob(this.world, m, 0, 0, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
@@ -261,20 +263,21 @@ export class FreeplayPopulation {
       }
       rig.group.rotation.z = m.recovery ? Math.sin(m.recovery * 10) * .1 : 0;
     }
-    const moving = m.moved > prevMoved + 0.001;
-    const stride = m.launch ? Math.sin(this.clock * 16) * .75 : moving ? Math.sin(m.moved * 4.5) * .42 : 0;
-    rig.legs.forEach((leg, i) => { leg.rotation.x = stride * (i % 2 ? 1 : -1); });
+    stepExpressionsAndReactions(m, dt, this.clock);
+    const moving = m.moved > prevMoved + 0.001, stride = m.launch ? Math.sin(this.clock * 16) * .75 : moving ? Math.sin(m.moved * 4.5) * .42 : 0;
+    rig.legs.forEach((leg, i) => { if (leg) leg.rotation.x = stride * (i % 2 ? 1 : -1); });
     if (rig.riderBody) rig.riderBody.position.y = 0.92 + (moving ? Math.abs(Math.sin(m.moved * 4.5)) * 0.07 : 0);
-    rig.group.rotation.y = m.yaw;
-    rig.group.position.copy(pos);
+    rig.group.rotation.y = m.yaw; rig.group.position.copy(pos);
   }
 
-  pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers(), origin, dir, maxDist); }
-  nearestTalkable(playerPos, camDir = null, maxDist = 16) { return findNearestTalkable(this.allMembers(), playerPos, camDir, maxDist); }
+  pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers().filter(m => !m.spawner), origin, dir, maxDist); }
+  nearestTalkable(playerPos, camDir = null, maxDist = 16) { return findNearestTalkable(this.allMembers().filter(m => !m.spawner), playerPos, camDir, maxDist); }
 
   update(dt, playerPos, audio = null, playerYaw = 0) {
     if (this.disposed || !playerPos || !Number.isFinite(dt) || dt < 0) return;
     dt = Math.min(dt, .1); this.clock += dt; this.refresh -= dt; this.socialScan -= dt;
+    stepDailyOutfits(this);
+    stepPenSpawners(this, dt);
     if (this.refresh <= 0) { this.refreshVisible(playerPos); this.refresh = .75; }
     if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; }
     for (const m of this.allMembers()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
@@ -282,17 +285,11 @@ export class FreeplayPopulation {
 
   stats() {
     const all = this.allMembers();
-    return {
-      active: all.filter(m => m.rig).length, total: all.length,
-      custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY,
-    };
+    return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY };
   }
-
   dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
+    if (this.disposed) return; this.disposed = true;
     for (const m of this.allMembers()) if (m.rig) { this.models.release(m.rig); m.rig = null; }
-    this.custom.clear();
-    this.scene.remove(this.group); this.models.dispose(); this.seen.clear();
+    this.custom.clear(); this.penAnimals.length = 0; this.scene.remove(this.group); this.models.dispose(); this.seen.clear();
   }
 }

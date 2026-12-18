@@ -1,28 +1,42 @@
-// Free Play NPC speech bubbles + live <=4B LLM dialogue via centralized src/npcSpeech.js.
+// Free Play NPC speech bubbles, real spoken voices, live <=4B LLM dialogue,
+// emotional reactions (smile/frown/grumpy-until-apology/laugh/surprised/huff),
+// surprise lines, and personality-aware neighbour conversations.
 import { talkGeneric } from '../npc.js';
 import { createSpeechBubbleSprite, describeSurroundings, buildDialogueContext } from '../npcSpeech.js';
 import { npcRoleById, fallbackRemark } from './npc-catalogue.js';
+import { classifyPlayerMessage, analyzePersonality, personalitiesClash } from './npc-profile.js';
+import { applyNpcExpression } from './npc-expressions.js';
+import { FreeplayNpcVoice } from './npc-voice.js';
+import { SURPRISE_ASIDES, profileSummary, smartLocalReply } from './npc-replies.js';
 
 export class FreeplayNpcChat {
   constructor(game) {
     this.game = game;
-    this.bubbles = new Map();       // member.id -> { sprite, tex, mat, ttl }
-    this.histories = new Map();     // member.id -> [{ who, text }]
+    this.bubbles = new Map();
+    this.histories = new Map();
+    this.voice = new FreeplayNpcVoice(game);
     this.banterBusy = false;
     this.banterCool = 8;
     this.activeMember = null;
     this.brainFailedUntil = 0;
   }
 
-  speak(member, text, seconds = 5.5) {
+  speak(member, text, seconds = 5.5, { speakVoice = false, priority = false } = {}) {
     if (!member?.rig || !text) return;
     this.clearBubble(member.id);
     const bubble = createSpeechBubbleSprite(text);
     if (!bubble) return;
     const spec = npcRoleById(member.role);
-    bubble.sprite.position.set(0, spec?.mounted ? 3.55 : member.role === 'child' ? 2.15 : 2.65, 0);
+    const ag = member.profile?.ageGroup;
+    const y = spec?.mounted ? 3.55 : ag === 'baby' ? 1.55 : ag === 'child' || member.role === 'child' ? 2.15 : 2.65;
+    bubble.sprite.position.set(0, y, 0);
     member.rig.group.add(bubble.sprite);
     this.bubbles.set(member.id, { ...bubble, ttl: seconds });
+    if (speakVoice) {
+      const pPos = this.game?.player?.pos;
+      const dist = pPos && member.pos ? Math.hypot(member.pos.x - pPos.x, member.pos.z - pPos.z) : 0;
+      this.voice.speak(member, text, { priority, distance: dist });
+    }
   }
 
   clearBubble(id) {
@@ -36,39 +50,90 @@ export class FreeplayNpcChat {
 
   surroundings(pos) { return describeSurroundings(this.game.world, pos); }
 
+  _applyReaction(member, cls) {
+    if (cls.tone === 'unkind') {
+      member.mood = 'grumpy';
+      member.expression = 'frown';
+      member.exprTimer = 0; // stays grumpy until apology / kindness!
+      if (cls.huff) {
+        member.huffTimer = 6.5;
+        const pPos = this.game?.player?.pos;
+        if (pPos && member.pos) {
+          const dx = member.pos.x - pPos.x, dz = member.pos.z - pPos.z;
+          const len = Math.hypot(dx, dz) || 1;
+          member.huffDir = { x: dx / len, z: dz / len };
+          member.goal = null; member.state = 'stroll'; member.talking = false;
+        }
+      }
+    } else if (cls.tone === 'apology' || cls.tone === 'kind') {
+      member.mood = 'happy'; member.expression = 'smile'; member.exprTimer = 14; member.huffTimer = 0;
+    } else if (cls.tone === 'funny') {
+      if (member.mood === 'grumpy') member.mood = 'happy';
+      member.expression = 'laugh'; member.exprTimer = 7;
+    } else if (cls.tone === 'surprise') {
+      member.expression = 'surprised'; member.exprTimer = 5.5;
+    } else if (member.mood !== 'grumpy') {
+      member.expression = 'smile'; member.exprTimer = 6;
+    }
+    if (member.rig) applyNpcExpression(member.rig, member.expression);
+  }
+
   async reply(member, message, playerName) {
     const role = member.role || 'villager';
     const spec = npcRoleById(role);
     const name = member.name || spec?.name || 'Villager';
     const speaker = playerName || 'Visitor';
+    const clock = this.game.population?.clock || 0;
+    const wasGrumpy = member.mood === 'grumpy';
+    const cls = classifyPlayerMessage(message);
+    this._applyReaction(member, cls);
+
     const hist = this.histories.get(member.id) || [];
     const last = hist[hist.length - 1];
     const alreadyLogged = last && last.who === speaker && last.text === message;
     const prior = alreadyLogged ? hist.slice(0, -1) : hist;
     const recent = prior.slice(-4).map(h => `${h.who}: ${h.text}`).join('\n');
-    const activity = member.recovery > 0 ? 'just recovered from a big cartoon blast'
-      : spec?.mounted ? 'riding a moorland pony down the town lanes'
-      : member.state === 'social' ? 'chatting with a neighbour in town'
-      : 'strolling around the town';
-    const era = spec?.viking ? 'viking' : '1900';
-    const ctx = buildDialogueContext({ name, role, surroundings: this.surroundings(member.pos), activity, era, recent });
 
+    const localAns = smartLocalReply(
+      { ...member, mood: wasGrumpy && cls.tone !== 'apology' && cls.tone !== 'kind' ? 'grumpy' : member.mood },
+      message, cls, clock
+    );
     let text = '';
-    const canTryBrain = Date.now() > this.brainFailedUntil;
-    if (canTryBrain) {
+    const canTryBrain = Date.now() > this.brainFailedUntil && member.profile?.ageGroup !== 'baby';
+    if (canTryBrain && !(wasGrumpy && cls.tone === 'neutral') && !cls.huff) {
+      const activity = member.currentActivity || (member.recovery > 0 ? 'just recovered from a big cartoon blast' : 'strolling around the town');
+      const era = spec?.viking ? 'viking' : '1900';
+      const extra = profileSummary(member, clock);
+      const moodHint = cls.tone === 'unkind' ? 'Someone just said something unkind — react grumpily.'
+        : cls.tone === 'apology' ? 'Someone apologised — forgive them warmly and smile.'
+        : cls.tone === 'funny' ? 'React laughing cheerfully!'
+        : cls.tone === 'surprise' ? 'React with genuine surprise!'
+        : cls.isQuestion ? 'Answer their question directly using your details.' : '';
+      const ctx = [
+        buildDialogueContext({ name, role, surroundings: this.surroundings(member.pos), activity, era, recent }),
+        extra ? `About you: ${extra}.` : '', moodHint,
+      ].filter(Boolean).join('\n');
       try {
-        const res = await talkGeneric({ name, role, village: 'our town', mood: 'cheerful', era }, message, speaker, ctx, era);
+        const res = await talkGeneric({ name, role, village: 'our town', mood: member.mood || 'cheerful', era }, message, speaker, ctx, era);
         if (res && typeof res.reply === 'string' && res.reply.trim()) text = res.reply.trim();
       } catch {
         this.brainFailedUntil = Date.now() + 15000;
       }
     }
-    if (!text) text = fallbackRemark(role, Math.random, member.recovery > 0);
+    if (!text) text = localAns || fallbackRemark(role, Math.random, member.recovery > 0);
+
+    const traits = analyzePersonality(member.profile?.personality);
+    const surpriseRate = member.profile?.ageGroup === 'baby' ? 0 : (0.12 + traits.cheeky * 0.16);
+    if (cls.tone !== 'unkind' && cls.tone !== 'apology' && !cls.isQuestion && Math.random() < surpriseRate) {
+      const aside = SURPRISE_ASIDES[Math.floor(Math.random() * SURPRISE_ASIDES.length)];
+      text = `${text} ${aside}`.slice(0, 180);
+    }
+
     if (!alreadyLogged) hist.push({ who: speaker, text: message });
     hist.push({ who: name, text });
     if (hist.length > 8) hist.splice(0, hist.length - 8);
     this.histories.set(member.id, hist);
-    this.speak(member, text, 6.5);
+    this.speak(member, text, 6.5, { speakVoice: true, priority: true });
     return text;
   }
 
@@ -77,37 +142,48 @@ export class FreeplayNpcChat {
     this.banterBusy = true;
     try {
       const nameA = a.name || 'Neighbour', nameB = b.name || 'Neighbour';
-      const canTryBrain = Date.now() > this.brainFailedUntil;
+      const clash = personalitiesClash(a.profile?.personality, b.profile?.personality);
+      const canTryBrain = Date.now() > this.brainFailedUntil && a.profile?.ageGroup !== 'baby' && b.profile?.ageGroup !== 'baby';
       let lineA = '', lineB = '';
       if (canTryBrain) {
         try {
+          const tone = clash ? 'Have a funny, family-friendly minor disagreement because your personalities clash.' : 'Say ONE brief friendly sentence.';
           const r1 = await talkGeneric(
-            { name: nameA, role: a.role, village: 'our town', mood: 'cheerful' },
-            `You meet ${nameB} the ${b.role} on the street.`, null,
-            `You are ${nameA} (${a.role}) meeting ${nameB} (${b.role}) in ${this.surroundings(a.pos)}. Say ONE brief friendly sentence. No asterisks.`
+            { name: nameA, role: a.role, village: 'our town', mood: clash ? 'grumpy' : 'cheerful' },
+            `You meet ${nameB} on the street.`, null,
+            `You are ${nameA} (${profileSummary(a, this.game.population?.clock)}). Meeting ${nameB}. ${tone} No asterisks.`
           );
           lineA = r1?.reply?.trim() || '';
         } catch { this.brainFailedUntil = Date.now() + 20000; }
       }
-      if (!lineA) lineA = fallbackRemark(a.role, Math.random);
-      this.speak(a, lineA, 4.8);
-      await new Promise(r => setTimeout(r, 2200));
+      if (!lineA) {
+        lineA = clash
+          ? `Honestly ${nameB}, must you always be so loud round my lane?`
+          : (a.profile?.hobby ? `Hey ${nameB}! Been busy with ${a.profile.hobby} today!` : fallbackRemark(a.role, Math.random));
+      }
+      if (clash) { a.expression = 'frown'; a.exprTimer = 5; applyNpcExpression(a.rig, 'frown'); }
+      this.speak(a, lineA, 4.8, { speakVoice: true });
+      await new Promise(r => setTimeout(r, 2400));
       if (!this.game.active || !b.rig) return;
       if (canTryBrain && Date.now() > this.brainFailedUntil) {
         try {
+          const tone = clash ? 'Reply with a funny, cheekily dramatic comeback (family-friendly).' : 'Reply in ONE brief cheerful sentence.';
           const r2 = await talkGeneric(
-            { name: nameB, role: b.role, village: 'our town', mood: 'cheerful' },
+            { name: nameB, role: b.role, village: 'our town', mood: clash ? 'cheeky' : 'cheerful' },
             lineA, null,
-            `You are ${nameB} (${b.role}). ${nameA} just said: "${lineA}". Reply in ONE brief cheerful sentence. No asterisks.`
+            `You are ${nameB} (${profileSummary(b, this.game.population?.clock)}). ${nameA} just said: "${lineA}". ${tone} No asterisks.`
           );
           lineB = r2?.reply?.trim() || '';
         } catch { this.brainFailedUntil = Date.now() + 20000; }
       }
-      if (!lineB) lineB = fallbackRemark(b.role, Math.random);
-      this.speak(b, lineB, 4.8);
+      if (!lineB) {
+        lineB = clash ? `Oh cheer up, ${nameA}! You need to laugh a bit more!` : `Lovely seeing you, ${nameA}! This village is the best!`;
+      }
+      b.expression = clash ? 'laugh' : 'smile'; b.exprTimer = 5; applyNpcExpression(b.rig, b.expression);
+      this.speak(b, lineB, 4.8, { speakVoice: true });
     } finally {
       this.banterBusy = false;
-      this.banterCool = 20 + Math.random() * 14;
+      this.banterCool = 16 + Math.random() * 12;
     }
   }
 
@@ -121,8 +197,8 @@ export class FreeplayNpcChat {
     const pop = this.game.population;
     if (!pop) return;
     for (const m of pop.allMembers()) {
-      if (!m.rig || !m.pos || m.animal || m.state !== 'social' || !m.partner || m.partner.animal) continue;
-      if (Math.hypot(m.pos.x - playerPos.x, m.pos.z - playerPos.z) < 20) {
+      if (!m.rig || !m.pos || m.animal || m.spawner || m.state !== 'social' || !m.partner || m.partner.animal) continue;
+      if (Math.hypot(m.pos.x - playerPos.x, m.pos.z - playerPos.z) < 22) {
         this.banter(m, m.partner);
         break;
       }
@@ -130,6 +206,7 @@ export class FreeplayNpcChat {
   }
 
   dispose() {
+    this.voice.dispose();
     for (const id of [...this.bubbles.keys()]) this.clearBubble(id);
     this.histories.clear();
   }
