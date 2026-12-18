@@ -937,7 +937,16 @@ export function buildChunkMeshes(world, chunk) {
         if (isCutout(id)) {
           const uvr = tileUV(def.tex.t);
           const [u0, v0, u1, v1] = uvr;
-          if (id === B.TORCH || id === B.SIGNPOST || id === B.HOME_FLAG) {
+          if (def.doorOpen) {
+            // Swung-open wooden cottage door: thin upright slab tucked against one doorway jamb
+            const cl = hasLampField ? lampAt(lx, y, lz) : 0;
+            const alongX = isSolid(get(lx - 1, y, lz)) || isSolid(get(lx + 1, y, lz));
+            const exp = exposedAt(lx, y, lz);
+            const q = alongX
+              ? [[lx + 0.08, y, lz, 0, 0], [lx + 0.08, y, lz + 1, 1, 0], [lx + 0.08, y + 1, lz, 0, 1], [lx + 0.08, y + 1, lz + 1, 1, 1]]
+              : [[lx, y, lz + 0.08, 0, 0], [lx + 1, y, lz + 0.08, 1, 0], [lx, y + 1, lz + 0.08, 0, 1], [lx + 1, y + 1, lz + 0.08, 1, 1]];
+            cutout.quad(q, [0, 1, 0], [u0, v0, u1, v1], [3, 3, 3, 3], 0.92, exp, 0, null, null, null, 0, 0, 0, cl);
+          } else if (id === B.TORCH || id === B.SIGNPOST || id === B.HOME_FLAG) {
             // structural cutouts stay centred + upright (a torch/signpost/flag shouldn't lean)
             const cl = hasLampField ? lampAt(lx, y, lz) : 0;
             for (const [ax, az, bx, bz] of [[0.15, 0.15, 0.85, 0.85], [0.85, 0.15, 0.15, 0.85]]) {

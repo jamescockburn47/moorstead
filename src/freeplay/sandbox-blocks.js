@@ -21,7 +21,12 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 223, tile: 143, name: 'Magma rock', cat: 'active', light: true, description: 'Cracked volcanic basalt pulsing with bright molten veins.' },
   { id: 224, tile: 144, name: 'Obsidian', cat: 'treasure', description: 'Deep purple-black volcanic glass stone for dark fortresses.' },
   { id: 225, tile: 145, name: 'Crystal glow', cat: 'treasure', light: true, description: 'Luminous stained-crystal lantern block that bathes builds in warm light.' },
+  { id: 226, tile: 146, name: 'Wooden door', cat: 'active', door: true, doorOpen: false, description: 'Real cottage door! Place once for a 2-block door. Click to open or close — villagers open and close it too!' },
+  { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
 ].map(Object.freeze));
+
+export const DOOR_CLOSED_ID = 226;
+export const DOOR_OPEN_ID = 227;
 
 const byId = new Map(SANDBOX_BLOCKS.map(r => [r.id, r]));
 const painted = new WeakSet(), icons = new Map();
@@ -30,8 +35,9 @@ const PAYLOAD = 16;
 export function registerSandboxBlocks() {
   for (const row of SANDBOX_BLOCKS) if (!BLOCKS[row.id]) {
     BLOCKS[row.id] = Object.freeze({
-      name: row.name, kind: 'solid', hard: 0.4, tool: 'pick', drop: row.id,
+      name: row.name, kind: row.kind || 'solid', hard: 0.4, tool: row.door ? 'axe' : 'pick', drop: row.door ? DOOR_CLOSED_ID : row.id,
       ...(row.light ? { light: true } : {}),
+      ...(row.door ? { door: true, doorOpen: !!row.doorOpen } : {}),
       tex: Object.freeze({ t: row.tile, s: row.tile, b: row.tile }),
       freeplaySandbox: true,
     });
@@ -131,10 +137,19 @@ export function sandboxTilePixels(id) {
     rect(0, 0, 16, 16, 0x1a1224); frame(0, 0x0e0814);
     for (let i = 0; i < 10; i++) { dot(2 + i, 12 - i, 0x4b2f6e); dot(4 + i, 13 - i, 0x311d4a); }
     dot(4, 4, 0x7b52ad); dot(11, 10, 0x6a4399);
-  } else { // 225 Crystal glow
+  } else if (id === 225) { // 225 Crystal glow
     rect(0, 0, 16, 16, 0xffe89e); frame(0, 0xc98a2e); frame(1, 0xfff5c8);
     rect(4, 4, 8, 8, 0xffffff);
     for (let i = 2; i < 14; i++) { dot(i, i, 0xffe07a); dot(15 - i, i, 0xffe07a); }
+  } else { // 226 / 227 Wooden cottage door (oak panels, iron hinges, gleaming brass knob)
+    rect(0, 0, 16, 16, 0x7c502b); frame(0, 0x452a14); frame(1, 0x633d1f);
+    for (let x = 2; x < 14; x += 3) rect(x, 2, 1, 12, 0x5c381b);
+    // Recessed oak panels
+    rect(3, 3, 4, 4, 0x916036); rect(9, 3, 4, 4, 0x916036);
+    rect(3, 9, 4, 4, 0x916036); rect(9, 9, 4, 4, 0x916036);
+    // Iron hinges on left edge + gleaming brass handle on right
+    rect(1, 3, 2, 2, 0x2b2d30); rect(1, 11, 2, 2, 0x2b2d30);
+    rect(12, 7, 2, 2, 0xf2c95c); dot(12, 7, 0xfff1a8);
   }
   return px;
 }

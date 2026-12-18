@@ -14,6 +14,12 @@ import {
 } from '../src/freeplay/npc-profile.js';
 import { FreeplayNpcChat } from '../src/freeplay/npc-chat.js';
 import { FreeplayNpcVoice } from '../src/freeplay/npc-voice.js';
+import { registerSandboxBlocks, DOOR_CLOSED_ID, DOOR_OPEN_ID } from '../src/freeplay/sandbox-blocks.js';
+import { placeDoorEdits, toggleDoorEdits, breakDoorEdits, NpcDoorController } from '../src/freeplay/doors.js';
+import { hasRoofAbove, findVoxelPath, senseNpcEnvironment } from '../src/freeplay/npc-pathfind.js';
+import { resolveAiGoal } from '../src/freeplay/npc-ai-mind.js';
+
+registerSandboxBlocks();
 
 assert.ok(NPC_CATALOGUE.length >= 20, 'catalogue offers town folk, knight, animals, and pen spawners');
 assert.ok(NPC_CATALOGUE.some(r => r.id === 'rider' && r.mounted), 'includes mounted horse rider');
@@ -143,14 +149,69 @@ assert.equal(daisy.expression, 'laugh');
 await chat.reply(daisy, 'Boo! Surprise!', 'Henry');
 assert.equal(daisy.expression, 'surprised');
 
-// Voice parameters differentiate baby/child/adult/elderly and boy/girl
+// Voice defaults to speech bubbles only (enabled === false), while voice params still differentiate ages
 const voice = new FreeplayNpcVoice({ settings: { muted: true } });
+assert.equal(voice.enabled, false, 'speech bubbles only by default');
 assert.ok(voice.voiceParams(baby).pitch > voice.voiceParams(daisy).pitch, 'baby voice is higher pitched than child');
 assert.ok(voice.voiceParams(daisy).pitch > voice.voiceParams(pop.custom.get('11223344556677889900aabbccddeeff')).pitch, 'child voice is higher pitched than adult');
+
+// Interactive 2-block Wooden Doors + 3D Voxel A* pathfinding in & out of a real walled house!
+const houseCells = new Map();
+const hKey = (x, y, z) => `${x},${y},${z}`;
+const houseWorld = {
+  isLoaded: () => true,
+  getBlock: (x, y, z) => {
+    const ov = houseCells.get(hKey(x, y, z));
+    if (ov !== undefined) return ov;
+    return y <= 30 ? B.STONE : B.AIR;
+  },
+  applyEdits(edits) { for (const [x, y, z, id] of edits) houseCells.set(hKey(x, y, z), id); },
+};
+// Build a 5x5 walled house (x=10..14, z=10..14, floor y=30, walls y=31..33, roof y=34) with ONE closed door at (12, 31..32, 10)
+for (let x = 10; x <= 14; x++) for (let z = 10; z <= 14; z++) {
+  houseCells.set(hKey(x, 34, z), B.PLANKS);
+  if (x === 10 || x === 14 || z === 10 || z === 14) {
+    for (let y = 31; y <= 33; y++) houseCells.set(hKey(x, y, z), B.STONEBRICK);
+  }
+}
+houseCells.set(hKey(12, 31, 10), B.AIR); houseCells.set(hKey(12, 32, 10), B.AIR);
+const placedDoor = placeDoorEdits(houseWorld, 12, 31, 10);
+assert.equal(placedDoor.length, 2, 'placing a wooden door creates a full 2-block door');
+houseWorld.applyEdits(placedDoor);
+assert.equal(houseWorld.getBlock(12, 31, 10), DOOR_CLOSED_ID);
+assert.equal(houseWorld.getBlock(12, 32, 10), DOOR_CLOSED_ID);
+const toggled = toggleDoorEdits(houseWorld, 12, 31, 10);
+assert.equal(toggled.opened, true);
+assert.equal(toggled.edits.length, 2);
+assert.equal(breakDoorEdits(houseWorld, 12, 32, 10).length, 2, 'breaking top half removes full 2-block door');
+
+assert.equal(hasRoofAbove(houseWorld, 12, 31, 12), true, 'inside of house is detected as indoors');
+assert.equal(hasRoofAbove(houseWorld, 12, 31, 7), false, 'outside yard is detected as outdoors');
+const pathIn = findVoxelPath(houseWorld, { x: 12.5, y: 31, z: 7.5 }, { x: 12.5, y: 31, z: 12.5 }, { allowDoors: true });
+assert.ok(pathIn && pathIn.some(pt => Math.floor(pt.x) === 12 && Math.floor(pt.z) === 10), 'A* routes villager through the closed wooden door into the house');
+const animalPath = findVoxelPath(houseWorld, { x: 12.5, y: 31, z: 7.5 }, { x: 12.5, y: 31, z: 12.5 }, { allowDoors: false });
+assert.ok(!animalPath || !animalPath.some(pt => Math.floor(pt.x) === 12 && Math.floor(pt.z) === 12), 'animals cannot route through closed wooden doors');
+
+const envOut = senseNpcEnvironment(houseWorld, { pos: { x: 12.5, y: 31, z: 7.5 }, home: { x: 12.5, y: 31, z: 12.5 }, profile: customProfile }, [], null);
+assert.ok(envOut.options.includes('go_inside_home'), 'sensed options include go_inside_home when outside a house');
+const resolvedIn = resolveAiGoal(houseWorld, { pos: { x: 12.5, y: 31, z: 7.5 }, home: { x: 12.5, y: 31, z: 12.5 }, profile: customProfile }, envOut, 'go_inside_home');
+assert.ok(resolvedIn && resolvedIn.target, 'AI decision go_inside_home resolves to indoor target');
+
+// Door controller opens closed door for villager and closes it automatically once villager walks clear
+const fakeGame = { world: houseWorld, elapsed: 10, population: { allMembers: () => [] }, player: { pos: { x: 0, y: 31, z: 0 } } };
+const doorCtrl = new NpcDoorController(fakeGame);
+assert.equal(doorCtrl.openForNpc(12, 31, 10), true);
+assert.equal(houseWorld.getBlock(12, 31, 10), DOOR_OPEN_ID);
+assert.equal(houseWorld.getBlock(12, 32, 10), DOOR_OPEN_ID);
+fakeGame.elapsed = 14;
+doorCtrl.update();
+assert.equal(houseWorld.getBlock(12, 31, 10), DOOR_CLOSED_ID, 'villager door automatically closes once doorway is clear');
+assert.equal(houseWorld.getBlock(12, 32, 10), DOOR_CLOSED_ID);
+doorCtrl.dispose();
 
 const near = pop.nearestTalkable(player, { x: 0, z: -1 }, 10);
 assert.ok(near && !near.spawner, 'nearestTalkable locates nearby town NPC and skips spawners');
 chat.dispose();
 pop.dispose();
 assert.equal(scene.children.length, 0, 'clean scene disposal');
-console.log('Free-play NPCs: PASS (custom creator profiles, routines, surprises, expressions, grumpy-until-apology, voices, baby carrying, pen spawners, knight, legacy fallback, clean disposal).');
+console.log('Free-play NPCs: PASS (custom creator, interactive 2-block doors, 3D A* house pathfinding, AI decisions, speech bubbles, expressions, babies, pen spawners, clean disposal).');

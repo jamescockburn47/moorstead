@@ -27,6 +27,8 @@ import { FreeplayHomeBase } from './home-base.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
+import { FreeplayNpcAiMind } from './npc-ai-mind.js';
+import { NpcDoorController, isDoorBlock, isClosedDoor } from './doors.js';
 import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
 import { rememberLocalProfile, normalizeProfile } from './npc-profile.js';
 
@@ -41,6 +43,7 @@ export class FreeplayGame {
     this.atlas=getMaterials()?.opaque.map||initMaterials();
     paintFutureAtlas(this.atlas);
     paintSandboxAtlas(this.atlas);
+    paintSandboxAtlas(getMaterials()?.cutout?.map);
     this.world=new FreeplayWorld(this.scene,FREEPLAY.seed);this.world.renderDist=settings.plain?4:6;
     this.player=new Player(this.world);this.player.creative=true;this.player.god=true;this.player.fatigue=0;
     this.player.name=connection.auth.name;this.player.pitch=-.22;this.home();
@@ -54,8 +57,10 @@ export class FreeplayGame {
     this.horizon=new HorizonSkirt(this.scene,this.world.gen.geo);
     this.underwater=new UnderwaterLayer(this.scene,this.world,this.world.gen.geo,{plain:!!settings.plain});
     this._uwState={blend:0,color:new THREE.Color()};this._talkDir=new THREE.Vector3();
-    this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);
+    this.doors=new NpcDoorController(this);
+    this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);
     this.npcChat=new FreeplayNpcChat(this);
+    this.npcAi=new FreeplayNpcAiMind(this);
     this.peers=new FreeplayPeers(this.scene,'a'+connection.auth.acct);
     this.map=new FreeplayMap(this);
     this.input=new FreeplayInput(this,ui.canvas,ui.root);this.actions=new FreeplayActions(this);
@@ -136,7 +141,7 @@ export class FreeplayGame {
         if(transfer.actor===this.player.name)this.waterSync?.seedFromBlast(transfer.center,bomb.radius,bomb.depth);
       }
     }
-    if(transfer.replace){this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed);this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
+    if(transfer.replace){this.doors.dispose();this.npcAi.dispose();this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
     else{
       this.population.apply(transfer);
       this.ui.message(transfer.snapshot?'The moor is yours. Build, populate a town, fly or choose a bomb.':transfer.kind==='npc-spawn'?'New townsperson moved in!':transfer.kind==='npc-remove'?'Townsperson sent on their way.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
@@ -219,14 +224,16 @@ export class FreeplayGame {
         this.audio.update(dt,{windiness:Math.min(1,Math.max(0,(p.pos.y-26)/24)),season:this.season,nearWater:nearRiver,onCoast:coast,underwater:this._uwState.blend>0.35});
       }
       if(this.population?.group)this.population.group.visible=centerReady;
-      if(!this.applying){this.scenery.update(dt);this.population.update(dt,p.pos,this.audio,p.yaw);this.npcChat.update(dt,p.pos);}
+      if(!this.applying){this.scenery.update(dt);this.doors.update();this.population.update(dt,p.pos,this.audio,p.yaw);this.npcAi.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
       if(this.ui.talk&&!this.paused){
         this.camera.getWorldDirection(this._talkDir);
         const aimed=this.actions?.aimedNpc?.(18);
         const near=aimed||this.population.nearestTalkable(p.pos,this._talkDir,16);
+        const hit=this.actions?.hit;
+        const hitDoor=hit&&isDoorBlock(this.world.getBlock(hit.x,hit.y,hit.z));
         this.ui.talk.hidden=!near;
         if(near)this.ui.talk.textContent='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';
-        if(this.ui.talkHint)this.ui.talkHint.textContent=aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
+        if(this.ui.talkHint)this.ui.talkHint.textContent=hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?'🚪 Click / Place to open door':'🚪 Click / Place to close door'):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
       }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
       this.renderer.render(this.scene,this.camera);
@@ -247,6 +254,6 @@ export class FreeplayGame {
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcChat.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

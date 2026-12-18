@@ -68,7 +68,7 @@ export function renderBuildCatalogue(ui, parent) {
   const grid = el('div', 'fp-catalogue', null, parent);
 
   const allBlocks = [
-    ...SANDBOX_BLOCKS.map(b => ({ ...b, group: b.cat === 'active' ? 'active' : 'viking' })),
+    ...SANDBOX_BLOCKS.filter(b => !b.hidden).map(b => ({ ...b, group: b.cat === 'active' ? 'active' : 'viking' })),
     ...FUTURE_BLOCKS.map(b => ({ ...b, group: 'future' })),
     ...BLOCK_CATALOGUE.map(b => ({ ...b, group: 'classic' })),
   ];

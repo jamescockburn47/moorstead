@@ -50,13 +50,6 @@ export function renderTalkPanel(parent, game, member) {
   element('p', 'fp-chat-sub', `${npcName} · ${roleLabel}${ageInfo}`, meta);
   const moodLine = element('p', 'fp-talk-mood', '', meta);
 
-  const voiceBtn = button(topBar, game.npcChat.voice?.enabled ? '🔊 Voice: On' : '🔇 Voice: Off', () => {
-    if (!game.npcChat.voice) return;
-    game.npcChat.voice.enabled = !game.npcChat.voice.enabled;
-    if (!game.npcChat.voice.enabled) game.npcChat.voice.stop();
-    voiceBtn.textContent = game.npcChat.voice.enabled ? '🔊 Voice: On' : '🔇 Voice: Off';
-  }, 'fp-voice-btn');
-
   const updateMood = () => {
     const key = member.huffTimer > 0 ? 'huff' : (member.expression || (member.mood === 'grumpy' ? 'frown' : 'neutral'));
     const act = member.currentActivity ? ` · ${member.currentActivity}` : '';

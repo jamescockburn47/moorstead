@@ -99,6 +99,15 @@ export function talkGeneric(persona, message, playerName, context, era = null) {
   });
 }
 
+// Small local AI model autonomous decision call for Free Play villagers.
+export function decideNpcAction(payload) {
+  return req('/api/npc/decide', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }, 12000);
+}
+
 // Tell the brain about a completed trade so the vendor remembers the specific
 // deal and can bring it up later. Best-effort, fire-and-forget: a failure here
 // must never affect the trade the player just made.

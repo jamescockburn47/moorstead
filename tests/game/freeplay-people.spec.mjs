@@ -84,5 +84,11 @@ test('people creator: routines, village map home, age/parents, personality, anim
   await expect(page.getByRole('button', { name: /Place Pen Spawner/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('people-animals-pens.png') });
 
+  // Build menu includes Wooden door (and hides internal open-door state)
+  await page.getByRole('button', { name: 'Back to play', exact: true }).click();
+  await page.getByRole('button', { name: 'Build', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Wooden door', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Wooden door (open)', exact: true })).toHaveCount(0);
+
   expect(errors).toEqual([]);
 });

@@ -15,6 +15,7 @@ import {
   pickSmartGoal, stepBabyBehavior, stepDailyOutfits,
   stepPenSpawners, stepExpressionsAndReactions, scanSocialPairs,
 } from './npc-brain.js';
+import { findVoxelPath } from './npc-pathfind.js';
 import { pickNpc, findNearestTalkable } from './npc-pick.js';
 
 const CAPACITY = 64, RANGE = 130;
@@ -38,8 +39,8 @@ function bodyDims(spec, profile = null) {
 }
 
 export class FreeplayPopulation {
-  constructor(scene, world, seed) {
-    this.scene = scene; this.world = world; this.models = new PopulationModels();
+  constructor(scene, world, seed, doors = null) {
+    this.scene = scene; this.world = world; this.doors = doors; this.models = new PopulationModels();
     this.group = new THREE.Group(); this.group.name = 'freeplay-population'; scene.add(this.group);
     this.clock = 0; this.refresh = 0; this.socialScan = 0; this.disposed = false;
     this._lastOutfitDay = 1; this._spawnerTick = 1.5;
@@ -146,13 +147,11 @@ export class FreeplayPopulation {
       const random = mulberry32(strSeed(`${event.id}:${m.id}`));
       const angle = Math.hypot(dx, dz) < .1 ? m.phase : Math.atan2(dz, dx);
       const distance = event.radius * (1.03 + random() * .25) + 3;
-      const target = nearbySurface(this.world, event.x + Math.cos(angle) * distance, event.z + Math.sin(angle) * distance)
-        || nearbySurface(this.world, m.pos.x, m.pos.z);
+      const target = nearbySurface(this.world, event.x + Math.cos(angle) * distance, event.z + Math.sin(angle) * distance) || nearbySurface(this.world, m.pos.x, m.pos.z);
       if (!target) continue;
-      m.launch = { from: m.pos.clone(), target, age: 0, duration: 2 + random(),
-        height: 5 + event.radius * (.3 + random() * .2), spin: random() > .5 ? 1 : -1 };
-      m.recovery = 0; m.partner = null; m.goal = null; m.expression = 'surprised'; m.exprTimer = 5; count++;
-      if (!m.animal && chat && count <= 2) chat.speak(m, fallbackRemark(m.role, random, true), 4.5, { speakVoice: true });
+      m.launch = { from: m.pos.clone(), target, age: 0, duration: 2 + random(), height: 5 + event.radius * (.3 + random() * .2), spin: random() > .5 ? 1 : -1 };
+      m.recovery = 0; m.partner = null; m.goal = null; m.path = null; m.expression = 'surprised'; m.exprTimer = 5; count++;
+      if (!m.animal && chat && count <= 2) chat.speak(m, fallbackRemark(m.role, random, true), 4.5);
     }
     return count;
   }
@@ -195,7 +194,11 @@ export class FreeplayPopulation {
         m.yaw = angleLerp(m.yaw, Math.atan2(playerPos.x - m.pos.x, playerPos.z - m.pos.z), dt * 4);
       }
       if (m.timer <= 0 || m.huffTimer > 0) {
-        m.state = 'stroll'; m.goal = this._pickGoal(m); m.timer = (traits.sleepy > 0.6 ? 5 : 7) + (m.phase % 6);
+        m.state = 'stroll'; m.path = null; m.goal = this._pickGoal(m); m.timer = (traits.sleepy > 0.6 ? 5 : 7) + (m.phase % 6);
+        if (m.goal && !m.animal && m.custom) {
+          const p = findVoxelPath(this.world, m.pos, m.goal, { allowDoors: true, allowWater: !!m.goal.allowWater, maxNodes: 220 });
+          if (p && p.length) { m.path = p; m.goal = { ...p[0], allowWater: !!m.goal.allowWater }; m.timer = 16; }
+        }
       }
       settle(); return;
     }
@@ -205,19 +208,21 @@ export class FreeplayPopulation {
     else if (m.animal && traits.cheeky > 0.65) speed *= 1.3;
     else if (m.animal && traits.sleepy > 0.65) speed *= 0.6;
     m.timer -= dt;
-    if (!m.goal || m.timer <= 0 || Math.hypot(m.goal.x - m.pos.x, m.goal.z - m.pos.z) < 1.35) {
-      m.state = 'pause'; m.goal = null; m.timer = (2.2 + (m.phase % 4.5)) * (traits.sleepy > 0.65 ? 2.1 : traits.cheeky > 0.65 ? 0.55 : 1);
+    if (m.path?.length && m.goal && Math.hypot(m.goal.x - m.pos.x, m.goal.z - m.pos.z) < 0.72) {
+      m.path.shift();
+      m.goal = m.path.length ? { ...m.path[0], allowWater: !!m.goal.allowWater } : null;
+    }
+    if (!m.goal || m.timer <= 0 || (!m.path?.length && Math.hypot(m.goal.x - m.pos.x, m.goal.z - m.pos.z) < 1.35)) {
+      m.state = 'pause'; m.goal = null; m.path = null; m.timer = (2.2 + (m.phase % 4.5)) * (traits.sleepy > 0.65 ? 2.1 : traits.cheeky > 0.65 ? 0.55 : 1);
       settle(); return;
     }
-    const steered = steerAroundObstacles(this.world, m, Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z), {
-      isAnimal: m.animal, climbBuilt: !m.animal, ford: !!m.goal.allowWater, dt,
-    });
-    if (steered.blocked || steered.heading == null) { m.goal = null; m.state = 'pause'; m.timer = 1.5; settle(); return; }
-    const res = stepGroundedMob(this.world, m, Math.sin(steered.heading) * speed, Math.cos(steered.heading) * speed, dt, {
-      isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false,
-    });
+    const wantAng = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z);
+    this.doors?.openAheadForNpc(m, wantAng);
+    const steered = steerAroundObstacles(this.world, m, wantAng, { isAnimal: m.animal, climbBuilt: !m.animal, ford: !!m.goal.allowWater, dt });
+    if (steered.blocked || steered.heading == null) { m.goal = null; m.path = null; m.state = 'pause'; m.timer = 1.5; settle(); return; }
+    const res = stepGroundedMob(this.world, m, Math.sin(steered.heading) * speed, Math.cos(steered.heading) * speed, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
     m.moved += res.moved; m.yaw = angleLerp(m.yaw, steered.heading, dt * 8);
-    if (m._stuckT > 2.0) { m.goal = null; m.state = 'pause'; m.timer = 1.2; m._stuckT = 0; }
+    if (m._stuckT > 2.0) { m.goal = null; m.path = null; m.state = 'pause'; m.timer = 1.2; m._stuckT = 0; }
   }
 
   _scanSocial() { scanSocialPairs(this.allMembers()); }
@@ -272,17 +277,14 @@ export class FreeplayPopulation {
 
   pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers().filter(m => !m.spawner), origin, dir, maxDist); }
   nearestTalkable(playerPos, camDir = null, maxDist = 16) { return findNearestTalkable(this.allMembers().filter(m => !m.spawner), playerPos, camDir, maxDist); }
-
   update(dt, playerPos, audio = null, playerYaw = 0) {
     if (this.disposed || !playerPos || !Number.isFinite(dt) || dt < 0) return;
     dt = Math.min(dt, .1); this.clock += dt; this.refresh -= dt; this.socialScan -= dt;
-    stepDailyOutfits(this);
-    stepPenSpawners(this, dt);
+    stepDailyOutfits(this); stepPenSpawners(this, dt);
     if (this.refresh <= 0) { this.refreshVisible(playerPos); this.refresh = .75; }
     if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; }
     for (const m of this.allMembers()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
   }
-
   stats() {
     const all = this.allMembers();
     return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY };

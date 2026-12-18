@@ -25,7 +25,7 @@ function pickVoice(voices, gender, ageGroup, seed) {
 export class FreeplayNpcVoice {
   constructor(game) {
     this.game = game;
-    this.enabled = true;
+    this.enabled = false; // Speech bubbles only by default
     this.lastSpokenAt = 0;
   }
 

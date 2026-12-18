@@ -5,6 +5,8 @@ import { planWaterFillAfterEdits } from '../waterFlow.js';
 import { collectFelledLogs, collectUnsupportedLeaves } from '../treePhysics.js';
 import { canPlaceBlockAt, appendUnsupportedCutouts } from '../blockRules.js';
 import { resolveInteraction } from '../interactions.js';
+import { DOOR_CLOSED_ID } from './sandbox-blocks.js';
+import { isDoorBlock, placeDoorEdits, breakDoorEdits } from './doors.js';
 import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
 import { WeaponController } from './weapon-effects.js';
@@ -86,7 +88,11 @@ export class FreeplayActions {
     if(this.selected.type==='weapon'&&g.battle?.fire(weaponById(this.selected.id)))return;
     const handled=resolveInteraction({
       tryVehicle:()=>((g.vehicles?.driving||g.vehicles?.selection||this.selected.type==='block')&&g.vehicles?.interact(hit)),
-      tryNpc:()=>{if(g.vehicles?.driving||this.selected.type!=='block')return false;const npc=this.aimedNpc(18);if(!npc)return false;g.openNpcChat(npc);return true;},
+      tryNpc:()=>{
+        if(g.vehicles?.driving||this.selected.type!=='block')return false;
+        if(hit&&isDoorBlock(g.world.getBlock(hit.x,hit.y,hit.z))){return g.doors?.toggleByPlayer(hit.x,hit.y,hit.z)||false;}
+        const npc=this.aimedNpc(18);if(!npc)return false;g.openNpcChat(npc);return true;
+      },
     });
     if(handled)return;
     if(!g.canEdit()||!hit)return;
@@ -115,6 +121,11 @@ export class FreeplayActions {
       g.audio?.place?.();
       return;
     }
+    if(this.selected.id===DOOR_CLOSED_ID){
+      const edits=placeDoorEdits(g.world,x,y,z);
+      if(g.send('edit',{edits}))g.audio?.place?.();
+      return;
+    }
     if(g.send('edit',{edits:[[x,y,z,this.selected.id]]})){
       g.audio?.place?.();
       if(this.selected.id===B.HOME_FLAG)g.homeBase?.set(x,y,z,true);
@@ -127,6 +138,10 @@ export class FreeplayActions {
     const id=g.world.getBlock(hit.x,hit.y,hit.z);
     if(id===213&&g.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
     if(id===217)for(let i=0;i<3;i++)g.activeBlocks?.launchFirework(hit.x,hit.y,hit.z);
+    if(isDoorBlock(id)){
+      if(g.send('edit',{edits:breakDoorEdits(g.world,hit.x,hit.y,hit.z)}))g.audio?.breakBlock?.();
+      return;
+    }
     let edits;
     if(id===B.LOG){
       // Centralized tree felling + unsupported canopy drop (src/treePhysics.js)
