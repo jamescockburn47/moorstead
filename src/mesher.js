@@ -938,13 +938,21 @@ export function buildChunkMeshes(world, chunk) {
           const uvr = tileUV(def.tex.t);
           const [u0, v0, u1, v1] = uvr;
           if (def.doorOpen) {
-            // Swung-open wooden cottage door: thin upright slab tucked against one doorway jamb
+            // Swung-open wooden cottage door: tucked against its wall jamb so double doors
+            // swing open cleanly to opposite sides, leaving a wide 2-block doorway!
             const cl = hasLampField ? lampAt(lx, y, lz) : 0;
-            const alongX = isSolid(get(lx - 1, y, lz)) || isSolid(get(lx + 1, y, lz));
+            const sxm = isSolid(get(lx - 1, y, lz)), sxp = isSolid(get(lx + 1, y, lz));
+            const szm = isSolid(get(lx, y, lz - 1)), szp = isSolid(get(lx, y, lz + 1));
+            const alongX = (sxm || sxp) && !(szm && szp);
             const exp = exposedAt(lx, y, lz);
-            const q = alongX
-              ? [[lx + 0.08, y, lz, 0, 0], [lx + 0.08, y, lz + 1, 1, 0], [lx + 0.08, y + 1, lz, 0, 1], [lx + 0.08, y + 1, lz + 1, 1, 1]]
-              : [[lx, y, lz + 0.08, 0, 0], [lx + 1, y, lz + 0.08, 1, 0], [lx, y + 1, lz + 0.08, 0, 1], [lx + 1, y + 1, lz + 0.08, 1, 1]];
+            let q;
+            if (alongX) {
+              const ox = (!sxm && sxp) ? 0.92 : 0.08;
+              q = [[lx + ox, y, lz, 0, 0], [lx + ox, y, lz + 1, 1, 0], [lx + ox, y + 1, lz, 0, 1], [lx + ox, y + 1, lz + 1, 1, 1]];
+            } else {
+              const oz = (!szm && szp) ? 0.92 : 0.08;
+              q = [[lx, y, lz + oz, 0, 0], [lx + 1, y, lz + oz, 1, 0], [lx, y + 1, lz + oz, 0, 1], [lx + 1, y + 1, lz + oz, 1, 1]];
+            }
             cutout.quad(q, [0, 1, 0], [u0, v0, u1, v1], [3, 3, 3, 3], 0.92, exp, 0, null, null, null, 0, 0, 0, cl);
           } else if (id === B.TORCH || id === B.SIGNPOST || id === B.HOME_FLAG) {
             // structural cutouts stay centred + upright (a torch/signpost/flag shouldn't lean)

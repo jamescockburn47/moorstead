@@ -1,13 +1,18 @@
-// Real interactive 2-block wooden cottage doors for Free Play:
-// - Players place a full 2-block door in one click, click any door to open/close both halves,
-//   and break either half cleanly.
-// - Villagers automatically open closed doors along their path and close them right behind them.
-import { B } from '../defs.js';
+// Real interactive wooden cottage doors for Free Play (2-block single doors & 4-block double doors):
+// - Placing in a 2-block hole builds a single door (2 blocks).
+// - Placing in a 4-block hole (2 wide x 2 tall between wall jambs) builds a full double door (4 blocks)!
+// - Clicking either leaf opens/closes the whole single or double door together.
+// - Villagers automatically open single or double doors along their path and close them behind them.
+import { B, isSolid } from '../defs.js';
 import { DOOR_CLOSED_ID, DOOR_OPEN_ID } from './sandbox-blocks.js';
 
 export const isDoorBlock = id => id === DOOR_CLOSED_ID || id === DOOR_OPEN_ID;
 export const isClosedDoor = id => id === DOOR_CLOSED_ID;
 export const isOpenDoor = id => id === DOOR_OPEN_ID;
+const isWallJamb = (world, x, y, z) => {
+  const id = world.getBlock(x, y, z);
+  return isSolid(id) && !isDoorBlock(id);
+};
 
 export function doorColumnYs(world, x, y, z) {
   const ys = [];
@@ -20,10 +25,50 @@ export function doorColumnYs(world, x, y, z) {
   return ys;
 }
 
+// Find all columns (1 for single door, 2 for double door) belonging to the door at (x, y, z).
+export function doorGroupColumns(world, x, y, z) {
+  const cur = world?.getBlock(x, y, z);
+  if (!isDoorBlock(cur)) return [];
+  const ys = doorColumnYs(world, x, y, z);
+  if (!ys.length) return [];
+  const bot = ys[0];
+  const cols = [{ x, z, ys }];
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = x + dx, nz = z + dz;
+    if (world.getBlock(nx, bot, nz) !== cur) continue;
+    const nys = doorColumnYs(world, nx, bot, nz);
+    if (nys.length && nys[0] === bot) {
+      cols.push({ x: nx, z: nz, ys: nys });
+      break; // pair at most 2 leaves into a double door
+    }
+  }
+  return cols;
+}
+
+export function isDoubleDoorAt(world, x, y, z) {
+  return doorGroupColumns(world, x, y, z).length >= 2;
+}
+
+// If (x, y, z) is inside a 4-block doorway hole (2 wide x 2 tall between wall jambs),
+// automatically place a full 4-block double door; otherwise place a 2-block single door.
 export function placeDoorEdits(world, x, y, z) {
   const edits = [[x, y, z, DOOR_CLOSED_ID]];
-  if (y + 1 <= 63 && world.getBlock(x, y + 1, z) === B.AIR) {
-    edits.push([x, y + 1, z, DOOR_CLOSED_ID]);
+  const hasTop = y + 1 <= 63 && world.getBlock(x, y + 1, z) === B.AIR;
+  if (hasTop) edits.push([x, y + 1, z, DOOR_CLOSED_ID]);
+  if (!hasTop) return edits;
+
+  for (const [ax, az] of [[1, 0], [0, 1]]) {
+    for (const s of [-1, 1]) {
+      const nx = x + ax * s, nz = z + az * s;
+      const nearJamb = isWallJamb(world, x - ax * s, y, z - az * s);
+      const farJamb = isWallJamb(world, x + ax * s * 2, y, z + az * s * 2);
+      const floorOk = y > 1 && isSolid(world.getBlock(nx, y - 1, nz));
+      const adjOpen = world.getBlock(nx, y, nz) === B.AIR && world.getBlock(nx, y + 1, nz) === B.AIR;
+      if (nearJamb && farJamb && floorOk && adjOpen) {
+        edits.push([nx, y, nz, DOOR_CLOSED_ID], [nx, y + 1, nz, DOOR_CLOSED_ID]);
+        return edits;
+      }
+    }
   }
   return edits;
 }
@@ -32,8 +77,10 @@ export function toggleDoorEdits(world, x, y, z) {
   const cur = world.getBlock(x, y, z);
   if (!isDoorBlock(cur)) return null;
   const next = cur === DOOR_CLOSED_ID ? DOOR_OPEN_ID : DOOR_CLOSED_ID;
-  const ys = doorColumnYs(world, x, y, z);
-  return { next, opened: next === DOOR_OPEN_ID, edits: ys.map(yy => [x, yy, z, next]) };
+  const cols = doorGroupColumns(world, x, y, z);
+  const edits = [];
+  for (const col of cols) for (const yy of col.ys) edits.push([col.x, yy, col.z, next]);
+  return { next, opened: next === DOOR_OPEN_ID, isDouble: cols.length >= 2, edits, cols };
 }
 
 export function breakDoorEdits(world, x, y, z) {
@@ -41,10 +88,14 @@ export function breakDoorEdits(world, x, y, z) {
   return ys.length ? ys.map(yy => [x, yy, z, B.AIR]) : [[x, y, z, B.AIR]];
 }
 
+function groupKey(cols) {
+  return cols.map(c => `${c.x},${c.ys[0]},${c.z}`).sort().join('|');
+}
+
 export class NpcDoorController {
   constructor(game) {
     this.game = game;
-    this.openDoors = new Map(); // "x,y,z" -> { x, y, z, closeAt }
+    this.openDoors = new Map(); // groupKey -> { cols, closeAt }
     this.lastSyncAt = 0;
   }
 
@@ -52,7 +103,6 @@ export class NpcDoorController {
     const g = this.game;
     if (!g?.world || !edits?.length) return false;
     g.world.applyEdits(edits);
-    // Sync silently to shared Free Play world when connection is idle (never spam/trigger busy banner)
     const now = Date.now();
     if (g.ready && !g.applying && !g.transactions?.length && g.connection?.connected
       && !g.connection.stage && !g.connection.pending && now - this.lastSyncAt > 650) {
@@ -85,8 +135,7 @@ export class NpcDoorController {
     if (!res) return false;
     if (g.send('edit', { edits: res.edits })) {
       this._playLatch(res.opened);
-      const key = `${x},${Math.min(...res.edits.map(e => e[1]))},${z}`;
-      this.openDoors.delete(key);
+      this.openDoors.delete(groupKey(res.cols));
       return true;
     }
     return false;
@@ -95,13 +144,12 @@ export class NpcDoorController {
   openForNpc(x, y, z) {
     const world = this.game?.world;
     if (!world || !isClosedDoor(world.getBlock(x, y, z))) return false;
-    const ys = doorColumnYs(world, x, y, z);
-    if (!ys.length) return false;
-    const botY = ys[0];
-    const key = `${x},${botY},${z}`;
-    const edits = ys.map(yy => [x, yy, z, DOOR_OPEN_ID]);
+    const cols = doorGroupColumns(world, x, y, z);
+    if (!cols.length) return false;
+    const edits = [];
+    for (const c of cols) for (const yy of c.ys) edits.push([c.x, yy, c.z, DOOR_OPEN_ID]);
     this._applyDoor(edits, true);
-    this.openDoors.set(key, { x, y: botY, z, closeAt: (this.game.elapsed || 0) + 2.2 });
+    this.openDoors.set(groupKey(cols), { cols, closeAt: (this.game.elapsed || 0) + 2.2 });
     return true;
   }
 
@@ -111,11 +159,9 @@ export class NpcDoorController {
     if (isClosedDoor(world.getBlock(x, y, z))) {
       this.openForNpc(x, y, z);
     } else if (isOpenDoor(world.getBlock(x, y, z))) {
-      const ys = doorColumnYs(world, x, y, z);
-      if (ys.length) {
-        const key = `${x},${ys[0]},${z}`;
-        if (this.openDoors.has(key)) this.openDoors.get(key).closeAt = (this.game.elapsed || 0) + 1.8;
-      }
+      const cols = doorGroupColumns(world, x, y, z);
+      const k = cols.length ? groupKey(cols) : '';
+      if (k && this.openDoors.has(k)) this.openDoors.get(k).closeAt = (this.game.elapsed || 0) + 1.8;
     }
   }
 
@@ -135,18 +181,21 @@ export class NpcDoorController {
     const pPos = g.player?.pos;
     for (const [key, door] of this.openDoors) {
       if (now < door.closeAt) continue;
-      // Wait if the player or any villager is still standing right in the doorway
-      const blockedByPlayer = pPos && Math.hypot(pPos.x - (door.x + 0.5), pPos.z - (door.z + 0.5)) < 1.15;
-      const blockedByNpc = members.some(m => m.rig && m.pos && !m.spawner
-        && Math.hypot(m.pos.x - (door.x + 0.5), m.pos.z - (door.z + 0.5)) < 1.15);
-      if (blockedByPlayer || blockedByNpc) {
-        door.closeAt = now + 0.8;
-        continue;
+      const blocked = door.cols.some(c => {
+        const bp = pPos && Math.hypot(pPos.x - (c.x + 0.5), pPos.z - (c.z + 0.5)) < 1.15;
+        const bn = members.some(m => m.rig && m.pos && !m.spawner
+          && Math.hypot(m.pos.x - (c.x + 0.5), m.pos.z - (c.z + 0.5)) < 1.15);
+        return bp || bn;
+      });
+      if (blocked) { door.closeAt = now + 0.8; continue; }
+      const edits = [];
+      for (const c of door.cols) {
+        const ys = doorColumnYs(g.world, c.x, c.ys[0], c.z);
+        if (ys.length && isOpenDoor(g.world.getBlock(c.x, c.ys[0], c.z))) {
+          for (const yy of ys) edits.push([c.x, yy, c.z, DOOR_CLOSED_ID]);
+        }
       }
-      const ys = doorColumnYs(g.world, door.x, door.y, door.z);
-      if (ys.length && isOpenDoor(g.world.getBlock(door.x, door.y, door.z))) {
-        this._applyDoor(ys.map(yy => [door.x, yy, door.z, DOOR_CLOSED_ID]), false);
-      }
+      if (edits.length) this._applyDoor(edits, false);
       this.openDoors.delete(key);
     }
   }

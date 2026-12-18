@@ -116,47 +116,63 @@ export function findVoxelPath(world, start, goal, { allowDoors = true, allowWate
 export function senseNpcEnvironment(world, member, allMembers, playerPos) {
   const pos = member.pos || member.home;
   const bx = Math.floor(pos.x), by = Math.floor(pos.y), bz = Math.floor(pos.z);
-  const hx = Math.floor(member.home.x), hy = Math.floor(member.home.y ?? by), hz = Math.floor(member.home.z);
-  const indoors = hasRoofAbove(world, bx, by, bz);
+  const hx = Math.floor(member.home.x), hz = Math.floor(member.home.z);
 
-  let door = null, doorDist = 999;
-  let indoorSpot = null, indoorDist = 999;
+  const doors = [];
   let outdoorSpot = null, outdoorDist = 999;
   let conveyor = null, river = null;
 
-  // Scan around home & current position for doors, indoor rooms, outdoor spots, conveyors, rivers
+  // Scan around home & current position for wooden front doors, conveyors, rivers & outdoor spots.
+  // Strict rule: NO wooden door = NO house!
   const scanCenterX = Math.round((bx + hx) / 2), scanCenterZ = Math.round((bz + hz) / 2);
-  for (let dx = -14; dx <= 14; dx += 2) {
-    for (let dz = -14; dz <= 14; dz += 2) {
+  for (let dx = -14; dx <= 14; dx++) {
+    for (let dz = -14; dz <= 14; dz++) {
       const x = scanCenterX + dx, z = scanCenterZ + dz;
       for (let dy = -3; dy <= 3; dy++) {
         const y = Math.max(2, Math.min(60, by + dy));
         const id = world.getBlock(x, y, z);
-        if (isDoorBlock(id)) {
-          const d = Math.hypot(x - bx, z - bz);
-          if (d < doorDist) { doorDist = d; door = { x: x + 0.5, y, z: z + 0.5 }; }
+        if (isDoorBlock(id) && !isDoorBlock(world.getBlock(x, y - 1, z))) {
+          doors.push({ x: x + 0.5, y, z: z + 0.5, bx: x, by: y, bz: z, d: Math.hypot(x - bx, z - bz) });
         } else if (!conveyor && id === CONVEYOR_ID) {
           conveyor = { x: x + 0.5, y: y + 1, z: z + 0.5 };
-        } else if (!river && id === B.WATER) {
+        } else if (!river && id === B.WATER && (dx % 2 === 0 && dz % 2 === 0)) {
           river = { x: x + 0.5, y: y + 1, z: z + 0.5 };
         }
-        if (isStandable(world, x, y, z, { allowDoors: true })) {
-          const roof = hasRoofAbove(world, x, y, z);
-          if (roof && !isDoorBlock(id)) {
-            const dh = Math.hypot(x - hx, z - hz);
-            if (dh < indoorDist && Math.hypot(x - bx, z - bz) > 1.5) {
-              indoorDist = dh; indoorSpot = { x: x + 0.5, y, z: z + 0.5 };
-            }
-          } else if (!roof && !isDoorBlock(id)) {
-            const doDist = Math.hypot(x - bx, z - bz);
-            if (doDist > 3.5 && doDist < outdoorDist) {
-              outdoorDist = doDist; outdoorSpot = { x: x + 0.5, y, z: z + 0.5 };
-            }
+        if ((dx % 2 === 0 && dz % 2 === 0) && isStandable(world, x, y, z, { allowDoors: true })
+          && !hasRoofAbove(world, x, y, z) && !isDoorBlock(id)) {
+          const doDist = Math.hypot(x - bx, z - bz);
+          if (doDist > 3.5 && doDist < outdoorDist) {
+            outdoorDist = doDist; outdoorSpot = { x: x + 0.5, y, z: z + 0.5 };
           }
         }
       }
     }
   }
+
+  doors.sort((a, b) => a.d - b.d);
+  const door = doors[0] || null;
+  const doorDist = door ? door.d : 999;
+
+  // Only recognize a house if there is an actual wooden front door — find a roofed room spot right behind it!
+  let indoorSpot = null, indoorDist = 999;
+  if (door) {
+    for (const d of doors.slice(0, 4)) {
+      for (let rx = -6; rx <= 6; rx++) {
+        for (let rz = -6; rz <= 6; rz++) {
+          const x = d.bx + rx, z = d.bz + rz, y = d.by;
+          if ((rx === 0 && rz === 0) || isDoorBlock(world.getBlock(x, y, z))) continue;
+          if (!isStandable(world, x, y, z, { allowDoors: true }) || !hasRoofAbove(world, x, y, z)) continue;
+          const distFromDoor = Math.hypot(rx, rz);
+          if (distFromDoor >= 1.2 && distFromDoor < indoorDist && Math.hypot(x - bx, z - bz) > 1.2) {
+            indoorDist = distFromDoor;
+            indoorSpot = { x: x + 0.5, y, z: z + 0.5 };
+          }
+        }
+      }
+      if (indoorSpot) break;
+    }
+  }
+  const indoors = !!door && doorDist <= 12 && hasRoofAbove(world, bx, by, bz);
 
   const friendNames = (member.profile?.friends || []).map(f => f.toLowerCase());
   const friend = allMembers.find(m => m !== member && m.rig && m.pos && !m.animal && !m.spawner
@@ -169,7 +185,7 @@ export function senseNpcEnvironment(world, member, allMembers, playerPos) {
     ? { x: playerPos.x, y: playerPos.y, z: playerPos.z } : null;
 
   const options = [];
-  if (!indoors && indoorSpot) options.push('go_inside_home');
+  if (door && !indoors && indoorSpot) options.push('go_inside_home');
   if (indoors && outdoorSpot) options.push('go_outside');
   if (friend) options.push(`visit_friend:${friend.name}`);
   else if (neighbour) options.push(`chat_neighbour:${neighbour.name}`);
@@ -181,8 +197,8 @@ export function senseNpcEnvironment(world, member, allMembers, playerPos) {
   if (conveyor) options.push('ride_conveyor');
 
   const notes = [
-    indoors ? 'currently inside a house' : 'currently outside',
-    door ? `house door is ${Math.round(doorDist)}m away` : 'no doors spotted right next to you',
+    indoors ? 'currently inside a house with a front door' : 'currently outside',
+    door ? `house front door is ${Math.round(doorDist)}m away` : 'no house with a front door nearby',
     friend ? `friend ${friend.name} is ${Math.round(Math.hypot(friend.pos.x - pos.x, friend.pos.z - pos.z))}m away` : '',
     sheep ? 'a sheep is nearby' : '',
     conveyor ? 'a conveyor belt is nearby' : '',

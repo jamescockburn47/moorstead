@@ -21,7 +21,7 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 223, tile: 143, name: 'Magma rock', cat: 'active', light: true, description: 'Cracked volcanic basalt pulsing with bright molten veins.' },
   { id: 224, tile: 144, name: 'Obsidian', cat: 'treasure', description: 'Deep purple-black volcanic glass stone for dark fortresses.' },
   { id: 225, tile: 145, name: 'Crystal glow', cat: 'treasure', light: true, description: 'Luminous stained-crystal lantern block that bathes builds in warm light.' },
-  { id: 226, tile: 146, name: 'Wooden door', cat: 'active', door: true, doorOpen: false, description: 'Real cottage door! Place once for a 2-block door. Click to open or close — villagers open and close it too!' },
+  { id: 226, tile: 146, name: 'Wooden door', cat: 'active', door: true, doorOpen: false, description: 'Real cottage door! Place in a 2-block hole for a single door, or a 4-block hole for a double door. Click to open/close!' },
   { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
 ].map(Object.freeze));
 

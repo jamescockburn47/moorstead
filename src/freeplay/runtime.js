@@ -28,7 +28,7 @@ import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
 import { FreeplayNpcAiMind } from './npc-ai-mind.js';
-import { NpcDoorController, isDoorBlock, isClosedDoor } from './doors.js';
+import { NpcDoorController, isDoorBlock, isClosedDoor, isDoubleDoorAt } from './doors.js';
 import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
 import { rememberLocalProfile, normalizeProfile } from './npc-profile.js';
 
@@ -233,7 +233,8 @@ export class FreeplayGame {
         const hitDoor=hit&&isDoorBlock(this.world.getBlock(hit.x,hit.y,hit.z));
         this.ui.talk.hidden=!near;
         if(near)this.ui.talk.textContent='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';
-        if(this.ui.talkHint)this.ui.talkHint.textContent=hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?'🚪 Click / Place to open door':'🚪 Click / Place to close door'):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
+        const doorName=hitDoor&&isDoubleDoorAt(this.world,hit.x,hit.y,hit.z)?'double door':'door';
+        if(this.ui.talkHint)this.ui.talkHint.textContent=hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
       }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
       this.renderer.render(this.scene,this.camera);

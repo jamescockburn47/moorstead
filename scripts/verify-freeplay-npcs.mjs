@@ -175,6 +175,12 @@ for (let x = 10; x <= 14; x++) for (let z = 10; z <= 14; z++) {
   }
 }
 houseCells.set(hKey(12, 31, 10), B.AIR); houseCells.set(hKey(12, 32, 10), B.AIR);
+// Before placing a wooden front door: NO DOOR = NO HOUSE!
+const envNoDoor = senseNpcEnvironment(houseWorld, { pos: { x: 12.5, y: 31, z: 7.5 }, home: { x: 12.5, y: 31, z: 12.5 }, profile: customProfile }, [], null);
+assert.equal(envNoDoor.door, null, 'no front door detected before placing a wooden door');
+assert.equal(envNoDoor.indoorSpot, null, 'no house interior without a front door');
+assert.ok(!envNoDoor.options.includes('go_inside_home'), 'AI will NOT treat a doorless structure as a house');
+
 const placedDoor = placeDoorEdits(houseWorld, 12, 31, 10);
 assert.equal(placedDoor.length, 2, 'placing a wooden door creates a full 2-block door');
 houseWorld.applyEdits(placedDoor);
@@ -207,6 +213,23 @@ fakeGame.elapsed = 14;
 doorCtrl.update();
 assert.equal(houseWorld.getBlock(12, 31, 10), DOOR_CLOSED_ID, 'villager door automatically closes once doorway is clear');
 assert.equal(houseWorld.getBlock(12, 32, 10), DOOR_CLOSED_ID);
+
+// 4-block doorway hole (2 wide x 2 tall) automatically places a full 4-block Double Door that opens & closes together!
+houseCells.set(hKey(11, 31, 14), B.AIR); houseCells.set(hKey(11, 32, 14), B.AIR);
+houseCells.set(hKey(12, 31, 14), B.AIR); houseCells.set(hKey(12, 32, 14), B.AIR);
+const doubleEdits = placeDoorEdits(houseWorld, 11, 31, 14);
+assert.equal(doubleEdits.length, 4, '4-block doorway hole places a full 4-block double door');
+houseWorld.applyEdits(doubleEdits);
+const dblToggle = toggleDoorEdits(houseWorld, 11, 31, 14);
+assert.equal(dblToggle.isDouble, true);
+assert.equal(dblToggle.edits.length, 4, 'clicking either leaf toggles all 4 blocks of the double door together');
+assert.equal(doorCtrl.openForNpc(12, 31, 14), true, 'villager opens both leaves of a double door');
+assert.equal(houseWorld.getBlock(11, 31, 14), DOOR_OPEN_ID);
+assert.equal(houseWorld.getBlock(12, 31, 14), DOOR_OPEN_ID);
+fakeGame.elapsed = 18;
+doorCtrl.update();
+assert.equal(houseWorld.getBlock(11, 31, 14), DOOR_CLOSED_ID, 'both leaves of double door close together');
+assert.equal(houseWorld.getBlock(12, 31, 14), DOOR_CLOSED_ID);
 doorCtrl.dispose();
 
 const near = pop.nearestTalkable(player, { x: 0, z: -1 }, 10);
