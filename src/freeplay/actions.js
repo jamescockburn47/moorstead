@@ -149,7 +149,7 @@ export class FreeplayActions {
       g.audio?.breakBlock?.();
       for(const item of launched)g.activeBlocks?.spawnBlockRider?.(item.x,item.y,item.z,item.id,item.dir);
       if(edits.some(c=>c[3]===B.WATER))g.audio?.splash?.();
-      if(id!==B.LOG&&edits.length>=64)g.waterSync?.queue(edits.map(([x,y,z])=>[x,y,z]),3);
+      if(id!==B.LOG&&edits.length>=64)g.waterSync?.queue(edits.map(([x,y,z])=>[x,y,z]),12);
       if(id===B.HOME_FLAG){
         const hb=g.homeBase?.pos;
         if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)g.homeBase.clear(true);

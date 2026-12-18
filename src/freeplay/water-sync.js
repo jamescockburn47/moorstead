@@ -5,7 +5,7 @@ import { B } from '../defs.js';
 import { planWaterFillFromWorld } from '../waterFlow.js';
 
 const WAVE_INTERVAL = 0.32;
-const MAX_WAVES = 4;
+const MAX_WAVES = 14;
 const MAX_CELLS_PER_WAVE = 64;
 
 export class FreeplayWaterSync {
@@ -17,6 +17,7 @@ export class FreeplayWaterSync {
     this.timer = 0;
     this.epoch = 0;
     this.distMap = new Map();
+    this.headMap = new Map();
   }
 
   cancel() {
@@ -25,6 +26,7 @@ export class FreeplayWaterSync {
     this.wavesLeft = 0;
     this.timer = 0;
     this.distMap.clear();
+    this.headMap.clear();
   }
 
   // Queue leftover cells (e.g. remaining unsupported canopy leaves on a tall felled tree).
@@ -43,6 +45,7 @@ export class FreeplayWaterSync {
     this.wavesLeft = Math.min(MAX_WAVES, waves);
     this.timer = WAVE_INTERVAL;
     this.distMap.clear();
+    this.headMap.clear();
   }
 
   // Scan a freshly blasted crater boundary for AIR cells touching loaded WATER.
@@ -60,7 +63,7 @@ export class FreeplayWaterSync {
         if (!w.isLoaded(x, z)) continue;
         for (let y = y1; y >= y0; y--) {
           if (w.getBlock(x, y, z) !== B.AIR) continue;
-          if (w.getBlock(x, y + 1, z) === B.WATER
+          if (w.getBlock(x, y + 1, z) === B.WATER || w.getBlock(x, y - 1, z) === B.WATER
             || w.getBlock(x + 1, y, z) === B.WATER || w.getBlock(x - 1, y, z) === B.WATER
             || w.getBlock(x, y, z + 1) === B.WATER || w.getBlock(x, y, z - 1) === B.WATER) {
             hits.push([x, y, z]);
@@ -98,6 +101,7 @@ export class FreeplayWaterSync {
     const edits = planWaterFillFromWorld(g.world, this.seeds, {
       maxCells: MAX_CELLS_PER_WAVE,
       distMap: this.distMap,
+      headMap: this.headMap,
     });
     if (!edits.length) { this.cancel(); return; }
     if (!g.send('edit', { edits })) { this.timer = 0.4; return; }
