@@ -33,14 +33,13 @@ function existingPeople(game) {
   return (game.population?.customList?.() || []).filter(m => !m.animal && !m.spawner);
 }
 
-function renderCreatorTab(parent, game) {
-  const draft = makeDraft();
-  let activeSection = 'routines';
+function renderCreatorTab(parent, game, draft) {
+  let activeSection = draft._section || 'routines';
 
   const nameRow = element('label', 'fp-npc-name-row', 'Person\'s name ', parent);
   const nameIn = element('input', '', null, nameRow);
-  nameIn.type = 'text'; nameIn.maxLength = 32; nameIn.placeholder = 'Type a name (or leave blank for a random one)';
-  nameIn.addEventListener('input', () => { draft.name = nameIn.value; });
+  nameIn.type = 'text'; nameIn.maxLength = 32; nameIn.value = draft.name || '';
+  nameIn.placeholder = 'Type their name here (e.g. Charlie)';
 
   const sections = [
     ['routines', '🕒 Routines'],
@@ -59,12 +58,15 @@ function renderCreatorTab(parent, game) {
 
   const summary = element('p', 'fp-creator-summary', '', parent);
   const updateSummary = () => {
+    draft.name = nameIn.value;
     const roleName = npcRoleById(draft.role)?.name || draft.role;
     const ageBit = draft.ageGroup ? `${AGE_GROUP_BY_ID.get(draft.ageGroup)?.label}${draft.age !== '' ? ` (${draft.age})` : ''}` : 'Age not set yet';
-    const homeBit = draft.home ? `Lives at (${draft.home[0]}, ${draft.home[2]})` : 'No map home chosen yet';
-    summary.textContent = `${draft.name.trim() || 'New Person'} · ${roleName} · ${ageBit} · ${normalizeGender(draft.gender)} · ${homeBit}`;
+    const homeBit = draft.home ? `Lives at (${draft.home[0]}, ${draft.home[2]})` : 'Lives right next to you';
+    summary.textContent = `${draft.name.trim() || 'No name yet'} · ${roleName} · ${ageBit} · ${normalizeGender(draft.gender)} · ${homeBit}`;
     for (const [key, b] of navBtns) b.setAttribute('aria-pressed', String(key === activeSection));
   };
+  nameIn.addEventListener('input', updateSummary);
+  nameIn.addEventListener('change', updateSummary);
 
   const field = (box, label, val, placeholder, max, onInput) => {
     const wrap = element('label', 'fp-creator-field', label, box);
@@ -201,13 +203,14 @@ function renderCreatorTab(parent, game) {
   };
 
   for (const [key, label] of sections) {
-    const b = btn(nav, label, () => { activeSection = key; renderSection(); updateSummary(); }, 'fp-creator-tab');
+    const b = btn(nav, label, () => { activeSection = key; draft._section = key; renderSection(); updateSummary(); }, 'fp-creator-tab');
     navBtns.set(key, b);
   }
   renderSection();
   updateSummary();
 
   const buildPayload = () => {
+    const finalName = (nameIn.value || draft.name || '').trim().slice(0, 32);
     const ageGroup = draft.ageGroup || (draft.role === 'child' ? 'child' : 'adult');
     const profile = normalizeProfile({
       ageGroup, age: draft.age, gender: draft.gender, parents: draft.parents,
@@ -215,7 +218,7 @@ function renderCreatorTab(parent, game) {
       personality: draft.personality, routines: draft.routines,
       clothesSeed: draft.clothesSeed, hairStyle: draft.hairStyle,
     }, draft.role);
-    return { role: draft.role, name: draft.name.trim().slice(0, 32), profile };
+    return { role: draft.role, name: finalName, profile };
   };
 
   element('p', 'fp-creator-hint', 'Once you create someone, they stay who they are — you cannot edit them later.', parent);
@@ -223,8 +226,8 @@ function renderCreatorTab(parent, game) {
   btn(actions, '🏠 Create & Move In at Home', () => {
     const payload = buildPayload();
     const pos = draft.home || [
-      Math.round(game.player.pos.x + 2),
-      Math.max(2, Math.min(62, Math.round(game.world.surfaceY?.(game.player.pos.x + 2, game.player.pos.z) ?? game.player.pos.y))),
+      Math.round(game.player.pos.x + 1),
+      Math.max(2, Math.min(62, Math.floor(game.player.pos.y))),
       Math.round(game.player.pos.z),
     ];
     if (game.spawnCustomNpc(payload.role, payload.name, pos, payload.profile)) game.ui.panel.close();
@@ -265,6 +268,7 @@ function renderRosterTab(parent, game) {
 export function renderPeoplePanel(parent, game) {
   const spawnedCount = (game.population?.customList?.() || []).length;
   let tab = 'create';
+  const draft = makeDraft();
   const top = element('div', 'fp-people-tabs', null, parent);
   const body = element('div', 'fp-people-body', null, parent);
 
@@ -280,7 +284,7 @@ export function renderPeoplePanel(parent, game) {
       const pick = roles[Math.floor(Math.random() * roles.length)];
       game.ui.select({ type: 'npc', role: pick.id, name: '', profile: normalizeProfile({ ageGroup: pick.id === 'child' ? 'child' : 'adult', gender: Math.random() < 0.5 ? 'boy' : 'girl' }, pick.id) });
     });
-    if (tab === 'create') renderCreatorTab(body, game);
+    if (tab === 'create') renderCreatorTab(body, game, draft);
     else if (tab === 'animals') renderAnimalsTab(body, game);
     else renderRosterTab(body, game);
   };

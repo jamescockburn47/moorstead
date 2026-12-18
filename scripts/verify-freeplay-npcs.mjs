@@ -18,6 +18,7 @@ import { registerSandboxBlocks, DOOR_CLOSED_ID, DOOR_OPEN_ID } from '../src/free
 import { placeDoorEdits, toggleDoorEdits, breakDoorEdits, NpcDoorController } from '../src/freeplay/doors.js';
 import { hasRoofAbove, findVoxelPath, senseNpcEnvironment } from '../src/freeplay/npc-pathfind.js';
 import { resolveAiGoal } from '../src/freeplay/npc-ai-mind.js';
+import { indoorFloorAt, spawnSpotForNpc } from '../src/freeplay/population-ground.js';
 
 registerSandboxBlocks();
 
@@ -193,6 +194,9 @@ assert.equal(breakDoorEdits(houseWorld, 12, 32, 10).length, 2, 'breaking top hal
 
 assert.equal(hasRoofAbove(houseWorld, 12, 31, 12), true, 'inside of house is detected as indoors');
 assert.equal(hasRoofAbove(houseWorld, 12, 31, 7), false, 'outside yard is detected as outdoors');
+assert.equal(indoorFloorAt(houseWorld, 12, 12), 31, 'clicking a roofed house finds the indoor floor (31), NOT the roof (35)');
+const indoorSpawn = spawnSpotForNpc(houseWorld, { x: 12.5, y: 31, z: 12.5 });
+assert.equal(indoorSpawn.y, 31, 'spawning inside a roofed house puts the villager inside on the floor, not on the roof');
 const pathIn = findVoxelPath(houseWorld, { x: 12.5, y: 31, z: 7.5 }, { x: 12.5, y: 31, z: 12.5 }, { allowDoors: true });
 assert.ok(pathIn && pathIn.some(pt => Math.floor(pt.x) === 12 && Math.floor(pt.z) === 10), 'A* routes villager through the closed wooden door into the house');
 const animalPath = findVoxelPath(houseWorld, { x: 12.5, y: 31, z: 7.5 }, { x: 12.5, y: 31, z: 12.5 }, { allowDoors: false });

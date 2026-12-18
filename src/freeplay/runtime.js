@@ -144,7 +144,8 @@ export class FreeplayGame {
     if(transfer.replace){this.doors.dispose();this.npcAi.dispose();this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
     else{
       this.population.apply(transfer);
-      this.ui.message(transfer.snapshot?'The moor is yours. Build, populate a town, fly or choose a bomb.':transfer.kind==='npc-spawn'?'New townsperson moved in!':transfer.kind==='npc-remove'?'Townsperson sent on their way.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
+      const spawned=[...(transfer.npcs?.values()||[])].find(Boolean);
+      this.ui.message(transfer.snapshot?'The moor is yours. Build, populate a town, fly or choose a bomb.':transfer.kind==='npc-spawn'?((spawned?.name||'New townsperson')+' moved in!'):transfer.kind==='npc-remove'?'Townsperson sent on their way.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
     }
     this.ui.undo.disabled=!this.connection.history.length;
     this.ui.error.hidden=true;

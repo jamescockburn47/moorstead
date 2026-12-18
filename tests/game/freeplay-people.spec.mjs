@@ -10,6 +10,10 @@ test('people creator: routines, village map home, age/parents, personality, anim
   await expect(page.getByRole('heading', { name: 'Daily Routines', exact: true })).toBeVisible();
 
   await page.getByLabel("Person's name").fill('Daisy');
+  // Switching to another tab and back preserves the person's typed name!
+  await page.getByRole('button', { name: /Town Folk/ }).click();
+  await page.getByRole('button', { name: /Create Person/ }).click();
+  await expect(page.getByLabel("Person's name")).toHaveValue('Daisy');
   await page.getByLabel('Morning').fill('Walk by the river');
   await page.getByLabel('Midday').fill('Chat with friends');
   await page.getByLabel('Afternoon').fill('Paint ponies');

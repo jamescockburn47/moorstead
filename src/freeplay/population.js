@@ -8,7 +8,7 @@ import { steerAroundObstacles, stepGroundedMob } from '../mobMotion.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { stepMobOnActiveBlocks } from './conveyor.js';
 import { PopulationModels } from './population-models.js';
-import { safeSurface, nearbySurface } from './population-ground.js';
+import { safeSurface, nearbySurface, spawnSpotForNpc } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
 import { normalizeProfile, lookupLocalProfile, analyzePersonality } from './npc-profile.js';
 import {
@@ -122,7 +122,8 @@ export class FreeplayPopulation {
       }
       if (m.rig) continue;
       const site = m.pos || m.home;
-      const ground = m.spawner ? { x: m.home.x, y: m.home.y, z: m.home.z } : nearbySurface(this.world, site.x, site.z);
+      const ground = m.spawner ? { x: m.home.x, y: m.home.y, z: m.home.z }
+        : (m.custom && !m.pos ? spawnSpotForNpc(this.world, site) : nearbySurface(this.world, site.x, site.z));
       if (!ground) continue;
       m.pos = new THREE.Vector3(ground.x, ground.y, ground.z);
       m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true;

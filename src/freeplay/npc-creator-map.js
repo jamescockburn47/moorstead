@@ -1,5 +1,6 @@
 // Interactive clickable village map picker for choosing where a new person lives.
 import { fitMap, projectMap } from './map-math.js';
+import { indoorFloorAt } from './population-ground.js';
 import { element } from './ui.js';
 
 export function mountVillageHomePicker(parent, game, draft, onChange) {
@@ -22,7 +23,7 @@ export function mountVillageHomePicker(parent, game, draft, onChange) {
   btn('Use where I stand', () => {
     const p = game.player.pos;
     const x = Math.round(p.x), z = Math.round(p.z);
-    const y = Math.max(2, Math.min(62, Math.round(game.world.surfaceY?.(x, z) ?? p.y)));
+    const y = Math.max(2, Math.min(62, Math.floor(p.y)));
     draft.home = [x, y, z];
     onChange?.(draft.home);
     draw();
@@ -120,8 +121,9 @@ export function mountVillageHomePicker(parent, game, draft, onChange) {
     const py = ((e.clientY - rect.top) / rect.height) * canvas.height;
     const wx = Math.round(activeFrame.cx + (canvas.height / 2 - py) / activeFrame.scale);
     const wz = Math.round(activeFrame.cz + (px - canvas.width / 2) / activeFrame.scale);
+    const indoorY = game.world ? indoorFloorAt(game.world, wx, wz, Math.floor(game.player.pos.y)) : null;
     const geoH = game.world?.surfaceY?.(wx, wz) ?? game.world?.gen?.geo?.height?.(wx, wz) ?? 32;
-    const wy = Math.max(2, Math.min(62, Math.round(geoH) + 1));
+    const wy = indoorY != null ? indoorY : Math.max(2, Math.min(62, Math.round(geoH) + 1));
     draft.home = [wx, wy, wz];
     onChange?.(draft.home);
     draw();
