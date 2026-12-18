@@ -941,8 +941,8 @@ export function buildChunkMeshes(world, chunk) {
             // Swung-open wooden cottage door: tucked against its wall jamb so double doors
             // swing open cleanly to opposite sides, leaving a wide 2-block doorway!
             const cl = hasLampField ? lampAt(lx, y, lz) : 0;
-            const sxm = isSolid(get(lx - 1, y, lz)), sxp = isSolid(get(lx + 1, y, lz));
-            const szm = isSolid(get(lx, y, lz - 1)), szp = isSolid(get(lx, y, lz + 1));
+            const sxm = isOpaque(get(lx - 1, y, lz)), sxp = isOpaque(get(lx + 1, y, lz));
+            const szm = isOpaque(get(lx, y, lz - 1)), szp = isOpaque(get(lx, y, lz + 1));
             const alongX = (sxm || sxp) && !(szm && szp);
             const exp = exposedAt(lx, y, lz);
             let q;

@@ -84,11 +84,47 @@ test('people creator: routines, village map home, age/parents, personality, anim
   await expect(page.getByRole('button', { name: /Place Pen Spawner/ })).toBeVisible();
   await page.screenshot({ path: info.outputPath('people-animals-pens.png') });
 
-  // Build menu includes Wooden door (and hides internal open-door state)
+  // Build menu includes Wooden door (and hides internal open-door state), and placing + opening + closing a real door works with zero errors!
   await page.getByRole('button', { name: 'Back to play', exact: true }).click();
   await page.getByRole('button', { name: 'Build', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Wooden door', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Wooden door (open)', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Wooden door', exact: true }).click();
+
+  // Position player looking straight at open ground, place a real 2-block Wooden door, then open & close it!
+  const doorRev = (await state(page)).revision;
+  const spot = await page.evaluate(() => {
+    const s = window.moorsteadTest.snapshot().player;
+    const tx = Math.floor(s.x), tz = Math.floor(s.z) - 3;
+    const ty = Math.floor(window.moorsteadTest.surface(tx, tz) ?? 32);
+    window.moorsteadTest.prepareView(tx + 0.5, ty + 1.2, tz + 3.5, 0, -0.35);
+    return { tx, ty, tz };
+  });
+  await page.waitForTimeout(300);
+  const hitBefore = await page.evaluate(() => window.moorsteadTest.target());
+  expect(hitBefore).toBeTruthy();
+  await page.getByRole('button', { name: 'Place', exact: true }).click();
+  await settled(page, doorRev + 1);
+  const placedPos = [hitBefore.x + hitBefore.face[0], hitBefore.y + hitBefore.face[1], hitBefore.z + hitBefore.face[2]];
+  expect(await page.evaluate(([x, y, z]) => window.moorsteadTest.cell(x, y, z), placedPos)).toBe(226);
+  expect(await page.evaluate(([x, y, z]) => window.moorsteadTest.cell(x, y + 1, z), placedPos)).toBe(226);
+
+  // Aim at the closed door and click Place to OPEN it (meshes block 227 cutout!)
+  await page.evaluate(([x, y, z]) => {
+    window.moorsteadTest.prepareView(x + 0.5, y + 0.3, z + 2.5, 0, -0.15);
+  }, placedPos);
+  await page.waitForTimeout(300);
+  await page.getByRole('button', { name: 'Place', exact: true }).click();
+  await settled(page, doorRev + 2);
+  expect(await page.evaluate(([x, y, z]) => window.moorsteadTest.cell(x, y, z), placedPos)).toBe(227);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: info.outputPath('door-opened-3d.png') });
+  expect((await state(page)).paused).toBe(false);
+
+  // Click Place again to CLOSE it back!
+  await page.getByRole('button', { name: 'Place', exact: true }).click();
+  await settled(page, doorRev + 3);
+  expect(await page.evaluate(([x, y, z]) => window.moorsteadTest.cell(x, y, z), placedPos)).toBe(226);
 
   expect(errors).toEqual([]);
 });
