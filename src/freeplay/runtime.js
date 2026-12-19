@@ -28,6 +28,7 @@ import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
 import { FreeplayNpcAiMind } from './npc-ai-mind.js';
+import { FreeplayHighlighter } from './highlighter.js';
 import { NpcDoorController, isDoorBlock, isClosedDoor, isDoubleDoorAt } from './doors.js';
 import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
 import { rememberLocalProfile, normalizeProfile } from './npc-profile.js';
@@ -64,6 +65,7 @@ export class FreeplayGame {
     this.peers=new FreeplayPeers(this.scene,'a'+connection.auth.acct);
     this.map=new FreeplayMap(this);
     this.input=new FreeplayInput(this,ui.canvas,ui.root);this.actions=new FreeplayActions(this);
+    this.highlighter=new FreeplayHighlighter(this);this.population.highlighter=this.highlighter;
     this.vehicles=new FreeplayVehicles(this);
     this.battle=new FreeplayBattle(this);
     this.resize=()=>{this.renderer.setPixelRatio(Math.min(devicePixelRatio,settings.plain?1:1.5));this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();};
@@ -141,7 +143,7 @@ export class FreeplayGame {
         if(transfer.actor===this.player.name)this.waterSync?.seedFromBlast(transfer.center,bomb.radius,bomb.depth);
       }
     }
-    if(transfer.replace){this.doors.dispose();this.npcAi.dispose();this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
+    if(transfer.replace){this.doors.dispose();this.npcAi.dispose();this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);this.population.highlighter=this.highlighter;this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
     else{
       this.population.apply(transfer);
       const spawned=[...(transfer.npcs?.values()||[])].find(Boolean);
@@ -237,7 +239,7 @@ export class FreeplayGame {
         const doorName=hitDoor&&isDoubleDoorAt(this.world,hit.x,hit.y,hit.z)?'double door':'door';
         if(this.ui.talkHint)this.ui.talkHint.textContent=hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
       }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
-      this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.map.update(dt);
+      this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.highlighter?.update(dt);this.map.update(dt);
       this.renderer.render(this.scene,this.camera);
       if(this.elapsed-this.lastPos>.25){
         this.lastPos=this.elapsed;
@@ -256,6 +258,6 @@ export class FreeplayGame {
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

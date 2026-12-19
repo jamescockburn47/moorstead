@@ -3,6 +3,7 @@ import { BLOCK_CATALOGUE } from './catalogue.js';
 import { getIconURL } from '../textures.js';
 import { FUTURE_BLOCKS, getFutureIconURL } from './future-blocks.js';
 import { SANDBOX_BLOCKS, getSandboxIconURL } from './sandbox-blocks.js';
+import { getHighlighterIconURL } from './highlighter.js';
 import { BUILD_SHAPES, BRUSH_SIZES } from './build-shapes.js';
 
 function el(tag, className, text, parent) {
@@ -68,6 +69,7 @@ export function renderBuildCatalogue(ui, parent) {
   const grid = el('div', 'fp-catalogue', null, parent);
 
   const allBlocks = [
+    { id: 'highlighter', name: 'Highlighter', cat: 'active', group: 'active', highlighter: true, description: 'Highlight & label areas (like a sauna) block-by-block so villagers can find them. Never places a block!' },
     ...SANDBOX_BLOCKS.filter(b => !b.hidden).map(b => ({ ...b, group: b.cat === 'active' ? 'active' : 'viking' })),
     ...FUTURE_BLOCKS.map(b => ({ ...b, group: 'future' })),
     ...BLOCK_CATALOGUE.map(b => ({ ...b, group: 'classic' })),
@@ -80,10 +82,11 @@ export function renderBuildCatalogue(ui, parent) {
       if (cat !== 'all' && block.group !== cat) continue;
       if (q && !block.name.toLowerCase().includes(q) && !(block.description || '').toLowerCase().includes(q)) continue;
       const b = btn(grid, '', () => ui.select(
-        shape === 'single' ? { type: 'block', id: block.id } : { type: 'build', shape, block: block.id, size, rotation: 0 }
+        block.highlighter ? { type: 'highlighter', id: 'highlighter' }
+          : shape === 'single' ? { type: 'block', id: block.id } : { type: 'build', shape, block: block.id, size, rotation: 0 }
       ), block.cat === 'active' ? 'fp-active-block' : '');
       const image = el('img', '', null, b);
-      image.src = getSandboxIconURL(block.id) || getFutureIconURL(block.id) || getIconURL(block.id);
+      image.src = block.highlighter ? getHighlighterIconURL() : (getSandboxIconURL(block.id) || getFutureIconURL(block.id) || getIconURL(block.id));
       image.alt = ''; image.width = image.height = 40;
       if (block.description) b.title = block.description;
       el('span', '', block.name, b);

@@ -8,6 +8,7 @@ import { classifyPlayerMessage, analyzePersonality, personalitiesClash } from '.
 import { applyNpcExpression } from './npc-expressions.js';
 import { FreeplayNpcVoice } from './npc-voice.js';
 import { SURPRISE_ASIDES, profileSummary, smartLocalReply } from './npc-replies.js';
+import { findVoxelPath } from './npc-pathfind.js';
 
 export class FreeplayNpcChat {
   constructor(game) {
@@ -98,8 +99,25 @@ export class FreeplayNpcChat {
       { ...member, mood: wasGrumpy && cls.tone !== 'apology' && cls.tone !== 'kind' ? 'grumpy' : member.mood },
       message, cls, clock
     );
+    const hl = this.game?.highlighter;
+    const hlPlace = hl?.matchText?.(message);
+    const wantsGo = hlPlace && /\b(go|head|walk|run|pop|come|visit|check|meet|off|take|try|relax|spend)\b/i.test(message);
     let text = '';
-    const canTryBrain = Date.now() > this.brainFailedUntil && member.profile?.ageGroup !== 'baby';
+    if (wantsGo && !cls.huff) {
+      const spot = hl.findWalkableTarget(this.game.world, hlPlace, member.pos);
+      if (spot) {
+        const path = findVoxelPath(this.game.world, member.pos, spot, { allowDoors: true, allowWater: false, maxNodes: 360 });
+        member.path = path && path.length ? path : null;
+        member.goal = path && path.length ? { ...path[0], allowWater: false } : { ...spot, allowWater: false };
+        member.state = 'stroll';
+        member.timer = 24;
+        member.currentActivity = `heading to ${hlPlace.label}`;
+        member.talking = false;
+        const hint = hlPlace.description ? ` — ${hlPlace.description}` : '';
+        text = `Right then, I'll head over to ${hlPlace.label} now${hint}!`;
+      }
+    }
+    const canTryBrain = !text && Date.now() > this.brainFailedUntil && member.profile?.ageGroup !== 'baby';
     if (canTryBrain && !(wasGrumpy && cls.tone === 'neutral') && !cls.huff) {
       const activity = member.currentActivity || (member.recovery > 0 ? 'just recovered from a big cartoon blast' : 'strolling around the town');
       const era = spec?.viking ? 'viking' : '1900';

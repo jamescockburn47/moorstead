@@ -73,3 +73,12 @@
 .fp-talk-mood{margin:2px 0 0;font-size:13px;font-weight:700;color:#27474c}
 .fp-voice-btn{min-height:36px;padding:6px 12px;font-size:12px}
 @media(max-width:520px){.fp-age-bar{grid-template-columns:repeat(2,1fr)}}
+.fp-hl-bar{position:absolute;bottom:108px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;max-width:min(94vw,660px);padding:8px 12px;border-radius:14px;background:rgba(16,38,40,.92);border:1px solid #ffd27388;box-shadow:0 8px 28px #0006;pointer-events:auto;z-index:3}
+.fp-hl-count{font-size:12px;font-weight:700;color:#fff4d4;white-space:nowrap;padding:0 4px}
+.fp-hl-colours{display:flex;gap:5px;align-items:center}
+.fp-hl-swatch{min-width:26px;min-height:26px;width:26px;height:26px;padding:0;border-radius:50%;border:2px solid #ffffff55;box-shadow:0 1px 4px #0005}
+.fp-hl-swatch[aria-pressed=true]{border-color:#fff;transform:scale(1.18);box-shadow:0 0 0 2px #163434,0 0 0 4px #fff}
+.fp-hl-bar button:not(.fp-hl-swatch){min-height:34px;padding:5px 11px;font-size:12px;width:auto;margin:0}
+.fp-hl-mode[aria-pressed=true]{background:#d94b3d;color:#fff;border-color:#ff9488}
+.fp-hl-form{display:grid;gap:12px}
+.fp-hl-dialog-colours{padding:4px 0}

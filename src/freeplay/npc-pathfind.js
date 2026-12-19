@@ -113,7 +113,7 @@ export function findVoxelPath(world, start, goal, { allowDoors = true, allowWate
   return raw.length ? raw : null;
 }
 
-export function senseNpcEnvironment(world, member, allMembers, playerPos) {
+export function senseNpcEnvironment(world, member, allMembers, playerPos, highlights = []) {
   const pos = member.pos || member.home;
   const bx = Math.floor(pos.x), by = Math.floor(pos.y), bz = Math.floor(pos.z);
   const hx = Math.floor(member.home.x), hz = Math.floor(member.home.z);
@@ -184,9 +184,20 @@ export function senseNpcEnvironment(world, member, allMembers, playerPos) {
   const playerNear = playerPos && Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) < 20
     ? { x: playerPos.x, y: playerPos.y, z: playerPos.z } : null;
 
+  const places = [];
+  for (const h of (Array.isArray(highlights) ? highlights : [])) {
+    if (!h?.id || !h?.label || !h?.cells?.length) continue;
+    const sample = String(h.cells[0]).split(',').map(Number);
+    if (sample.length !== 3) continue;
+    const dist = Math.hypot(sample[0] - pos.x, sample[2] - pos.z);
+    if (dist <= 48) places.push({ id: h.id, label: h.label, description: h.description || '', dist, raw: h });
+  }
+  places.sort((a, b) => a.dist - b.dist);
+
   const options = [];
   if (door && !indoors && indoorSpot) options.push('go_inside_home');
   if (indoors && outdoorSpot) options.push('go_outside');
+  for (const pl of places.slice(0, 3)) options.push(`visit_place:${pl.id}`);
   if (friend) options.push(`visit_friend:${friend.name}`);
   else if (neighbour) options.push(`chat_neighbour:${neighbour.name}`);
   if (member.profile?.hobby) options.push('do_hobby');
@@ -199,6 +210,7 @@ export function senseNpcEnvironment(world, member, allMembers, playerPos) {
   const notes = [
     indoors ? 'currently inside a house with a front door' : 'currently outside',
     door ? `house front door is ${Math.round(doorDist)}m away` : 'no house with a front door nearby',
+    ...places.slice(0, 3).map(pl => `labeled place "${pl.label}" is ${Math.round(pl.dist)}m away${pl.description ? ` (${pl.description})` : ''}`),
     friend ? `friend ${friend.name} is ${Math.round(Math.hypot(friend.pos.x - pos.x, friend.pos.z - pos.z))}m away` : '',
     sheep ? 'a sheep is nearby' : '',
     conveyor ? 'a conveyor belt is nearby' : '',
@@ -206,5 +218,5 @@ export function senseNpcEnvironment(world, member, allMembers, playerPos) {
     playerNear ? 'the village builder is nearby' : '',
   ].filter(Boolean).join('; ');
 
-  return { indoors, door, indoorSpot, outdoorSpot, conveyor, river, friend, neighbour, sheep, playerNear, options, notes };
+  return { indoors, door, indoorSpot, outdoorSpot, conveyor, river, friend, neighbour, sheep, playerNear, places, options, notes };
 }

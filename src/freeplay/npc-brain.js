@@ -146,6 +146,14 @@ export function pickSmartGoal(pop, m) {
     ? `${vt.period} routine: ${routineText}`
     : `${vt.period} stroll around the village`;
   const lower = routineText.toLowerCase();
+  const hlMatch = pop.highlighter?.matchText?.(routineText);
+  if (hlMatch) {
+    const spot = pop.highlighter.findWalkableTarget(pop.world, hlMatch, m.pos);
+    if (spot) {
+      m.currentActivity = `heading to ${hlMatch.label} (${vt.period} routine)`;
+      return spot;
+    }
+  }
   if (/\b(home|house|sleep|bed|rest|cook|garden|breakfast|dinner|tea|supper)\b/.test(lower)) {
     const gy = safeSurface(pop.world, m.home.x, m.home.z);
     if (gy != null) return { x: m.home.x + (rng() - 0.5) * 4, y: gy, z: m.home.z + (rng() - 0.5) * 4 };

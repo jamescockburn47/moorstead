@@ -103,12 +103,13 @@ export class FreeplayUI {
   select(value) {
     this.selected = value;
     const blocks=[...SANDBOX_BLOCKS,...FUTURE_BLOCKS,...BLOCK_CATALOGUE];
-    const name = value.type === 'build' ? BUILD_SHAPES.find(row=>row.id===value.shape)?.name + (value.size?' '+value.size:'')+' · '+(value.rotation||0)*90+'°'
+    const name = value.type === 'highlighter' ? 'Highlighter · paint & label'
+      : value.type === 'build' ? BUILD_SHAPES.find(row=>row.id===value.shape)?.name + (value.size?' '+value.size:'')+' · '+(value.rotation||0)*90+'°'
       : value.type === 'npc' ? (value.name || npcRoleById(value.role)?.name || 'Townsperson') + ' (place)'
       : value.type === 'weapon' ? WEAPONS.find(row=>row.id===value.id)?.name
       : value.type === 'block' ? blocks.find(row => row.id === value.id)?.name : BOMBS.find(row => row.id === value.id)?.name;
-    this.selection.textContent = (name || 'Choose a block') + ' · ∞';
-    this.place.textContent = value.type === 'bomb' ? 'Throw / place' : value.type === 'weapon' ? 'Fire' : 'Place';
+    this.selection.textContent = value.type === 'highlighter' ? name : (name || 'Choose a block') + ' · ∞';
+    this.place.textContent = value.type === 'highlighter' ? 'Paint' : value.type === 'bomb' ? 'Throw / place' : value.type === 'weapon' ? 'Fire' : 'Place';
     this.rotate.hidden=value.type!=='build';
     this.actions.select(value); this.panel.close();
   }

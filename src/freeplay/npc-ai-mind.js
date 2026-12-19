@@ -9,8 +9,16 @@ import { villageTime } from './npc-brain.js';
 import { applyNpcExpression } from './npc-expressions.js';
 import { safeSurface } from './population-ground.js';
 
-export function resolveAiGoal(world, member, env, action) {
+export function resolveAiGoal(world, member, env, action, highlighter = null) {
   if (!action) return null;
+  if (action.startsWith('visit_place:') && env.places?.length) {
+    const wantedId = action.slice('visit_place:'.length);
+    const pl = env.places.find(p => p.id === wantedId || p.label.toLowerCase() === wantedId.toLowerCase());
+    if (pl && highlighter) {
+      const spot = highlighter.findWalkableTarget(world, pl.raw, member.pos);
+      if (spot) return { target: spot, label: `visiting ${pl.label}`, allowWater: false };
+    }
+  }
   if (action === 'go_inside_home' && env.indoorSpot) {
     return { target: env.indoorSpot, label: 'heading inside the house', allowWater: false };
   }
@@ -67,7 +75,7 @@ export class FreeplayNpcAiMind {
     const g = this.game;
     if (!g?.active || !member?.rig || !member.pos) return false;
     const pop = g.population;
-    const env = senseNpcEnvironment(g.world, member, pop.allMembers(), playerPos);
+    const env = senseNpcEnvironment(g.world, member, pop.allMembers(), playerPos, g.highlighter?.all?.() || []);
     if (!env.options.length) return false;
 
     const vt = villageTime(pop.clock || 0);
@@ -92,7 +100,7 @@ export class FreeplayNpcAiMind {
     if (!g.active || !member.rig || !member.pos || member.talking || member.launch) return false;
     if (!res || !res.action) return false;
 
-    const resolved = resolveAiGoal(g.world, member, env, res.action);
+    const resolved = resolveAiGoal(g.world, member, env, res.action, g.highlighter);
     if (!resolved) return false;
 
     member.currentActivity = resolved.label;

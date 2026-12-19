@@ -31,7 +31,7 @@ export class FreeplayActions {
   target() {
     const g=this.game,p=g.player;g.camera.getWorldDirection(this.direction);
     const hit=raycast(g.world,p.pos.x,p.pos.y+p.eye,p.pos.z,this.direction.x,this.direction.y,this.direction.z,
-      g.vehicles?.selection?.kit?35:this.selected.type==='bomb'?80:this.selected.type==='weapon'?weaponById(this.selected.id)?.range||50:this.selected.type==='build'||this.selected.type==='npc'?35:10,id=>!!(isSolid(id)||(!g.vehicles?.selection?.kit&&isCutout(id))));
+      g.vehicles?.selection?.kit?35:this.selected.type==='bomb'?80:this.selected.type==='weapon'?weaponById(this.selected.id)?.range||50:this.selected.type==='highlighter'?24:this.selected.type==='build'||this.selected.type==='npc'?35:10,id=>!!(isSolid(id)||(!g.vehicles?.selection?.kit&&isCutout(id))));
     if(hit&&g.world.isLoaded(hit.x,hit.z))return hit;
     if(this.selected.type==='weapon'&&this.selected.id==='sheep'){
       const end=g.camera.position.clone().addScaledVector(this.direction,36);
@@ -39,7 +39,7 @@ export class FreeplayActions {
     }
     return null;
   }
-  choose(value){this.selected=value;}
+  choose(value){this.selected=value;this.game.highlighter?.setActive(value?.type==='highlighter');}
   update(dt) {
     const g=this.game,hit=this.target(),bomb=bombById(this.selected.id);
     this.builder.update(this.selected,hit);this.weapons.update(dt,this.selected);
@@ -95,6 +95,10 @@ export class FreeplayActions {
       },
     });
     if(handled)return;
+    if(this.selected.type==='highlighter'){
+      if(hit)g.highlighter?.toggleBlock(hit.x,hit.y,hit.z,false);
+      return;
+    }
     if(!g.canEdit()||!hit)return;
     if(this.selected.type==='build'){this.builder.use(this.selected,hit);return;}
     if(this.selected.type==='npc'){
@@ -134,6 +138,10 @@ export class FreeplayActions {
   break(){
     if(this.game.vehicles?.driving)return;
     const g=this.game,hit=this.target();
+    if(this.selected.type==='highlighter'){
+      if(hit)g.highlighter?.toggleBlock(hit.x,hit.y,hit.z,true);
+      return;
+    }
     if(!g.canEdit()||!hit||hit.y<1)return;
     const id=g.world.getBlock(hit.x,hit.y,hit.z);
     if(id===213&&g.activeBlocks?.triggerTNT(hit.x,hit.y,hit.z))return;
@@ -171,7 +179,7 @@ export class FreeplayActions {
       }
     }
   }
-  primary(){if(this.game.vehicles?.selection){this.use();return;}if(this.selected.type!=='block')this.use();else if(!this.game.vehicles?.interact(this.target()))this.break();}
+  primary(){if(this.selected.type==='highlighter'){this.use();return;}if(this.game.vehicles?.selection){this.use();return;}if(this.selected.type!=='block')this.use();else if(!this.game.vehicles?.interact(this.target()))this.break();}
   cancel(){this.fuse=null;this.projectile.visible=false;this.weapons.cancel();}
   dispose(){this.builder.dispose();this.weapons.dispose();for(const object of [this.box,this.ring,this.projectile]){object.removeFromParent();object.geometry.dispose();object.material.dispose();}}
 }
