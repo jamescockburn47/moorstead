@@ -190,6 +190,11 @@ export class FreeplayActions {
     const sel=this.game.vehicles?.selection;
     if(sel?.kit||sel?.manual){this.use();return;}
     if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){this.break();return;}
+    const vHit=!this.game.vehicles?.driving&&this.game.vehicles?.aimedHit?.();
+    if(vHit&&this.game.vehicles.aimedAtCore?.(vHit)){
+      this.game.vehicles.edit(vHit.id);
+      return;
+    }
     if(this.selected.type!=='block')this.use();
     else if(!this.game.vehicles?.interact(hit))this.break();
   }

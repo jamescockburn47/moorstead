@@ -237,7 +237,9 @@ export class FreeplayGame {
         this.ui.talk.hidden=!near;
         if(near)this.ui.talk.textContent='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';
         const doorName=hitDoor&&isDoubleDoorAt(this.world,hit.x,hit.y,hit.z)?'double door':'door';
-        if(this.ui.talkHint)this.ui.talkHint.textContent=hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
+        const vHit=!this.vehicles?.driving&&this.vehicles?.aimedHit?.();
+        const atVehCore=vHit&&this.vehicles.aimedAtCore?.(vHit);
+        if(this.ui.talkHint)this.ui.talkHint.textContent=atVehCore?'🚗 Click to break vehicle back into blocks · Right-click/E to drive':hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
       }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.highlighter?.update(dt);this.map.update(dt);
       this.renderer.render(this.scene,this.camera);

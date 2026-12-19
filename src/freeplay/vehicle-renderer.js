@@ -105,14 +105,18 @@ export class VehicleRenderer {
     }
   }
 
-  pick(ray, maxDistance = 12) {
+  pickHit(ray, maxDistance = 12) {
     if (this.disposed || !ray?.isRay && !(ray instanceof THREE.Ray) || !Number.isFinite(maxDistance) || maxDistance <= 0) return null;
     if (![ray.origin.x, ray.origin.y, ray.origin.z, ray.direction.x, ray.direction.y, ray.direction.z].every(Number.isFinite)
       || ray.direction.lengthSq() < .000001) return null;
     this.root.updateMatrixWorld(true); this.raycaster.ray.copy(ray); this.raycaster.ray.direction.normalize();
     this.raycaster.near = 0; this.raycaster.far = maxDistance;
     const hit = this.raycaster.intersectObjects([...this.vehicles.values()].map(item => item.mesh), false)[0];
-    return hit?.object.userData.vehicleId ?? null;
+    if (!hit?.object.userData.vehicleId) return null;
+    return { id: hit.object.userData.vehicleId, point: hit.point };
+  }
+  pick(ray, maxDistance = 12) {
+    return this.pickHit(ray, maxDistance)?.id ?? null;
   }
 
   setSelection(cells) {

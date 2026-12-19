@@ -9,7 +9,7 @@ import { VehicleKitPlacement } from './vehicle-kit-placement.js';
 import { vehicleKit } from './vehicle-kits.js';
 import { VehicleEffects } from './vehicle-fx.js';
 import { sampleVehicleBelt } from './conveyor.js';
-import { carryPlayerOnVehicle, resolvePlayerVehicleCollisions } from './vehicle-collision.js';
+import { carryPlayerOnVehicle, resolvePlayerVehicleCollisions, worldToVehicleLocal } from './vehicle-collision.js';
 
 export class FreeplayVehicles{
   constructor(game){
@@ -71,7 +71,15 @@ export class FreeplayVehicles{
     }
     const id=this.aimed();if(id){this.enter(id);return true;}return false;
   }
+  aimedHit(){const g=this.game;g.camera.getWorldDirection(this.ray.direction);this.ray.origin.copy(g.camera.position);return this.renderer.pickHit?.(this.ray,14)||null;}
   aimed(){const g=this.game;g.camera.getWorldDirection(this.ray.direction);this.ray.origin.copy(g.camera.position);return this.renderer.pick(this.ray,14);}
+  aimedAtCore(vHit){
+    if(!vHit?.id||!vHit?.point)return false;
+    const v=this.vehicles.get(vHit.id);if(!v?.core||!v.pose)return false;
+    const lp=worldToVehicleLocal(v.pose,vHit.point.x,vHit.point.y,vHit.point.z);
+    const [cx,cy,cz]=v.core,pad=0.05;
+    return Math.abs(lp.x-cx)<=0.5+pad&&lp.y>=cy-pad&&lp.y<=cy+1+pad&&Math.abs(lp.z-cz)<=0.5+pad;
+  }
   selectCore(core,mode='car'){
     if(!this.selection)this.idleLabel=this.game.ui.selection?.textContent;
     this.selection={core,first:null,mode,automatic:true};
@@ -140,7 +148,7 @@ export class FreeplayVehicles{
       const block=g.world.getBlock(x,y,z);
       if(block!==B.AIR&&block!==B.WATER)return g.ui.message('Move to a clear space before turning this vehicle back into blocks.');
     }
-    if(g.send('vehicle-edit',{vehicleId:id})){this.justCreated=null;g.ui.panel.close();}
+    if(g.send('vehicle-edit',{vehicleId:id})){this.justCreated=null;g.ui.panel.close();g.ui.message('Turned back into normal blocks — no longer a vehicle.');}
   }
   toggleView(){this.chase=!this.chase;}
   carryPlayer(){if(!this.driving)carryPlayerOnVehicle(this.game.player,this.vehicles,this.prevPoses);}
