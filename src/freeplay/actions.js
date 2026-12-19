@@ -186,13 +186,12 @@ export class FreeplayActions {
   }
   primary(){
     if(this.selected.type==='highlighter'){this.use();return;}
-    if(this.game.vehicles?.selection&&!this.game.vehicles.selection.error){this.use();return;}
+    const hit=this.target();
+    const sel=this.game.vehicles?.selection;
+    if(sel?.kit||sel?.manual){this.use();return;}
+    if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){this.break();return;}
     if(this.selected.type!=='block')this.use();
-    else{
-      const hit=this.target();
-      if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){this.break();return;}
-      if(!this.game.vehicles?.interact(hit))this.break();
-    }
+    else if(!this.game.vehicles?.interact(hit))this.break();
   }
   cancel(){this.fuse=null;this.projectile.visible=false;this.weapons.cancel();}
   dispose(){this.builder.dispose();this.weapons.dispose();for(const object of [this.box,this.ring,this.projectile]){object.removeFromParent();object.geometry.dispose();object.material.dispose();}}

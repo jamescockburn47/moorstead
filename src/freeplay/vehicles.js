@@ -147,6 +147,10 @@ export class FreeplayVehicles{
   collidePlayer(prevPos){if(!this.driving)return resolvePlayerVehicleCollisions(this.game.player,this.vehicles,this.bodies,prevPos);return{hit:false,standingOn:null};}
   update(dt){
     this.clock+=dt;const g=this.game;
+    if(this.selection?.core&&!this.selection.kit&&!g.applying&&!g.transactions.length){
+      const [cx,cy,cz]=this.selection.core;
+      if(g.world.isLoaded(cx,cz)&&g.world.getBlock(cx,cy,cz)!==VEHICLE_CORE)this.cancelSelection();
+    }
     if(this.kits.pending&&g.connection.connected&&!g.connection.pending&&!g.applying&&!g.transactions.length)this.kits.pending=null;
     if(this.selection?.kit)this.kits.update(g.actions.hit);
     if(this.awaitConversion&&g.connection.connected&&!g.connection.pending&&!g.applying&&!g.transactions.length){this.awaitConversion=null;g.ui.open('vehicles');}

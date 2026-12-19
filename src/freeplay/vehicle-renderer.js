@@ -117,7 +117,7 @@ export class VehicleRenderer {
 
   setSelection(cells) {
     if (this.disposed) return false;
-    if (cells == null || Array.isArray(cells) && !cells.length) { this.selection.visible = false; return true; }
+    if (cells == null || Array.isArray(cells) && !cells.length) { this.selection.visible = false; this.selectionSignature = null; return true; }
     if (!Array.isArray(cells) || cells.length > MAX_CELLS || cells.some(row => !Array.isArray(row)
       || row.length < 3 || !row.slice(0, 3).every(Number.isSafeInteger))) return false;
     const signature = cells.map(row => row.slice(0, 3).join(',')).join(';');
