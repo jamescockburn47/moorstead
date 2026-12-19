@@ -7,6 +7,8 @@ import {
   BELT_PLAYER_SPEED, resolveConveyorDir, beltCenterNudge,
 } from './conveyor.js';
 import { ConveyorBlockRiders } from './conveyor-riders.js';
+import { LIFT_ID, stepPlayerOnLift } from './lift-block.js';
+export { LIFT_ID };
 
 const MAX_PARTS = 220;
 const FIREWORK_PALETTE = [0xffd84a, 0x3bf2ff, 0xff5ac8, 0x72ff64, 0xff7a34, 0xc688ff];
@@ -36,6 +38,7 @@ export class ActiveBlocksController {
     this.points.name = 'freeplay-active-particles';
     game.scene.add(this.points);
     this._tmpCol = new THREE.Color();
+    this.onLift = false;
     this.blockRiders = new ConveyorBlockRiders(game, this);
   }
 
@@ -158,6 +161,12 @@ export class ActiveBlocksController {
             i % 2 ? 0xff7818 : 0xfff084, 0.75, 10);
         }
       }
+      this.onLift = stepPlayerOnLift(p, w, g.input?.keys, (dir) => {
+        if (Math.random() < 0.65) {
+          this.spawnParticle(px + 0.5 + (Math.random() - 0.5) * 0.7, p.pos.y + (dir === 'up' ? 0.05 : 0.25), pz + 0.5 + (Math.random() - 0.5) * 0.7,
+            0, dir === 'up' ? 5.5 : -4.5, 0, dir === 'up' ? 0x4cc9f0 : 0xffc84a, 0.55, dir === 'up' ? -0.5 : 0.5);
+        }
+      });
       for (let dy = 0; dy <= 10; dy++) {
         const gy = Math.floor(p.pos.y) - dy;
         if (gy < 1) break;
@@ -182,11 +191,13 @@ export class ActiveBlocksController {
       let budget = 28;
       for (const [cx, cy, cz, id] of w.overrides.cells()) {
         if (budget <= 0) break;
-        if (id !== LAVA_ID && id !== GEYSER_ID && id !== CONVEYOR_ID && id !== FIREWORKS_ID && id !== MAGMA_ID) continue;
+        if (id !== LAVA_ID && id !== GEYSER_ID && id !== CONVEYOR_ID && id !== FIREWORKS_ID && id !== MAGMA_ID && id !== LIFT_ID) continue;
         const d2 = (cx - px) ** 2 + (cz - pz) ** 2 + (cy - py) ** 2;
         if (d2 > 576) continue;
         budget--;
-        if (id === LAVA_ID || id === MAGMA_ID) {
+        if (id === LIFT_ID) {
+          if (Math.random() < 0.3) this.spawnParticle(cx + 0.2 + Math.random() * 0.6, cy + 1.08, cz + 0.2 + Math.random() * 0.6, 0, 2.8, 0, Math.random() < 0.5 ? 0x4cc9f0 : 0xffc84a, 0.85, -0.2);
+        } else if (id === LAVA_ID || id === MAGMA_ID) {
           if (Math.random() < 0.35) this.spawnParticle(cx + Math.random(), cy + 1.05, cz + Math.random(), (Math.random() - 0.5) * 0.7, 2.2 + Math.random() * 2.5, (Math.random() - 0.5) * 0.7, id === LAVA_ID ? 0xff9224 : 0xff5a18, 1.1, -0.5);
         } else if (id === GEYSER_ID) {
           this.spawnParticle(cx + 0.2 + Math.random() * 0.6, cy + 1.05, cz + 0.2 + Math.random() * 0.6, (Math.random() - 0.5) * 0.4, 6.5 + Math.random() * 2.5, (Math.random() - 0.5) * 0.4, 0xd4fbff, 1.0, -0.4);

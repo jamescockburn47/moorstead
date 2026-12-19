@@ -7,7 +7,8 @@ import { canPlaceBlockAt, appendUnsupportedCutouts } from '../blockRules.js';
 import { resolveInteraction } from '../interactions.js';
 import { DOOR_CLOSED_ID } from './sandbox-blocks.js';
 import { isDoorBlock, placeDoorEdits, breakDoorEdits } from './doors.js';
-import { isVehicleCore } from './vehicle-data.js';
+import { LIFT_ID, countConnectedLift } from './lift-block.js';
+import { VEHICLE_CORE } from './vehicle-data.js';
 import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
 import { WeaponController } from './weapon-effects.js';
@@ -131,6 +132,10 @@ export class FreeplayActions {
       if(g.send('edit',{edits}))g.audio?.place?.();
       return;
     }
+    if(this.selected.id===LIFT_ID){
+      const check=countConnectedLift(g.world,x,y,z,[x,y,z]);
+      if(!check.ok){g.ui.message('Keep each lift platform to 6 blocks (2×3) or smaller.');return;}
+    }
     if(g.send('edit',{edits:[[x,y,z,this.selected.id]]})){
       g.audio?.place?.();
       if(this.selected.id===B.HOME_FLAG)g.homeBase?.set(x,y,z,true);
@@ -178,9 +183,9 @@ export class FreeplayActions {
         const hb=g.homeBase?.pos;
         if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)g.homeBase.clear(true);
       }
-      if(isVehicleCore(id)){
+      if(id===VEHICLE_CORE){
         g.vehicles?.cancelSelectionFor?.(hit.x,hit.y,hit.z);
-        g.ui.message('Control block removed — no longer a vehicle or lift.');
+        g.ui.message('Vehicle control block removed — no longer a vehicle.');
       }
     }
   }
@@ -189,7 +194,7 @@ export class FreeplayActions {
     const hit=this.target();
     const sel=this.game.vehicles?.selection;
     if(sel?.kit||sel?.manual){this.use();return;}
-    if(hit&&isVehicleCore(this.game.world.getBlock(hit.x,hit.y,hit.z))){this.break();return;}
+    if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){this.break();return;}
     const vHit=!this.game.vehicles?.driving&&this.game.vehicles?.aimedHit?.();
     if(vHit&&this.game.vehicles.aimedAtCore?.(vHit)){
       this.game.vehicles.edit(vHit.id);

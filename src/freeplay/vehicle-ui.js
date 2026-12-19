@@ -20,19 +20,12 @@ export function vehiclePanel(controller,parent){
     element('h3','','2. Review your vehicle',parent);
     if(selection.cells){
       element('p','',selection.cells.length+' blocks selected. Yellow is the control block.',parent);
-      let convert;
-      if(selection.liftOnly){
-        element('p','','Mode: Vertical lift (UP / DOWN only — never sideways).',parent);
-        convert=button(parent,'Convert to lift',()=>controller.convert('lift'));
-      }else{
-        const label=element('label','','How should it move? ',parent),choice=element('select','',null,label);choice.setAttribute('aria-label','Vehicle movement');
-        for(const mode of VEHICLE_MODES){const option=element('option','',mode[0].toUpperCase()+mode.slice(1),choice);option.value=mode;}
-        choice.value=selection.mode||'car';
-        convert=button(parent,'Convert to '+choice.value,()=>controller.convert(choice.value));
-        choice.onchange=()=>{selection.mode=choice.value;convert.textContent='Convert to '+choice.value;};
-      }
-      convert.classList.add('fp-primary');
+      const label=element('label','','How should it move? ',parent),choice=element('select','',null,label);choice.setAttribute('aria-label','Vehicle movement');
+      for(const mode of VEHICLE_MODES){const option=element('option','',mode[0].toUpperCase()+mode.slice(1),choice);option.value=mode;}
+      choice.value=selection.mode||'car';
+      const convert=button(parent,'Convert to '+choice.value,()=>controller.convert(choice.value));convert.classList.add('fp-primary');
       convert.disabled=!!controller.awaitConversion;
+      choice.onchange=()=>{selection.mode=choice.value;convert.textContent='Convert to '+choice.value;};
       vehiclePreview(parent,selection.cells);
       element('p','','Convert saves these blocks as one vehicle. Then press Enter to drive it. Park saves its position; Edit build restores the blocks.',parent);
       button(parent,'See highlighted blocks',()=>g.ui.panel.close());

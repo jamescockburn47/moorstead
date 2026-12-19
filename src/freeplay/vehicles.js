@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { B, isSolid } from '../defs.js';
-import { VEHICLE_CORE, LIFT_CORE, isVehicleCore, selectVehicleCells, parkedCells } from './vehicle-data.js';
+import { VEHICLE_CORE, selectVehicleCells, parkedCells } from './vehicle-data.js';
 import { createVehicleBody, stepVehicle, vehiclePoint } from './vehicle-motion.js';
 import { VehicleRenderer } from './vehicle-renderer.js';
 import { vehiclePanel } from './vehicle-ui.js';
@@ -66,7 +66,7 @@ export class FreeplayVehicles{
   interact(hit){
     if(this.driving){this.park();return true;}
     if(this.selection){if(this.selection.kit)return this.kits.place(hit);if(this.selection.manual)this.mark(hit);else this.game.ui.open('vehicles');return true;}
-    if(hit&&isVehicleCore(this.game.world.getBlock(hit.x,hit.y,hit.z))){
+    if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){
       this.selectCore([hit.x,hit.y,hit.z]);return true;
     }
     const id=this.aimed();if(id){this.enter(id);return true;}return false;
@@ -82,11 +82,9 @@ export class FreeplayVehicles{
   }
   selectCore(core,mode='car'){
     if(!this.selection)this.idleLabel=this.game.ui.selection?.textContent;
-    const coreId=this.game.world.overrides?.getCell?.(core[0],core[1],core[2])??this.game.world.getBlock(core[0],core[1],core[2]);
-    const isLift=coreId===LIFT_CORE;
-    this.selection={core,first:null,mode:isLift?'lift':mode,automatic:true,liftOnly:isLift};
+    this.selection={core,first:null,mode,automatic:true};
     try{Object.assign(this.selection,connectedVehicleCells(this.game.world,core));this.renderer.setSelection(this.selection.cells);}
-    catch(error){this.selection.error=error.message;this.renderer.setSelection([[...core,isLift?LIFT_CORE:VEHICLE_CORE]]);}
+    catch(error){this.selection.error=error.message;this.renderer.setSelection([[...core,VEHICLE_CORE]]);}
     this.game.ui.open('vehicles');
   }
   manualSelection(){
@@ -159,7 +157,7 @@ export class FreeplayVehicles{
     this.clock+=dt;const g=this.game;
     if(this.selection?.core&&!this.selection.kit&&!g.applying&&!g.transactions.length){
       const [cx,cy,cz]=this.selection.core;
-      if(g.world.isLoaded(cx,cz)&&!isVehicleCore(g.world.getBlock(cx,cy,cz)))this.cancelSelection();
+      if(g.world.isLoaded(cx,cz)&&g.world.getBlock(cx,cy,cz)!==VEHICLE_CORE)this.cancelSelection();
     }
     if(this.kits.pending&&g.connection.connected&&!g.connection.pending&&!g.applying&&!g.transactions.length)this.kits.pending=null;
     if(this.selection?.kit)this.kits.update(g.actions.hit);
@@ -167,17 +165,14 @@ export class FreeplayVehicles{
     for(const v of this.vehicles.values()){
       if(v.id===this.driving){
         const oldYaw=v.pose.yaw,keys=g.input.keys,body=this.bodies.get(v.id);
-        const isLift=v.mode==='lift';
-        const forward=isLift?0:(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
-        const turn=isLift?0:(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
-        const lift=isLift
-          ?((keys.Space||keys.KeyW||keys.ArrowUp?1:0)-(keys.ShiftLeft||keys.ShiftRight||keys.KeyS||keys.ArrowDown?1:0))
-          :((keys.Space?1:0)-(keys.ShiftLeft||keys.ShiftRight?1:0));
-        const boost=!isLift&&!!keys.KeyZ&&forward>0;
+        const forward=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);
+        const turn=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0);
+        const lift=(keys.Space?1:0)-(keys.ShiftLeft||keys.ShiftRight?1:0);
+        const boost=!!keys.KeyZ&&forward>0;
         this.boosting=boost;
         if(g.connection.connected&&!g.connection.stage&&!g.paused&&!this.parking&&!g.applying&&!g.transactions.length){
           const probe=(x,y,z)=>({loaded:g.world.isLoaded(x,z),solid:!!isSolid(g.world.getBlock(x,y,z)),water:g.world.getBlock(x,y,z)===B.WATER});
-          const belt=!isLift&&v.mode!=='plane'?sampleVehicleBelt(g.world,body,v.pose,vehiclePoint,v._beltDir):null;
+          const belt=v.mode!=='plane'?sampleVehicleBelt(g.world,body,v.pose,vehiclePoint,v._beltDir):null;
           v._beltDir=belt?belt.dir:null;
           const carry=belt?{x:belt.vx,z:belt.vz}:null;
           let result=stepVehicle(body,v.pose,{forward,turn,lift},dt,{mode:v.mode,probe,carry});
@@ -217,13 +212,11 @@ export class FreeplayVehicles{
     if(this.driving){
       const drv=this.vehicles.get(this.driving);
       ui.place.textContent='Park';
-      ui.selection.textContent=drv.mode==='lift'
-        ?'Riding lift · Space / W / ↑ UP · Shift / S / ↓ DOWN · E or Park to exit'
-        :'Driving '+drv.mode+(this.boosting?' · TURBO!':'')+' · WASD move · Z turbo · V view'+(drv.mode==='car'?'':' · Space/Shift rise or dive');
+      ui.selection.textContent='Driving '+drv.mode+(this.boosting?' · TURBO!':'')+' · WASD move · Z turbo · V view'+(drv.mode==='car'?'':' · Space/Shift rise or dive');
     }
     else if(this.selection)ui.place.textContent=this.selection.kit?'Place '+vehicleKit(this.selection.kit).name.toLowerCase():this.selection.manual?(this.selection.first?'Mark opposite corner':'Mark first corner'):'Review vehicle';
     else if(g.actions.selected.type==='block'){
-      const hit=g.actions.hit;ui.place.textContent=hit&&isVehicleCore(g.world.getBlock(hit.x,hit.y,hit.z))?'Use core':this.aimed()?'Enter':'Place';
+      const hit=g.actions.hit;ui.place.textContent=hit&&g.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE?'Use core':this.aimed()?'Enter':'Place';
     }else ui.place.textContent=g.actions.selected.type==='weapon'?'Fire':g.actions.selected.type==='bomb'?'Throw / place':'Place';
   }
   camera(dt = 0.016){

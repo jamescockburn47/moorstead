@@ -23,7 +23,7 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 225, tile: 145, name: 'Crystal glow', cat: 'treasure', light: true, description: 'Luminous stained-crystal lantern block that bathes builds in warm light.' },
   { id: 226, tile: 146, name: 'Wooden door', cat: 'active', door: true, doorOpen: false, description: 'Real cottage door! Place in a 2-block hole for a single door, or a 4-block hole for a double door. Click to open/close!' },
   { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
-  { id: 228, tile: 148, name: 'Lift control', cat: 'active', light: true, description: 'Vertical lift core! Place on your lift build, press E / Use core, then ride strictly UP & DOWN (Space/W/↑ up, Shift/S/↓ down) — never sideways.' },
+  { id: 228, tile: 148, name: 'Lift block', cat: 'active', light: true, description: 'Active vertical lift! Place up to 6 blocks (2×3). Stand on it: hold Space = UP, hold Shift = DOWN, release to hold your floor!' },
 ].map(Object.freeze));
 
 export const DOOR_CLOSED_ID = 226;
