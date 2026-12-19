@@ -211,13 +211,12 @@ export function applyUnderwaterFog({
       isRiver = !coastal;
     }
     scratchColor.setRGB((isRiver ? 0.09 : 0.06) * lum, (isRiver ? 0.38 : 0.36) * lum, (isRiver ? 0.33 : 0.44) * lum);
-    scene.fog.color.lerp(scratchColor, blend);
-    scene.fog.near = baseNear * (1 - blend) + 1.4 * blend;
-    scene.fog.far = baseFar * (1 - blend) + 26.0 * blend;
-    const deepSub = blend > 0.55;
-    if (deepSub) scene.background = scene.fog.color;
-    if (sky?.dome) sky.dome.visible = !deepSub;
-    if (horizon?.mesh) horizon.mesh.visible = !!horizon.enabled && !deepSub;
+    // Keep underwater crystal-clear with only a gentle tint (no thick 1.4..26m mist wall)
+    scene.fog.color.lerp(scratchColor, blend * 0.22);
+    scene.fog.near = baseNear;
+    scene.fog.far = baseFar;
+    if (sky?.dome && !sky.dome.visible) sky.dome.visible = true;
+    if (horizon?.mesh) horizon.mesh.visible = !!horizon.enabled;
   } else {
     if (sky?.dome && !sky.dome.visible) sky.dome.visible = true;
     if (horizon?.mesh) horizon.mesh.visible = !!horizon.enabled;

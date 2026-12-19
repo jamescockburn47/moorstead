@@ -1350,12 +1350,9 @@ export class Sky {
     // Golden-hour warm cloud underside rim (Fine-only; Plain holds 0)
     const gcVis = (fine && sunY > -0.05) ? Math.min(1, golden) * (1 - grey * 0.55) * (1 - this.dread * 0.6) : 0;
     cu.uGoldenCloud.value = gcVis;
-    // [1] Valley mist horizon veil (Fine-only; Plain holds 0)
-    const mistDrive = fine
-      ? Math.min(0.85, (this._mistS * 0.65 + Math.min(1, golden) * (sunY > -0.06 ? 0.52 : 0) * (1 - grey * 0.5)) * (1 - this.dread * 0.5))
-      : 0;
-    cu.uMistBand.value = mistDrive;
-    this.valleyMist = mistDrive;
+    // [1] Sea-level / valley mist horizon veil disabled globally for clear visibility above & below sea level
+    cu.uMistBand.value = 0;
+    this.valleyMist = 0;
 
     // [30] rainbow after t' rain — driven, gated, eased (all allocation-free scalars).
     // uSunDir is t' TRUE unit sun direction ([SOLAR] — t' full 3-vector now, so
