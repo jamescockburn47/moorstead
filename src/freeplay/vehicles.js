@@ -9,10 +9,11 @@ import { VehicleKitPlacement } from './vehicle-kit-placement.js';
 import { vehicleKit } from './vehicle-kits.js';
 import { VehicleEffects } from './vehicle-fx.js';
 import { sampleVehicleBelt } from './conveyor.js';
+import { carryPlayerOnVehicle, resolvePlayerVehicleCollisions } from './vehicle-collision.js';
 
 export class FreeplayVehicles{
   constructor(game){
-    this.game=game;this.vehicles=new Map();this.bodies=new Map();this.events=new Map();
+    this.game=game;this.vehicles=new Map();this.bodies=new Map();this.events=new Map();this.prevPoses=new Map();
     this.renderer=new VehicleRenderer(game.scene,game.atlas);this.fx=new VehicleEffects(game.scene);this.ray=new THREE.Ray();
     this.driving=null;this.selection=null;this.seq=0;this.clock=0;this.sent=0;this.chase=true;this.boosting=false;
     this.pid='a'+game.connection.auth.acct;
@@ -20,7 +21,7 @@ export class FreeplayVehicles{
   }
   panel(parent){vehiclePanel(this,parent);}
   apply(transfer){
-    if(transfer.snapshot||transfer.replace){this.afterPark=null;this.awaitConversion=null;this.justCreated=null;this.stop();this.cancelSelection();this.vehicles.clear();this.bodies.clear();this.renderer.clear();}
+    if(transfer.snapshot||transfer.replace){this.afterPark=null;this.awaitConversion=null;this.justCreated=null;this.stop();this.cancelSelection();this.vehicles.clear();this.bodies.clear();this.prevPoses.clear();this.renderer.clear();}
     for(const [id,vehicle] of transfer.vehicles||[]){
       if(this.driving===id)this.stop();
       if(vehicle){this.vehicles.set(id,{...vehicle,pose:{...vehicle.pose}});this.bodies.set(id,createVehicleBody(vehicle.cells,vehicle.core));this.renderer.upsert(vehicle);}
@@ -136,6 +137,8 @@ export class FreeplayVehicles{
     if(g.send('vehicle-edit',{vehicleId:id})){this.justCreated=null;g.ui.panel.close();}
   }
   toggleView(){this.chase=!this.chase;}
+  carryPlayer(){if(!this.driving)carryPlayerOnVehicle(this.game.player,this.vehicles,this.prevPoses);}
+  collidePlayer(prevPos){if(!this.driving)return resolvePlayerVehicleCollisions(this.game.player,this.vehicles,this.bodies,prevPos);return{hit:false,standingOn:null};}
   update(dt){
     this.clock+=dt;const g=this.game;
     if(this.kits.pending&&g.connection.connected&&!g.connection.pending&&!g.applying&&!g.transactions.length)this.kits.pending=null;
@@ -183,6 +186,7 @@ export class FreeplayVehicles{
       }
       this.renderer.setPose(v.id,v.pose);
     }
+    if(this.prevPoses){this.prevPoses.clear();for(const [id,v] of this.vehicles)if(v?.pose)this.prevPoses.set(id,{...v.pose});}
     this.fx?.update(dt);
     const ui=g.ui;
     ui.vehicleDrive.hidden=!this.driving;
@@ -203,5 +207,5 @@ export class FreeplayVehicles{
     if(this.fx)this.fx.chaseCamera(this.game.camera,p,v.pose.yaw,body.radius,this.boosting,dt);
     else{const d=Math.min(22,7+body.radius*.5);this.game.camera.position.set(p.x-Math.sin(v.pose.yaw)*d,p.y+d*.5,p.z+Math.cos(v.pose.yaw)*d);this.game.camera.lookAt(p.x,p.y+1,p.z);}
   }
-  dispose(){this.fx?.dispose();this.renderer.dispose();this.vehicles.clear();this.bodies.clear();this.events.clear();}
+  dispose(){this.fx?.dispose();this.renderer.dispose();this.vehicles.clear();this.bodies.clear();this.prevPoses.clear();this.events.clear();}
 }

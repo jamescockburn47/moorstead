@@ -198,7 +198,7 @@ export class FreeplayGame {
       const centerReady=!!this.world.chunkAt(pcx,pcz)?.meshes;
       this.world.update(p.pos.x,p.pos.z,centerReady?{budgetMs:7,maxGenerate:2,maxMesh:2}:{budgetMs:18,maxGenerate:4,maxMesh:4});
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
-      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving){this.activeBlocks.beforePlayer(dt);p.update(dt,this.input,this.audio,this.season);}}
+      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving){this.activeBlocks.beforePlayer(dt);this.vehicles.carryPlayer();const prevPos={...p.pos};p.update(dt,this.input,this.audio,this.season);this.vehicles.collidePlayer(prevPos);}}
       this.activeBlocks.update(dt);
       this.waterSync.update(dt);
       this.homeBase.update(dt,p.pos);
