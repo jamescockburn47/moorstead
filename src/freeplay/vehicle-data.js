@@ -1,7 +1,8 @@
 import { integer } from './protocol.js';
 
-export const VEHICLE_CORE=206, MAX_VEHICLES=16, MAX_VEHICLE_CELLS=512;
-export const VEHICLE_MODES=Object.freeze(['car','plane','submarine']);
+export const VEHICLE_CORE=206, LIFT_CORE=228, MAX_VEHICLES=16, MAX_VEHICLE_CELLS=512;
+export const VEHICLE_MODES=Object.freeze(['car','plane','submarine','lift']);
+export const isVehicleCore=id=>id===VEHICLE_CORE||id===LIFT_CORE;
 export function validPose(p){return p&&[p.x,p.y,p.z,p.yaw].every(Number.isFinite)
   &&Math.abs(p.x)<=8192&&Math.abs(p.z)<=8192&&p.y>=1&&p.y<=180&&Math.abs(p.yaw)<=1000;}
 export function validVehicle(v){
@@ -14,7 +15,7 @@ export function validVehicle(v){
     if(!Array.isArray(row)||row.length!==4||!integer(row[0],0,15)||!integer(row[1],0,11)
       ||!integer(row[2],0,15)||!integer(row[3],1,255))return false;
     const key=row.slice(0,3).join(',');if(keys.has(key))return false;keys.add(key);
-    if(row[3]===VEHICLE_CORE&&v.core.every((n,i)=>n===row[i]))core=true;
+    if(isVehicleCore(row[3])&&v.core.every((n,i)=>n===row[i]))core=true;
   }
   return core;
 }
@@ -29,8 +30,8 @@ export function selectVehicleCells(world,a,b,core){
       const id=world.overrides.getCell(x,y,z);if(id>0)cells.push([x,y,z,id]);
     }
   }
-  if(!cells.some(r=>r[3]===VEHICLE_CORE&&core.every((n,i)=>n===r[i])))throw Error('Place a Vehicle control block on your build first.');
-  if(cells.filter(r=>r[3]===VEHICLE_CORE).length!==1)throw Error('A vehicle needs exactly one Vehicle control block. Remove the extra controls.');
+  if(!cells.some(r=>isVehicleCore(r[3])&&core.every((n,i)=>n===r[i])))throw Error('Place a Vehicle control or Lift control block on your build first.');
+  if(cells.filter(r=>isVehicleCore(r[3])).length!==1)throw Error('A vehicle or lift needs exactly one control block. Remove the extra controls.');
   if(cells.length>MAX_VEHICLE_CELLS)throw Error('Highlight up to 512 placed blocks for one vehicle.');
   return{from,to,core,cells};
 }

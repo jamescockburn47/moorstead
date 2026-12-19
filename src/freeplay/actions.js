@@ -7,7 +7,7 @@ import { canPlaceBlockAt, appendUnsupportedCutouts } from '../blockRules.js';
 import { resolveInteraction } from '../interactions.js';
 import { DOOR_CLOSED_ID } from './sandbox-blocks.js';
 import { isDoorBlock, placeDoorEdits, breakDoorEdits } from './doors.js';
-import { VEHICLE_CORE } from './vehicle-data.js';
+import { isVehicleCore } from './vehicle-data.js';
 import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
 import { WeaponController } from './weapon-effects.js';
@@ -178,9 +178,9 @@ export class FreeplayActions {
         const hb=g.homeBase?.pos;
         if(hb&&hb.x===hit.x&&hb.y===hit.y&&hb.z===hit.z)g.homeBase.clear(true);
       }
-      if(id===VEHICLE_CORE){
+      if(isVehicleCore(id)){
         g.vehicles?.cancelSelectionFor?.(hit.x,hit.y,hit.z);
-        g.ui.message('Vehicle control block removed — no longer a vehicle.');
+        g.ui.message('Control block removed — no longer a vehicle or lift.');
       }
     }
   }
@@ -189,7 +189,7 @@ export class FreeplayActions {
     const hit=this.target();
     const sel=this.game.vehicles?.selection;
     if(sel?.kit||sel?.manual){this.use();return;}
-    if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){this.break();return;}
+    if(hit&&isVehicleCore(this.game.world.getBlock(hit.x,hit.y,hit.z))){this.break();return;}
     const vHit=!this.game.vehicles?.driving&&this.game.vehicles?.aimedHit?.();
     if(vHit&&this.game.vehicles.aimedAtCore?.(vHit)){
       this.game.vehicles.edit(vHit.id);

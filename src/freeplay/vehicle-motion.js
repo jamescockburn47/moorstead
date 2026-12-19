@@ -5,6 +5,7 @@ export const VEHICLE_MODES = Object.freeze({
   car: Object.freeze({ speed: 12, lift: 0 }),
   plane: Object.freeze({ speed: 20, lift: 12 }),
   submarine: Object.freeze({ speed: 8, lift: 6 }),
+  lift: Object.freeze({ speed: 0, lift: 8 }),
 });
 const EPS = 1e-6, STRIDE = .2, TAU = Math.PI * 2;
 const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
@@ -25,7 +26,7 @@ export function createVehicleBody(rows, control = null) {
     seen.add(key); const cell = Object.freeze([...row]); cells.push(cell);
     if (!lowest.has(column) || lowest.get(column)[1] > y) lowest.set(column, cell);
     for (let i = 0; i < 3; i++) { min[i] = Math.min(min[i], row[i]); max[i] = Math.max(max[i], row[i]); }
-    if (!control && id === 206) control = [x, y, z];
+    if (!control && (id === 206 || id === 228)) control = [x, y, z];
   }
   control ||= cells[0].slice(0, 3);
   if (!Array.isArray(control) || control.length !== 3 || !control.every(Number.isSafeInteger) || !seen.has(control.join(','))) {
@@ -140,6 +141,13 @@ export function stepVehicle(body, pose, input, dt, { mode = 'car', probe, carry 
   const delta = elapsed / steps;
   let reason = null;
   for (let i = 0; i < steps; i++) {
+    if (mode === 'lift') {
+      const target = { x: current.x, y: current.y + lift * spec.lift * delta, z: current.z, yaw: current.yaw };
+      const blocked = collision(body, target, terrain);
+      if (blocked) { reason = blocked; break; }
+      current = target;
+      continue;
+    }
     const underwater = mode === 'submarine' && controlWater(body, current, terrain);
     const grounded = mode === 'car' || mode === 'submarine' && !underwater;
     const speed = mode === 'submarine' && !underwater ? 4 : spec.speed;

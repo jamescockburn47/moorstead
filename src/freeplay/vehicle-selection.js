@@ -1,10 +1,10 @@
-import { VEHICLE_CORE, MAX_VEHICLE_CELLS, selectVehicleCells } from './vehicle-data.js';
+import { isVehicleCore, MAX_VEHICLE_CELLS, selectVehicleCells } from './vehicle-data.js';
 
 const NEIGHBOURS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
 // The server converts a bounding box: refuse disconnected extras inside it.
 export function connectedVehicleCells(world, core) {
   if (!Array.isArray(core) || core.length !== 3 || !core.every(Number.isSafeInteger)
-    || world.overrides.getCell(...core) !== VEHICLE_CORE) throw Error('Place a Vehicle control block on your build first.');
+    || !isVehicleCore(world.overrides.getCell(...core))) throw Error('Place a Vehicle control or Lift control block on your build first.');
   const queue = [[...core]], seen = new Set([core.join(',')]), cells = [], from = [...core], to = [...core];
   for (let index = 0; index < queue.length; index++) {
     const point = queue[index], [x,y,z] = point;

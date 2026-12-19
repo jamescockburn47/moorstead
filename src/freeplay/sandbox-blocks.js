@@ -23,10 +23,12 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 225, tile: 145, name: 'Crystal glow', cat: 'treasure', light: true, description: 'Luminous stained-crystal lantern block that bathes builds in warm light.' },
   { id: 226, tile: 146, name: 'Wooden door', cat: 'active', door: true, doorOpen: false, description: 'Real cottage door! Place in a 2-block hole for a single door, or a 4-block hole for a double door. Click to open/close!' },
   { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
+  { id: 228, tile: 148, name: 'Lift control', cat: 'active', light: true, description: 'Vertical lift core! Place on your lift build, press E / Use core, then ride strictly UP & DOWN (Space/W/↑ up, Shift/S/↓ down) — never sideways.' },
 ].map(Object.freeze));
 
 export const DOOR_CLOSED_ID = 226;
 export const DOOR_OPEN_ID = 227;
+export const LIFT_CORE_ID = 228;
 
 const byId = new Map(SANDBOX_BLOCKS.map(r => [r.id, r]));
 const painted = new WeakSet(), icons = new Map();
@@ -141,6 +143,15 @@ export function sandboxTilePixels(id) {
     rect(0, 0, 16, 16, 0xffe89e); frame(0, 0xc98a2e); frame(1, 0xfff5c8);
     rect(4, 4, 8, 8, 0xffffff);
     for (let i = 2; i < 14; i++) { dot(i, i, 0xffe07a); dot(15 - i, i, 0xffe07a); }
+  } else if (id === 228) { // Lift control (brushed steel panel with glowing sky-blue UP ▲ and gold DOWN ▼ arrows)
+    rect(0, 0, 16, 16, 0x263840); frame(0, 0x152026); frame(1, 0x5c7a88);
+    rect(3, 2, 10, 5, 0x142228); rect(3, 9, 10, 5, 0x142228);
+    // Glowing sky-blue UP arrow (top half)
+    rect(7, 3, 2, 1, 0xbef5ff); rect(6, 4, 4, 1, 0x4cc9f0); rect(5, 5, 6, 1, 0x2ca8d4);
+    // Glowing gold DOWN arrow (bottom half)
+    rect(5, 10, 6, 1, 0xe8a020); rect(6, 11, 4, 1, 0xffc84a); rect(7, 12, 2, 1, 0xfff0a0);
+    // Rivets
+    dot(2, 2, 0x8ea6b2); dot(13, 2, 0x8ea6b2); dot(2, 13, 0x8ea6b2); dot(13, 13, 0x8ea6b2);
   } else { // 226 / 227 Wooden cottage door (oak panels, iron hinges, gleaming brass knob)
     rect(0, 0, 16, 16, 0x7c502b); frame(0, 0x452a14); frame(1, 0x633d1f);
     for (let x = 2; x < 14; x += 3) rect(x, 2, 1, 12, 0x5c381b);
