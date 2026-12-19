@@ -29,19 +29,15 @@ export function vehiclePanel(controller,parent){
       vehiclePreview(parent,selection.cells);
       element('p','','Convert saves these blocks as one vehicle. Then press Enter to drive it. Park saves its position; Edit build restores the blocks.',parent);
       button(parent,'See highlighted blocks',()=>g.ui.panel.close());
-    }else element('p','',selection.error||'Mark the two corners of your build to finish the selection.',parent);
-    button(parent,'Detect connected build again',()=>controller.selectCore(selection.core,selection.mode));
-    button(parent,'Choose corners manually (advanced)',()=>controller.manualSelection());
+    }else element('p','',selection.error||'Setting up your ready-made vehicle…',parent);
     button(parent,'Cancel vehicle selection',()=>{controller.cancelSelection();g.ui.panel.close();});
   }else{
-    element('h3','','1. Choose a build',parent);
-    element('p','','Start with a ready-made vehicle, then change or expand its blocks however you like.',parent);
+    element('h3','','1. Choose a ready-made vehicle',parent);
+    element('p','','Pick a ready-made vehicle below, aim at clear ground, and place it to drive!',parent);
     for(const kit of VEHICLE_KITS){
       const b=button(parent,'Starter '+kit.name.toLowerCase(),()=>controller.kits.start(kit.id));
       b.title=kit.description;element('span','',kit.description,parent);
     }
-    element('p','','Put one Vehicle control block on your build, then aim at it and press Use core. We find the connected blocks for you.',parent);
-    button(parent,'Choose Vehicle control block',()=>g.ui.select({type:'block',id:206}));
   }
   element('h3','','3. Our saved vehicles · '+controller.vehicles.size+'/16',parent);
   if(!controller.vehicles.size)element('p','','Your converted vehicles will appear here for both of you.',parent);
@@ -52,8 +48,6 @@ export function vehiclePanel(controller,parent){
     element('span','',` ${Math.round(v.pose.x)}, ${Math.round(v.pose.y)}, ${Math.round(v.pose.z)}${v.pilot?' · being driven':''}`,row);
     if(controller.driving===v.id)button(row,'Park and get out',()=>controller.park());
     else{const b=button(row,'Enter '+v.mode,()=>controller.enter(v.id));b.disabled=!!v.pilot;}
-    const edit=button(row,'Edit build',()=>controller.edit(v.id));edit.disabled=!!v.pilot;
   }
-  element('p','','Maximum 512 placed blocks inside 16 × 12 × 16. Only your placed blocks are selected; the moor stays in place.',parent);
   element('p','','Driving: W/S or ↑/↓ move, A/D or ←/→ steer. Plane/submarine: Space or Up rises, Shift or Down dives. Change view switches camera. Park gets out.',parent);
 }

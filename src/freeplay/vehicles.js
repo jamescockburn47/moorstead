@@ -66,9 +66,6 @@ export class FreeplayVehicles{
   interact(hit){
     if(this.driving){this.park();return true;}
     if(this.selection){if(this.selection.kit)return this.kits.place(hit);if(this.selection.manual)this.mark(hit);else this.game.ui.open('vehicles');return true;}
-    if(hit&&this.game.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE){
-      this.selectCore([hit.x,hit.y,hit.z]);return true;
-    }
     const id=this.aimed();if(id){this.enter(id);return true;}return false;
   }
   aimedHit(){const g=this.game;g.camera.getWorldDirection(this.ray.direction);this.ray.origin.copy(g.camera.position);return this.renderer.pickHit?.(this.ray,14)||null;}
@@ -216,7 +213,7 @@ export class FreeplayVehicles{
     }
     else if(this.selection)ui.place.textContent=this.selection.kit?'Place '+vehicleKit(this.selection.kit).name.toLowerCase():this.selection.manual?(this.selection.first?'Mark opposite corner':'Mark first corner'):'Review vehicle';
     else if(g.actions.selected.type==='block'){
-      const hit=g.actions.hit;ui.place.textContent=hit&&g.world.getBlock(hit.x,hit.y,hit.z)===VEHICLE_CORE?'Use core':this.aimed()?'Enter':'Place';
+      ui.place.textContent=this.aimed()?'Enter':'Place';
     }else ui.place.textContent=g.actions.selected.type==='weapon'?'Fire':g.actions.selected.type==='bomb'?'Throw / place':'Place';
   }
   camera(dt = 0.016){

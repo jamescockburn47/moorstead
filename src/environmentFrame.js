@@ -185,13 +185,8 @@ export function applyWorldAtmosphere({
   if (fine && scene?.fog) {
     const fc = scene.fog.color;
     setWetSky(fc.r, fc.g, fc.b);
-    const vm = mistOverride != null ? mistOverride : (sky?.valleyMist || 0) * 0.32;
-    if (vm > 0.001 && sky?.sun?.color) {
-      _mistScratch.copy(fc).lerp(sky.sun.color, golden * 0.35);
-      setValleyMist(vm, WATER_LEVEL + 6, _mistScratch.r, _mistScratch.g, _mistScratch.b);
-    } else {
-      setValleyMist(0);
-    }
+    // Below-sea-level valley mist removed globally (clear visibility from above & below sea level).
+    setValleyMist(0);
   } else {
     setValleyMist(0);
   }
