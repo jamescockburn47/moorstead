@@ -94,6 +94,12 @@ export class FreeplayVehicles{
     this.kits?.cancel();this.selection=null;this.renderer.setSelection(null);
     if(this.idleLabel&&this.game.ui.selection)this.game.ui.selection.textContent=this.idleLabel;this.idleLabel=null;
   }
+  cancelSelectionFor(x,y,z){
+    const s=this.selection;if(!s)return false;
+    const match=(p)=>Array.isArray(p)&&p[0]===x&&p[1]===y&&p[2]===z;
+    if(match(s.core)||match(s.first)||s.cells?.some(c=>c[0]===x&&c[1]===y&&c[2]===z)){this.cancelSelection();return true;}
+    return false;
+  }
   convert(mode){
     const s=this.selection;if(!s?.cells||this.awaitConversion)return;
     try{
