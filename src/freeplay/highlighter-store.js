@@ -44,7 +44,6 @@ export function normalizeHighlight(raw) {
       if (!k || seen.has(k) || !parseCellKey(k)) continue;
       seen.add(k);
       cells.push(k);
-      if (cells.length >= 400) break;
     }
   }
   if (!cells.length) return null;

@@ -12,7 +12,7 @@ import { HighlighterBar } from './highlighter-ui.js';
 import { getHighlighterIconURL, makeLabelSprite } from './highlighter-art.js';
 export { getHighlighterIconURL };
 
-const MAX_INSTANCES = 1024;
+const INITIAL_INSTANCES = 1024;
 
 export class FreeplayHighlighter {
   constructor(game) {
@@ -38,12 +38,9 @@ export class FreeplayHighlighter {
     this.boxMat = new THREE.MeshBasicMaterial({
       color: 0xffffff, transparent: true, opacity: 0.30, depthWrite: false,
     });
-    this.mesh = new THREE.InstancedMesh(this.boxGeo, this.boxMat, MAX_INSTANCES);
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.mesh.renderOrder = 10;
-    this.mesh.frustumCulled = false;
-    this.mesh.count = 0;
-    this.group.add(this.mesh);
+    this.mesh = null;
+    this.capacity = 0;
+    this._ensureCapacity(INITIAL_INSTANCES);
 
     this.edgeLines = new THREE.Group();
     this.edgeLines.renderOrder = 11;
@@ -150,11 +147,9 @@ export class FreeplayHighlighter {
     if (this.draftCells.has(k)) {
       this.draftCells.delete(k);
       this.game.audio?.breakBlock?.();
-    } else if (this.draftCells.size < 400) {
+    } else {
       this.draftCells.add(k);
       this.game.audio?.place?.();
-    } else {
-      this.game.ui?.message?.('Limit reached (400 blocks per highlight). Save this one first!');
     }
     this.dirty = true;
     this.bar.sync();
@@ -207,14 +202,31 @@ export class FreeplayHighlighter {
     this.labelEntries.length = 0;
   }
 
+  _ensureCapacity(needed) {
+    if (needed <= this.capacity && this.mesh) return;
+    let next = this.capacity || INITIAL_INSTANCES;
+    while (next < needed) next *= 2;
+    if (this.mesh) { this.mesh.removeFromParent(); this.mesh.dispose(); }
+    this.mesh = new THREE.InstancedMesh(this.boxGeo, this.boxMat, next);
+    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.mesh.renderOrder = 10;
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.capacity = next;
+    this.group.add(this.mesh);
+  }
+
   rebuild() {
     this.dirty = false;
     this._clearLabels();
     while (this.edgeLines.children.length) this.edgeLines.remove(this.edgeLines.children[0]);
 
+    let totalNeeded = this.draftCells.size;
+    for (const h of this.store.all()) if (h.id !== this.editingId) totalNeeded += h.cells.length;
+    this._ensureCapacity(totalNeeded);
+
     let idx = 0;
     const pushCell = (k, colourId) => {
-      if (idx >= MAX_INSTANCES) return;
       const p = parseCellKey(k);
       if (!p) return;
       const spec = highlightColourById(colourId);
