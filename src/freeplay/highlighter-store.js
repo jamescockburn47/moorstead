@@ -128,6 +128,56 @@ export class HighlightStore {
     return null;
   }
 
+  findRouteWaypoints(world, highlight, fromPos = null) {
+    if (!world || !highlight?.cells?.length) return [];
+    const rawPts = [];
+    const seen = new Set();
+    const resolveCell = (bx, by, bz) => {
+      for (const yy of [by + 1, by]) {
+        if (isStandable(world, bx, yy, bz, { allowDoors: true })) return { x: bx + 0.5, y: yy, z: bz + 0.5 };
+      }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (const dy of [0, 1, -1]) {
+          if (isStandable(world, bx + dx, by + dy, bz + dz, { allowDoors: true })) {
+            return { x: bx + dx + 0.5, y: by + dy, z: bz + dz + 0.5 };
+          }
+        }
+      }
+      return null;
+    };
+    for (const k of highlight.cells) {
+      const p = parseCellKey(k);
+      if (!p) continue;
+      const pt = resolveCell(p[0], p[1], p[2]);
+      if (!pt) continue;
+      const pk = `${Math.floor(pt.x)},${pt.y},${Math.floor(pt.z)}`;
+      if (seen.has(pk)) continue;
+      seen.add(pk);
+      rawPts.push(pt);
+    }
+    if (rawPts.length < 2) return rawPts;
+    // Subsample consecutive points that are right next to each other while preserving endpoints.
+    const waypoints = [rawPts[0]];
+    for (let i = 1; i < rawPts.length - 1; i++) {
+      const prev = waypoints[waypoints.length - 1];
+      const cur = rawPts[i];
+      if (Math.hypot(cur.x - prev.x, cur.z - prev.z) >= 2.2 || Math.abs(cur.y - prev.y) >= 1) {
+        waypoints.push(cur);
+      }
+    }
+    const last = rawPts[rawPts.length - 1];
+    const tail = waypoints[waypoints.length - 1];
+    if (Math.hypot(last.x - tail.x, last.z - tail.z) >= 0.9 || Math.abs(last.y - tail.y) >= 1) {
+      waypoints.push(last);
+    }
+    if (fromPos && waypoints.length >= 2) {
+      const dStart = Math.hypot(waypoints[0].x - fromPos.x, waypoints[0].z - fromPos.z);
+      const dEnd = Math.hypot(waypoints[waypoints.length - 1].x - fromPos.x, waypoints[waypoints.length - 1].z - fromPos.z);
+      if (dEnd + 1.5 < dStart) waypoints.reverse();
+    }
+    return waypoints;
+  }
+
   findWalkableTarget(world, highlight, fromPos = null) {
     if (!world || !highlight?.cells?.length) return null;
     const center = computeCenter(highlight.cells);

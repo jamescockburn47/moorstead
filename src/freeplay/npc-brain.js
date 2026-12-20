@@ -1,11 +1,5 @@
-// Village life brain for Free Play:
-// - Morning / Midday / Afternoon / Evening routine scheduling & village days
-// - Random daily outfit swaps (some days outfits randomly change!)
-// - Personality-driven socializing, shyness, huffing away, and clashing-personality friction
-// - Element of Surprise (skipping routines for friends/hobbies, rare sheep-chasing,
-//   conveyor-belt riding, or river splashing!)
-// - Babies carried by their parent most of the time, occasionally crawling around
-// - Animal mini-personalities & Pen Spawner automatic pen population!
+// Village life brain for Free Play: routine scheduling, daily outfits,
+// personality-driven socializing, surprises, baby carrying, and pen spawners.
 import { B } from '../defs.js';
 import { mulberry32, strSeed } from '../noise.js';
 import { CONVEYOR_ID } from './conveyor.js';
@@ -13,6 +7,7 @@ import { safeSurface } from './population-ground.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { analyzePersonality } from './npc-profile.js';
 import { applyNpcExpression } from './npc-expressions.js';
+import { findVoxelPath } from './npc-pathfind.js';
 export { stepPenSpawners } from './npc-pen-spawner.js';
 
 export const DAY_PERIODS = Object.freeze(['morning', 'midday', 'afternoon', 'evening']);
@@ -67,7 +62,39 @@ function findFriend(member, allMembers) {
     && wanted.some(w => String(m.name || '').toLowerCase().includes(w))) || null;
 }
 
+const ROUTE_INTENT_RE = /\b(follow|route|path|trail|patrol|loop|lap|along)\b/i;
+
+export function resolveHighlightRoutineGoal(pop, m, hlMatch, routineText = '', period = '') {
+  const wps = pop.highlighter?.findRouteWaypoints?.(pop.world, hlMatch, m.pos) || [];
+  let span = 0;
+  for (let i = 1; i < wps.length; i++) span += Math.hypot(wps[i].x - wps[i - 1].x, wps[i].z - wps[i - 1].z);
+  const tag = period ? ` (${period} routine)` : '';
+  if (wps.length >= 2 && (span >= 4 || ROUTE_INTENT_RE.test(routineText))) {
+    m.routeQueue = wps.slice(1);
+    m.routeId = hlMatch.id;
+    m.currentActivity = `following ${hlMatch.label}${tag}`;
+    return { ...wps[0], isRoute: true };
+  }
+  const spot = pop.highlighter?.findWalkableTarget?.(pop.world, hlMatch, m.pos);
+  if (!spot) return null;
+  m.routeQueue = null;
+  m.routeId = null;
+  m.currentActivity = `heading to ${hlMatch.label}${tag}`;
+  return spot;
+}
+
+export function advanceRouteGoal(world, m) {
+  if (!m.routeQueue?.length) return false;
+  const next = m.routeQueue.shift();
+  const path = findVoxelPath(world, m.pos, next, { allowDoors: true, allowWater: false, maxNodes: 260 });
+  m.path = path?.length ? path : null;
+  m.goal = path?.length ? { ...path[0], allowWater: false } : { ...next, allowWater: false };
+  m.timer = 26;
+  return true;
+}
+
 export function pickSmartGoal(pop, m) {
+  m.routeQueue = null;
   const all = pop.allMembers();
   const profile = m.profile;
   const rng = mulberry32(strSeed(`${m.id}:goal:${Math.floor(pop.clock * 1.5)}`));
@@ -95,6 +122,15 @@ export function pickSmartGoal(pop, m) {
   const traits = analyzePersonality(profile.personality);
   const vt = villageTime(pop.clock);
   const routineText = profile.routines?.[vt.period] || '';
+
+  // Prioritize explicitly highlighted routes/places named in the villager's routine
+  // so players' painted routes and destinations are reliably followed.
+  const hlMatch = pop.highlighter?.matchText?.(routineText);
+  if (hlMatch) {
+    m.surpriseKind = null;
+    const goal = resolveHighlightRoutineGoal(pop, m, hlMatch, routineText, vt.period);
+    if (goal) return goal;
+  }
 
   // Element of Surprise! Cheeky folks break routines more often than sensible ones.
   const surpriseChance = 0.16 + traits.cheeky * 0.28 - traits.sensible * 0.1;
@@ -146,14 +182,6 @@ export function pickSmartGoal(pop, m) {
     ? `${vt.period} routine: ${routineText}`
     : `${vt.period} stroll around the village`;
   const lower = routineText.toLowerCase();
-  const hlMatch = pop.highlighter?.matchText?.(routineText);
-  if (hlMatch) {
-    const spot = pop.highlighter.findWalkableTarget(pop.world, hlMatch, m.pos);
-    if (spot) {
-      m.currentActivity = `heading to ${hlMatch.label} (${vt.period} routine)`;
-      return spot;
-    }
-  }
   if (/\b(home|house|sleep|bed|rest|cook|garden|breakfast|dinner|tea|supper)\b/.test(lower)) {
     const gy = safeSurface(pop.world, m.home.x, m.home.z);
     if (gy != null) return { x: m.home.x + (rng() - 0.5) * 4, y: gy, z: m.home.z + (rng() - 0.5) * 4 };

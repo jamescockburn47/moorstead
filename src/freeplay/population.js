@@ -12,7 +12,7 @@ import { safeSurface, nearbySurface, spawnSpotForNpc } from './population-ground
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
 import { normalizeProfile, lookupLocalProfile, analyzePersonality } from './npc-profile.js';
 import {
-  pickSmartGoal, stepBabyBehavior, stepDailyOutfits,
+  pickSmartGoal, advanceRouteGoal, stepBabyBehavior, stepDailyOutfits,
   stepPenSpawners, stepExpressionsAndReactions, scanSocialPairs,
 } from './npc-brain.js';
 import { findVoxelPath } from './npc-pathfind.js';
@@ -214,7 +214,8 @@ export class FreeplayPopulation {
       m.goal = m.path.length ? { ...m.path[0], allowWater: !!m.goal.allowWater } : null;
     }
     if (!m.goal || m.timer <= 0 || (!m.path?.length && Math.hypot(m.goal.x - m.pos.x, m.goal.z - m.pos.z) < 1.35)) {
-      m.state = 'pause'; m.goal = null; m.path = null; m.timer = (2.2 + (m.phase % 4.5)) * (traits.sleepy > 0.65 ? 2.1 : traits.cheeky > 0.65 ? 0.55 : 1);
+      if (m.timer > 0 && advanceRouteGoal(this.world, m)) { settle(); return; }
+      m.state = 'pause'; m.goal = null; m.path = null; m.routeQueue = null; m.timer = (2.2 + (m.phase % 4.5)) * (traits.sleepy > 0.65 ? 2.1 : traits.cheeky > 0.65 ? 0.55 : 1);
       settle(); return;
     }
     const wantAng = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z);

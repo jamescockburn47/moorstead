@@ -18,6 +18,8 @@ import { registerSandboxBlocks, DOOR_CLOSED_ID, DOOR_OPEN_ID } from '../src/free
 import { placeDoorEdits, toggleDoorEdits, breakDoorEdits, NpcDoorController } from '../src/freeplay/doors.js';
 import { hasRoofAbove, findVoxelPath, senseNpcEnvironment } from '../src/freeplay/npc-pathfind.js';
 import { resolveAiGoal } from '../src/freeplay/npc-ai-mind.js';
+import { HighlightStore } from '../src/freeplay/highlighter-store.js';
+import { pickSmartGoal, advanceRouteGoal } from '../src/freeplay/npc-brain.js';
 import { indoorFloorAt, spawnSpotForNpc } from '../src/freeplay/population-ground.js';
 
 registerSandboxBlocks();
@@ -238,6 +240,40 @@ doorCtrl.dispose();
 
 const near = pop.nearestTalkable(player, { x: 0, z: -1 }, 10);
 assert.ok(near && !near.spawner, 'nearestTalkable locates nearby town NPC and skips spawners');
+
+// Highlighted route-following verification (ordered waypoints, routine priority, AI follow_routine, stepping)
+const routeStore = new HighlightStore('fp-highlights:test-route');
+const routeCells = [];
+for (let x = 0; x <= 14; x++) routeCells.push(`${x},30,0`);
+const routeHl = routeStore.upsert({ label: 'Village Route', description: 'walk along the lane', colour: 'gold', cells: routeCells });
+const wpsFwd = routeStore.findRouteWaypoints(terrain, routeHl, { x: 0.5, y: 31, z: 0.5 });
+assert.ok(wpsFwd.length >= 4, `route produces multiple ordered waypoints (got ${wpsFwd.length})`);
+assert.ok(wpsFwd[0].x < wpsFwd.at(-1).x, 'starts at the near end of the route');
+const wpsRev = routeStore.findRouteWaypoints(terrain, routeHl, { x: 14.5, y: 31, z: 0.5 });
+assert.ok(wpsRev[0].x > wpsRev.at(-1).x, 'reverses route when villager is at the far end');
+
+const routeNpc = {
+  id: 'route-test-npc', role: 'villager', name: 'Route Walker',
+  home: { x: 0.5, y: 31, z: 0.5 }, pos: { x: 0.5, y: 31, z: 0.5 },
+  profile: normalizeProfile({
+    personality: 'cheeky and silly',
+    routines: { morning: 'follow Village Route', midday: 'follow Village Route', afternoon: 'follow Village Route', evening: 'follow Village Route' },
+  }, 'villager'),
+};
+const routePop = { world: terrain, clock: 10, highlighter: routeStore, allMembers: () => [routeNpc] };
+const firstGoal = pickSmartGoal(routePop, routeNpc);
+assert.ok(firstGoal && firstGoal.isRoute, 'pickSmartGoal follows highlighted route in routine before surprise rolls');
+assert.ok(Array.isArray(routeNpc.routeQueue) && routeNpc.routeQueue.length >= 3, 'queues remaining waypoints along the route');
+assert.equal(routeNpc.currentActivity, 'following Village Route (morning routine)');
+const prevQueueLen = routeNpc.routeQueue.length;
+assert.equal(advanceRouteGoal(terrain, routeNpc), true, 'advanceRouteGoal moves to the next waypoint');
+assert.equal(routeNpc.routeQueue.length, prevQueueLen - 1);
+while (advanceRouteGoal(terrain, routeNpc)) { /* drain remaining waypoints */ }
+assert.equal(advanceRouteGoal(terrain, routeNpc), false, 'advanceRouteGoal finishes cleanly at end of route');
+
+const aiRoute = resolveAiGoal(terrain, routeNpc, { places: [] }, 'follow_routine', routeStore, 'follow Village Route');
+assert.ok(aiRoute && aiRoute.target?.isRoute, 'AI follow_routine respects highlighted route instead of wandering randomly');
+
 chat.dispose();
 pop.dispose();
 assert.equal(scene.children.length, 0, 'clean scene disposal');

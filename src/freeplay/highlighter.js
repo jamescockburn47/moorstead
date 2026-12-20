@@ -80,6 +80,7 @@ export class FreeplayHighlighter {
   all() { return this.store.all(); }
   matchText(text) { return this.store.matchText(text); }
   findWalkableTarget(world, highlight, fromPos) { return this.store.findWalkableTarget(world, highlight, fromPos); }
+  findRouteWaypoints(world, highlight, fromPos) { return this.store.findRouteWaypoints(world, highlight, fromPos); }
 
   setColour(colourId) {
     this.colour = highlightColourById(colourId).id;

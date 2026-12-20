@@ -5,12 +5,19 @@
 // then routes them with real 3D voxel A* pathfinding through doors and walls!
 import { decideNpcAction } from '../npc.js';
 import { senseNpcEnvironment, findVoxelPath } from './npc-pathfind.js';
-import { villageTime } from './npc-brain.js';
+import { villageTime, resolveHighlightRoutineGoal } from './npc-brain.js';
 import { applyNpcExpression } from './npc-expressions.js';
 import { safeSurface } from './population-ground.js';
 
-export function resolveAiGoal(world, member, env, action, highlighter = null) {
+export function resolveAiGoal(world, member, env, action, highlighter = null, routineText = '') {
   if (!action) return null;
+  if (action === 'follow_routine' && highlighter && routineText) {
+    const hlMatch = highlighter.matchText?.(routineText);
+    if (hlMatch) {
+      const target = resolveHighlightRoutineGoal({ world, highlighter }, member, hlMatch, routineText);
+      if (target) return { target, label: member.currentActivity || `heading to ${hlMatch.label}`, allowWater: false };
+    }
+  }
   if (action.startsWith('visit_place:') && env.places?.length) {
     const wantedId = action.slice('visit_place:'.length);
     const pl = env.places.find(p => p.id === wantedId || p.label.toLowerCase() === wantedId.toLowerCase());
@@ -100,7 +107,8 @@ export class FreeplayNpcAiMind {
     if (!g.active || !member.rig || !member.pos || member.talking || member.launch) return false;
     if (!res || !res.action) return false;
 
-    const resolved = resolveAiGoal(g.world, member, env, res.action, g.highlighter);
+    const routineText = p.routines?.[vt.period] || '';
+    const resolved = resolveAiGoal(g.world, member, env, res.action, g.highlighter, routineText);
     if (!resolved) return false;
 
     member.currentActivity = resolved.label;
