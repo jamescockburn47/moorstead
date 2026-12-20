@@ -96,18 +96,18 @@ export function collectScrambleBlocks(world, center, seed, maxBlocks = MAX_SCRAM
     floorByCol.set(`${col.x},${col.z}`, fy);
   }
 
-  // 3. Assign uneven scattered landing heights: some columns stay dipped/empty (crater),
-  //    while others pile up 1–3 blocks high into jumbled mounds!
-  const targetCols = cols.filter(c => c.d >= 1.5);
-  const pool = targetCols.length ? targetCols : cols;
+  // 3. Put the scrambled blocks back INTO the crater itself (including the center!)
+  //    in an uneven, jumbled mix of heights and shuffled block types.
   const landHeights = new Map(floorByCol);
   const blockIds = picked.map(b => b.id);
   shuffle(blockIds, rng);
+  const shuffledCols = [...cols];
+  shuffle(shuffledCols, rng);
 
   const targets = [];
   for (let i = 0; i < picked.length; i++) {
-    // Bias landing slightly toward outer rim & random pockets so the crater center stays dug out
-    const pickCol = pool[Math.floor(Math.pow(rng(), 0.72) * pool.length)];
+    // Pick from every column inside the crater so scrambled blocks rain back into it unevenly.
+    const pickCol = shuffledCols[Math.floor(rng() * shuffledCols.length)];
     const ck = `${pickCol.x},${pickCol.z}`;
     const nextY = (landHeights.get(ck) ?? pickCol.topY - 1) + 1;
     const clampedY = Math.min(62, nextY);
