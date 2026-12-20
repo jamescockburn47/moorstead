@@ -27,7 +27,7 @@ BOMBS = {
     "atom": (40, 18, 30),
 }
 WEAPONS = {"plasma": (2, 2, 3), "rocket": (7, 5, 10), "gravity": None,
-           "machinegun": (1, 1, 1), "sheep": None}
+           "machinegun": (1, 1, 1), "sheep": None, "scramble": None}
 REQUEST_ID = re.compile(r"[A-Za-z0-9_-]{8,80}\Z")
 
 

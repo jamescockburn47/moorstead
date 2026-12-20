@@ -10,5 +10,7 @@ export const WEAPONS = Object.freeze([
     description:'Hold Fire for a rattling stream of bright tracers and small chips in the landscape.'}),
   Object.freeze({id:'sheep',name:'Sheep launcher',colour:'#b7f4d1',radius:0,depth:0,range:48,flight:0,cooldown:.7,
     description:'Launch a live sheep with a cheerful baa. It lands safely and ambles around for a little while.'}),
+  Object.freeze({id:'scramble',name:'Scramble gun',colour:'#ff7b4a',radius:10,depth:0,range:55,flight:.32,cooldown:1.0,
+    description:'Gravity gun for blocks! Launches blocks within a 10-block radius into the air, scrambles them around, and drops them back down.'}),
 ]);
 export const weaponById=id=>WEAPONS.find(weapon=>weapon.id===id);

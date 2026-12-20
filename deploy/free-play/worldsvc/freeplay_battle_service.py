@@ -171,7 +171,7 @@ class BattleService:
                 or math.dist(center, [actor[key] for key in ("x", "y", "z")]) > 96):
             raise Refused("battle-range", "Aim inside the battlefield and within range.")
         profile = command.get("bomb") if command["type"] == "blast" else command.get("weapon")
-        if profile in {"sheep", "gravity"}:
+        if profile in {"sheep", "gravity", "scramble"}:
             return []
         radius = BOMBS[profile][0] if isinstance(profile, str) and profile in BOMBS else {"plasma": 2, "rocket": 7, "machinegun": 1}.get(profile, 0)
         if not radius:

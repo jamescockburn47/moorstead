@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { WEAPONS, weaponById } from './weapons.js';
 import { SheepProjectiles, validSheepOrigin } from './weapon-sheep.js';
+import { ScrambleEffects } from './weapon-scramble.js';
 
 const TRAIL = 12, DEBRIS = 16, IMPACTS = 3;
 const validCenter = value => Array.isArray(value) && value.length === 3 && value.every(Number.isSafeInteger)
@@ -27,6 +28,8 @@ export class WeaponController {
     this.trail.frustumCulled = false; this.trail.visible = false; this.root.add(this.trail);
     this.slots = Array.from({ length: IMPACTS }, () => this.buildImpact());
     this.sheep = new SheepProjectiles(game);
+    this.scramble = new ScrambleEffects(game);
+    this._localScrambleAt = 0;
   }
 
   material(colour, overlay = false) {
@@ -68,6 +71,14 @@ export class WeaponController {
         part('purple-prong', this.box, glow, [side * .11, 0, -.39], [.1, .065, .09]);
       }
       part('gravity-core', this.sphere, glow, [0, 0, -.21], [.07, .07, .07]);
+    } else if (weapon.id === 'scramble') {
+      for (const side of [-1, 1]) {
+        part('vortex-arm', this.box, rim, [side * .15, 0, -.2], [.06, .08, .4]);
+        part('scramble-coil', this.torus, glow, [side * .13, 0, -.36], [.07, .07, .07]);
+      }
+      part('vortex-core', this.box, glow, [0, 0, -.22], [.09, .09, .09]);
+      part('vortex-muzzle', this.torus, this.material(0xffd16b, true), [0, 0, -.42], [.12, .12, .12]);
+      part('scramble-stock', this.box, metal, [0, -.02, .22], [.15, .14, .16]);
     } else {
       part('barrel', this.cylinder, rim, [0, .025, -.24], [.058, .25, .058], Math.PI / 2);
       part('cyan-muzzle', this.torus, glow, [0, .025, -.37], [.062, .062, .062]);
@@ -125,7 +136,10 @@ export class WeaponController {
     if (t === 1) {
       const fields = { weapon: shot.weapon.id, center: shot.center };
       if (shot.weapon.id === 'sheep') fields.origin = shot.sharedOrigin;
-      if (g.canEdit?.() && g.send('weapon', fields)) this.cancel();
+      if (g.canEdit?.() && g.send('weapon', fields)) {
+        if (shot.weapon.id === 'scramble') this._localScrambleAt = Date.now();
+        this.cancel();
+      }
       else g.ui.message(shot.weapon.name + ' queued · waiting for the shared world…');
     }
   }
@@ -142,10 +156,14 @@ export class WeaponController {
     if (weapon.id === 'sheep') { const launched = this.sheep.launch(transfer.origin, transfer.center); if (launched) this.tone(weapon, true); return launched; }
     const [x, y, z] = transfer.center, event = { id, x, y, z, radius: weapon.radius, depth: weapon.depth };
     this.game.population.blast(event);
+    if (weapon.id === 'scramble') {
+      const isShooter = transfer.actor ? transfer.actor === this.game.player?.name : (Date.now() - this._localScrambleAt < 5000);
+      this.scramble.launch(transfer, isShooter);
+    }
     if (weapon.id === 'rocket') this.game.effects.detonate({ ...event, kind: 'dynamite' });
     else {
       const slot = this.slots.find(item => !item.group.visible) || this.slots.reduce((a, b) => a.age > b.age ? a : b);
-      slot.weapon = weapon; slot.age = 0; slot.life = weapon.id === 'gravity' ? 1.7 : .55;
+      slot.weapon = weapon; slot.age = 0; slot.life = (weapon.id === 'gravity' || weapon.id === 'scramble') ? 1.7 : .55;
       slot.group.position.set(x + .5, y + .05, z + .5); slot.group.visible = true;
       slot.ring.material.color.set(weapon.colour); slot.pulse.material.color.set(weapon.colour);
       this.updateImpact(slot, 0); this.tone(weapon, true);
@@ -157,7 +175,7 @@ export class WeaponController {
     if (!slot.group.visible) return;
     slot.age += dt; const t = slot.age / slot.life;
     if (t >= 1) { slot.group.visible = false; return; }
-    const settings = this.game.settings || {}, gravity = slot.weapon.id === 'gravity';
+    const settings = this.game.settings || {}, gravity = slot.weapon.id === 'gravity' || slot.weapon.id === 'scramble';
     const radius = slot.weapon.radius * (settings.reducedMotion ? 1 : .15 + t);
     slot.ring.scale.setScalar(radius); slot.ring.material.opacity = (1 - t) * (settings.reducedFlash ? .22 : .65);
     slot.pulse.scale.set(radius, gravity ? radius * .3 : radius, radius);
@@ -179,7 +197,7 @@ export class WeaponController {
     if (!ctx || ctx.state !== 'running' || this.game.settings?.muted || audio.muted || audio.audio?.muted) return;
     while (this.voices.length >= 3) this.releaseVoice(this.voices[0]);
     const oscillator = ctx.createOscillator(), gain = ctx.createGain(), now = ctx.currentTime;
-    const gravity = weapon.id === 'gravity', rocket = weapon.id === 'rocket', sheep = weapon.id === 'sheep', burst = weapon.id === 'machinegun';
+    const gravity = weapon.id === 'gravity' || weapon.id === 'scramble', rocket = weapon.id === 'rocket', sheep = weapon.id === 'sheep', burst = weapon.id === 'machinegun';
     const duration = sheep ? .55 : gravity ? .32 : burst ? .12 : .17;
     oscillator.type = rocket || sheep ? 'sawtooth' : gravity ? 'sine' : burst ? 'square' : 'triangle';
     oscillator.frequency.setValueAtTime(sheep ? 180 : gravity ? 160 : rocket ? 110 : burst ? 260 : impact ? 650 : 1250, now);
@@ -215,7 +233,7 @@ export class WeaponController {
         .applyQuaternion(g.camera.quaternion).add(g.camera.position);
     }
     if (g.settings?.muted) for (const voice of [...this.voices]) this.releaseVoice(voice);
-    this.updateShot(dt); for (const slot of this.slots) this.updateImpact(slot, dt); this.sheep.update(dt);
+    this.updateShot(dt); for (const slot of this.slots) this.updateImpact(slot, dt); this.sheep.update(dt); this.scramble.update(dt);
   }
 
   cancel() { this.shot = null; this.projectile.visible = this.trail.visible = false; }
@@ -223,7 +241,7 @@ export class WeaponController {
   stats() { return { pending: !!this.shot, impacts: this.slots.filter(slot => slot.group.visible).length, capacity: IMPACTS, seen: this.seen.size, voices: this.voices.length, sheep: this.sheep.stats() }; }
   dispose() {
     if (this.disposed) return; this.disposed = true; this.cancel();
-    this.root.removeFromParent(); this.sheep.dispose();
+    this.root.removeFromParent(); this.sheep.dispose(); this.scramble.dispose();
     for (const voice of [...this.voices]) this.releaseVoice(voice);
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
