@@ -25,7 +25,7 @@ export class FreeplayInput {
         if (e.code==='KeyH') game.home?.();
         if (e.code==='KeyT') game.talkNearest?.();
         if (e.code==='KeyR') game.ui.rotateBuild();
-        if (e.code==='KeyE') { if(!game.vehicles?.interact(game.actions.target())) game.talkNearest?.(); }
+        if (e.code==='KeyE') { if(!game.actions.interact?.() && !game.vehicles?.interact(game.actions.target())) game.talkNearest?.(); }
         if (e.code==='KeyV') game.vehicles?.toggleView();
         if (e.code==='Escape') game.ui.open('menu');
       }

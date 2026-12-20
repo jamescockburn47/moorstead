@@ -8,7 +8,8 @@ import {
 } from './conveyor.js';
 import { ConveyorBlockRiders } from './conveyor-riders.js';
 import { LIFT_ID, stepPlayerOnLift } from './lift-block.js';
-export { LIFT_ID };
+import { FUSE_ID, FusePulseController } from './fuse-block.js';
+export { LIFT_ID, FUSE_ID };
 
 const MAX_PARTS = 220;
 const FIREWORK_PALETTE = [0xffd84a, 0x3bf2ff, 0xff5ac8, 0x72ff64, 0xff7a34, 0xc688ff];
@@ -40,6 +41,7 @@ export class ActiveBlocksController {
     this._tmpCol = new THREE.Color();
     this.onLift = false;
     this.blockRiders = new ConveyorBlockRiders(game, this);
+    this.fuses = new FusePulseController(this);
   }
 
   _beep(f0, f1, dur = 0.16, vol = 0.12, type = 'sine') {
@@ -89,10 +91,11 @@ export class ActiveBlocksController {
     return g.send('blast', { bomb: 'dynamite', center: [x, y, z] });
   }
 
+  triggerFuse(x, y, z) { return this.fuses.trigger(x, y, z); }
   tryLaunchBlock(x, y, z, id, lookDir = null) { return this.blockRiders.tryLaunch(x, y, z, id, lookDir); }
   collectWokenBlocks(x, y, z) { return this.blockRiders.collectWokenBlocks(x, y, z); }
   spawnBlockRider(x, y, z, id, dir) { return this.blockRiders.spawn(x, y, z, id, dir); }
-  clearRiders() { this.blockRiders.clear(); this._playerBeltDir = null; this._playerBeltGrace = 0; }
+  clearRiders() { this.blockRiders.clear(); this.fuses.clear(); this._playerBeltDir = null; this._playerBeltGrace = 0; }
 
   // Run BEFORE Player.update so conveyor belts, speed tracks, and ice rinks feed directly into
   // Player.update's wish-velocity & friction instead of fighting post-move ground damping.
@@ -180,8 +183,9 @@ export class ActiveBlocksController {
       }
     }
 
-    // 2. Step gliding conveyor block riders
+    // 2. Step gliding conveyor block riders & lit fuse pulses
     this.blockRiders.update(dt);
+    this.fuses.update(dt);
 
     // 3. Ambient particles for nearby authored Lava / Geyser / Conveyor / Fireworks boxes
     this.ambientT -= dt;
@@ -246,6 +250,7 @@ export class ActiveBlocksController {
 
   dispose() {
     this.blockRiders.dispose();
+    this.fuses.clear();
     this.points.removeFromParent();
     this.geo.dispose();
     this.mat.dispose();

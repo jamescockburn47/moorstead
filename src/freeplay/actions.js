@@ -8,6 +8,7 @@ import { resolveInteraction } from '../interactions.js';
 import { DOOR_CLOSED_ID } from './sandbox-blocks.js';
 import { isDoorBlock, placeDoorEdits, breakDoorEdits } from './doors.js';
 import { LIFT_ID, countConnectedLift } from './lift-block.js';
+import { FUSE_ID } from './fuse-block.js';
 import { VEHICLE_CORE } from './vehicle-data.js';
 import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
@@ -82,6 +83,12 @@ export class FreeplayActions {
     if (!npc) return false;
     g.openNpcChat(npc);
     return true;
+  }
+  interact() {
+    const g=this.game,hit=this.target();
+    if(!g.canEdit()||!hit||g.vehicles?.driving)return false;
+    if(g.world.getBlock(hit.x,hit.y,hit.z)===FUSE_ID)return !!g.activeBlocks?.triggerFuse(hit.x,hit.y,hit.z);
+    return false;
   }
   use() {
     const g=this.game,hit=this.target();

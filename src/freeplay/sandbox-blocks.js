@@ -24,11 +24,13 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 226, tile: 146, name: 'Wooden door', cat: 'active', door: true, doorOpen: false, description: 'Real cottage door! Place in a 2-block hole for a single door, or a 4-block hole for a double door. Click to open/close!' },
   { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
   { id: 228, tile: 148, name: 'Lift block', cat: 'active', light: true, description: 'Active vertical lift! Place up to 6 blocks (2×3). Stand on it: hold Space = UP, hold Shift = DOWN, release to hold your floor!' },
+  { id: 229, tile: 149, name: 'Fuse block', cat: 'active', light: true, description: 'Detonator fuse! Aim and press E to send a glowing spark pulse along connected fuse blocks and set off TNT barrels.' },
 ].map(Object.freeze));
 
 export const DOOR_CLOSED_ID = 226;
 export const DOOR_OPEN_ID = 227;
 export const LIFT_CORE_ID = 228;
+export const FUSE_BLOCK_ID = 229;
 
 const byId = new Map(SANDBOX_BLOCKS.map(r => [r.id, r]));
 const painted = new WeakSet(), icons = new Map();
@@ -152,6 +154,15 @@ export function sandboxTilePixels(id) {
     rect(5, 10, 6, 1, 0xe8a020); rect(6, 11, 4, 1, 0xffc84a); rect(7, 12, 2, 1, 0xfff0a0);
     // Rivets
     dot(2, 2, 0x8ea6b2); dot(13, 2, 0x8ea6b2); dot(2, 13, 0x8ea6b2); dot(13, 13, 0x8ea6b2);
+  } else if (id === 229) { // Fuse block (charcoal casing, glowing amber rim, winding spark fuse)
+    rect(0, 0, 16, 16, 0x2b2422); frame(0, 0x52321e); frame(1, 0xff9a28);
+    // Winding braided fuse cord across the face
+    rect(2, 11, 5, 2, 0xd8a858); rect(5, 6, 2, 7, 0xd8a858);
+    rect(5, 6, 6, 2, 0xd8a858); rect(9, 3, 2, 5, 0xd8a858);
+    // Glowing spark tip at top right
+    rect(10, 2, 3, 3, 0xff6e1a); rect(11, 3, 2, 2, 0xfff28a); dot(13, 2, 0xffffff); dot(9, 2, 0xffd24a);
+    // Brass corner rivets
+    dot(2, 2, 0xe8b84a); dot(13, 13, 0xe8b84a); dot(2, 13, 0xe8b84a);
   } else { // 226 / 227 Wooden cottage door (oak panels, iron hinges, gleaming brass knob)
     rect(0, 0, 16, 16, 0x7c502b); frame(0, 0x452a14); frame(1, 0x633d1f);
     for (let x = 2; x < 14; x += 3) rect(x, 2, 1, 12, 0x5c381b);
