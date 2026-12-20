@@ -120,9 +120,16 @@ export function collectScrambleBlocks(world, center, seed, maxBlocks = MAX_SCRAM
   const finalBlocks = [];
   for (let i = 0; i < picked.length; i++) {
     let tx = targets[i].x, ty = targets[i].y, tz = targets[i].z;
-    while (ty < 62 && usedTargets.has(`${tx},${ty},${tz}`)) ty++;
-    usedTargets.add(`${tx},${ty},${tz}`);
     const b = picked[i];
+    while (ty < 62 && usedTargets.has(`${tx},${ty},${tz}`)) ty++;
+    if (tx === b.x && ty === b.y && tz === b.z && shuffledCols.length > 1) {
+      const alt = shuffledCols[(i + 1) % shuffledCols.length];
+      tx = alt.x; tz = alt.z;
+      ty = Math.min(62, (landHeights.get(`${tx},${tz}`) ?? alt.topY - 1) + 1);
+      while (ty < 62 && usedTargets.has(`${tx},${ty},${tz}`)) ty++;
+      landHeights.set(`${tx},${tz}`, ty);
+    }
+    usedTargets.add(`${tx},${ty},${tz}`);
     finalBlocks.push({
       id: targets[i].id,
       from: { x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5 },
@@ -149,6 +156,7 @@ export class ScrambleEffects {
     this.disposed = false;
     this.batches = [];
     this.editQueue = [];
+    this.nextSendIn = 0;
     this.group = new THREE.Group();
     this.group.name = 'freeplay-scramble-blocks';
     game.scene.add(this.group);
@@ -160,14 +168,27 @@ export class ScrambleEffects {
 
   _enqueue(edits) {
     for (const batch of chunkEdits(edits, EDIT_BATCH)) this.editQueue.push(batch);
-    this._flushOne();
+    // Respect worldsvc's 100ms per-command rate limit (especially right after the weapon command).
+    this.nextSendIn = Math.max(this.nextSendIn, 0.22);
+  }
+
+  _readyToSend() {
+    const g = this.game;
+    if (!g) return false;
+    if (g.connection) {
+      if (!g.ready || g.applying || g.transactions?.length || !g.connection.connected
+        || g.connection.stage || g.connection.pending) return false;
+    }
+    return !!g.canEdit?.();
   }
 
   _flushOne() {
-    const g = this.game;
-    if (!this.editQueue.length || !g?.canEdit?.()) return;
+    if (!this.editQueue.length || this.nextSendIn > 0 || !this._readyToSend()) return;
     const next = this.editQueue[0];
-    if (g.send?.('edit', { edits: next })) this.editQueue.shift();
+    if (this.game.send?.('edit', { edits: next })) {
+      this.editQueue.shift();
+      this.nextSendIn = 0.22;
+    }
   }
 
   launch(transfer, isShooter = false) {
@@ -176,48 +197,28 @@ export class ScrambleEffects {
     const seed = `scramble:${transfer.epoch ?? g.connection?.epoch ?? 0}:${transfer.revision ?? 0}`;
     const plan = collectScrambleBlocks(g.world, transfer.center, seed);
     if (!plan.blocks.length) return false;
-
     while (this.batches.length >= 2) this._dropBatch(this.batches.shift());
-
     const mesh = new THREE.InstancedMesh(this.boxGeo, this.boxMat, plan.blocks.length);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.frustumCulled = false;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.frustumCulled = false;
     for (let i = 0; i < plan.blocks.length; i++) {
       const b = plan.blocks[i];
       this._dummy.position.set(b.from.x, b.from.y, b.from.z);
-      this._dummy.rotation.set(0, 0, 0);
-      this._dummy.scale.set(1, 1, 1);
-      this._dummy.updateMatrix();
-      mesh.setMatrixAt(i, this._dummy.matrix);
-      this._col.setHex(b.tint);
-      mesh.setColorAt(i, this._col);
+      this._dummy.rotation.set(0, 0, 0); this._dummy.scale.set(1, 1, 1); this._dummy.updateMatrix();
+      mesh.setMatrixAt(i, this._dummy.matrix); this._col.setHex(b.tint); mesh.setColorAt(i, this._col);
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this.group.add(mesh);
-
     const commitEdits = isShooter;
     if (commitEdits && plan.removeEdits.length) this._enqueue(plan.removeEdits);
-
-    this.batches.push({
-      mesh,
-      blocks: plan.blocks,
-      landEdits: commitEdits ? plan.landEdits : null,
-      epoch: transfer.epoch ?? g.connection?.epoch ?? 0,
-      age: 0,
-      landed: false,
-    });
+    this.batches.push({ mesh, blocks: plan.blocks, landEdits: commitEdits ? plan.landEdits : null, epoch: transfer.epoch ?? g.connection?.epoch ?? 0, age: 0, landed: false });
     g.ui?.message?.(`Scramble! ${plan.blocks.length} floor blocks blasted into the sky!`);
     return true;
   }
-
-  _dropBatch(batch) {
-    batch.mesh.removeFromParent();
-    batch.mesh.dispose();
-  }
+  _dropBatch(batch) { batch.mesh.removeFromParent(); batch.mesh.dispose(); }
 
   update(dt) {
     if (this.disposed) return;
+    this.nextSendIn = Math.max(0, this.nextSendIn - dt);
     this._flushOne();
     if (!this.batches.length) return;
     const g = this.game;
