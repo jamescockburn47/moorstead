@@ -114,11 +114,9 @@ class NpcStoreTests(unittest.TestCase):
         with self.assertRaises(Refused):
             self.apply("npc-spawn", role="villager", name="BadAge", pos=[1, 35, 1], profile={"ageGroup": "alien", "age": 5, "gender": "boy"})
 
-        for i in range(MAX_NPCS - 2):
+        for i in range(70):
             self.apply("npc-spawn", role="villager", name=f"Folk {i}", pos=[i, 35, 0])
-        with self.assertRaises(Refused) as ctx:
-            self.apply("npc-spawn", role="villager", name="Overflow", pos=[0, 35, 5])
-        self.assertEqual(ctx.exception.code, "npc-limit")
+        self.assertEqual(len(self.store.npcs()), 72)
 
 
 class NpcServiceTests(ServiceTests):

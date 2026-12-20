@@ -114,7 +114,7 @@ export class FreeplayPopulation {
     nearby.sort((a, b) => (b.custom - a.custom) || (!!b.penHome - !!a.penHome)
       || (Math.hypot((a.pos || a.home).x - player.x, (a.pos || a.home).z - player.z)
         - Math.hypot((b.pos || b.home).x - player.x, (b.pos || b.home).z - player.z)));
-    const selected = new Set(nearby.slice(0, CAPACITY));
+    const selected = new Set([...nearby.filter(m => m.custom || m.penHome), ...nearby.filter(m => !m.custom && !m.penHome).slice(0, CAPACITY)]);
     for (const m of all) {
       if (!selected.has(m)) {
         if (m.rig) { this.models.release(m.rig); m.rig = null; m.launch = null; m.partner = null; }

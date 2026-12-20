@@ -3,7 +3,7 @@ import { integer, validCells, validHistory, validPosition, versioned } from './p
 import { OverrideStore } from './terrain-overrides.js';
 import { validVehicle, validPose, MAX_VEHICLES } from './vehicle-data.js';
 import { validBattleState, validBattleEvent } from './battle-protocol.js';
-import { validNpc, legacyRoleFor, MAX_NPCS } from './npc-catalogue.js';
+import { validNpc, legacyRoleFor } from './npc-catalogue.js';
 
 export class FreeplayConnection {
   constructor(auth, callbacks, Socket = WebSocket) {
@@ -87,14 +87,13 @@ export class FreeplayConnection {
       }
       case 'npc-snapshot': {
         if(!this.stage||!(this.stage.snapshot||this.stage.meta.replace)||!validNpc(m.npc)
-          ||this.stage.npcs.has(m.npc.id)||this.stage.npcs.size>=MAX_NPCS)throw Error('Invalid NPC snapshot');
+          ||this.stage.npcs.has(m.npc.id))throw Error('Invalid NPC snapshot');
         this.stage.npcs.set(m.npc.id,m.npc);break;
       }
       case 'npc-delta': {
         if(!this.stage||m.epoch!==this.stage.meta.epoch||m.revision!==this.stage.meta.revision
           ||typeof m.npcId!=='string'||m.npcId.length>80
-          ||!(m.npc===null||validNpc(m.npc)&&m.npc.id===m.npcId)
-          ||this.stage.npcs.size>=MAX_NPCS)throw Error('Invalid NPC change');
+          ||!(m.npc===null||validNpc(m.npc)&&m.npc.id===m.npcId))throw Error('Invalid NPC change');
         this.stage.npcs.set(m.npcId,m.npc);break;
       }
       case 'vehicle-lease':
