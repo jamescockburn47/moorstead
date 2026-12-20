@@ -3,7 +3,7 @@
 // Gender (boy/girl), Friends (same age category), Family, Hopes & Dreams, Personality (free-type),
 // Outfit & Job (random clothes colours, unisex hair, occasional daily outfit swaps),
 // Animals & Pen Spawners tab, and permanent villagers (cannot edit after creation).
-import { NPC_CATALOGUE, npcRoleById } from './npc-catalogue.js';
+import { NPC_CATALOGUE, MAX_NPCS, npcRoleById } from './npc-catalogue.js';
 import { AGE_GROUPS, AGE_GROUP_BY_ID, normalizeGender, normalizeProfile } from './npc-profile.js';
 import { MOOD_LABELS } from './npc-expressions.js';
 import { mountVillageHomePicker } from './npc-creator-map.js';
@@ -240,7 +240,7 @@ function renderCreatorTab(parent, game, draft) {
 
 function renderRosterTab(parent, game) {
   const spawned = game.population?.customList?.() || [];
-  element('p', '', `${spawned.length} villagers, animals & pen spawners in your world. Villagers are permanent once created — talk to them or remove them below.`, parent);
+  element('p', '', `${spawned.length}/${MAX_NPCS} villagers, animals & pen spawners in your world. Villagers are permanent once created — talk to them or remove them below.`, parent);
   if (!spawned.length) {
     element('p', 'fp-creator-hint', 'No custom people or animals placed yet! Switch to Create Person or Animals & Pens to populate your village.', parent);
     return;
@@ -275,7 +275,7 @@ export function renderPeoplePanel(parent, game) {
   const render = () => {
     top.replaceChildren();
     body.replaceChildren();
-    for (const [id, label] of [['create', '✨ Create Person'], ['animals', '🐑 Animals & Pens'], ['roster', `🏘️ Town Folk (${spawnedCount})`]]) {
+    for (const [id, label] of [['create', '✨ Create Person'], ['animals', '🐑 Animals & Pens'], ['roster', `🏘️ Town Folk (${spawnedCount}/${MAX_NPCS})`]]) {
       const b = btn(top, label, () => { tab = id; render(); });
       b.setAttribute('aria-pressed', String(tab === id));
     }

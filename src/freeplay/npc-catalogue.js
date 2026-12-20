@@ -2,7 +2,7 @@
 import { mulberry32, strSeed } from '../noise.js';
 import { validNpcProfile } from './npc-profile.js';
 
-export const MAX_NPCS = Infinity;
+export const MAX_NPCS = 100;
 
 export const NPC_CATALOGUE = Object.freeze([
   { id: 'villager', name: 'Villager', category: 'folk', wardrobe: 'villager', speed: 1.55, radius: 22,

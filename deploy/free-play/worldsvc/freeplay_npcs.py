@@ -5,7 +5,7 @@ import uuid
 
 from freeplay_rules import Refused, coordinate, packed
 
-MAX_NPCS = None
+MAX_NPCS = 100
 NPC_ROLES = {
     "villager", "farmer", "blacksmith", "baker", "innkeeper",
     "constable", "stationmaster", "doctor", "knight", "child", "rider", "guard",
@@ -124,6 +124,8 @@ def restore(db, changes):
 
 def spawn(db, command):
     validate_spawn(command)
+    if db.execute("SELECT COUNT(*) FROM npcs").fetchone()[0] >= MAX_NPCS:
+        raise Refused("npc-limit", f"At most {MAX_NPCS} spawned town folk can live in this world.")
     npc = {
         "id": uuid.uuid4().hex,
         "role": command["role"],
