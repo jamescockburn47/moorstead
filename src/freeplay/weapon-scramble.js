@@ -1,12 +1,14 @@
-// Scramble Gun (block gravity gun): launches exposed blocks within a 10-block radius
-// into the air, tumbles & scrambles them sideways, and drops them back down in a new order.
+// Scramble Gun (block gravity gun): rips up floor/surface blocks within a 10-block
+// radius to leave a real crater, launches & swirls them skyward, then drops them
+// back down in an uneven, jumbled order (stacked mounds + recessed dips).
 import * as THREE from 'three';
 import { B, isSolid } from '../defs.js';
 import { mulberry32, strSeed } from '../noise.js';
 import { isDoorBlock } from './doors.js';
 
 export const SCRAMBLE_RADIUS = 10;
-export const MAX_SCRAMBLE_BLOCKS = 64;
+export const MAX_SCRAMBLE_BLOCKS = 192;
+const EDIT_BATCH = 64;
 
 const BLOCK_TINTS = new Map([
   [B.GRASS, 0x62a845], [B.DIRT, 0x7d5836], [B.STONE, 0x8b9096], [B.SAND, 0xe0cc8a],
@@ -19,16 +21,23 @@ const BLOCK_TINTS = new Map([
 function tintForBlock(id) {
   if (BLOCK_TINTS.has(id)) return BLOCK_TINTS.get(id);
   const h = (id * 2654435761) >>> 0;
-  return ((h & 0x7f) + 0x70) << 16 | (((h >> 8) & 0x7f) + 0x68) << 8 | (((h >> 16) & 0x7f) + 0x68);
+  return (((h & 0x7f) + 0x70) << 16) | ((((h >> 8) & 0x7f) + 0x68) << 8) | (((h >> 16) & 0x7f) + 0x68);
 }
 
-function isExposed(world, x, y, z) {
-  for (const [dx, dy, dz] of [[0, 1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) {
-    const yy = y + dy;
-    if (yy < 0 || yy > 63) continue;
-    if (!isSolid(world.getBlock(x + dx, yy, z + dz))) return true;
+function shuffle(arr, rng) {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
   }
-  return false;
+}
+
+function chunkEdits(edits, size = EDIT_BATCH) {
+  const dedup = new Map();
+  for (const e of edits) dedup.set(`${e[0]},${e[1]},${e[2]}`, e);
+  const unique = [...dedup.values()];
+  const out = [];
+  for (let i = 0; i < unique.length; i += size) out.push(unique.slice(i, i + size));
+  return out;
 }
 
 export function collectScrambleBlocks(world, center, seed, maxBlocks = MAX_SCRAMBLE_BLOCKS) {
@@ -37,65 +46,101 @@ export function collectScrambleBlocks(world, center, seed, maxBlocks = MAX_SCRAM
   }
   const [cx, cy, cz] = center;
   const rng = mulberry32(strSeed(String(seed)));
-  const topCandidates = [];
-  const otherCandidates = [];
+  const cols = [];
+  const picked = [];
+  const removedKeys = new Set();
   const r2 = SCRAMBLE_RADIUS * SCRAMBLE_RADIUS;
 
+  // 1. Scan columns inside the 10-block radius, closest columns first so a real bowl crater forms.
   for (let dx = -SCRAMBLE_RADIUS; dx <= SCRAMBLE_RADIUS; dx++) {
     for (let dz = -SCRAMBLE_RADIUS; dz <= SCRAMBLE_RADIUS; dz++) {
-      if (dx * dx + dz * dz > r2) continue;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > r2) continue;
       const x = cx + dx, z = cz + dz;
       if (typeof world.isLoaded === 'function' && !world.isLoaded(x, z)) continue;
-      const yMin = Math.max(2, cy - 3), yMax = Math.min(61, cy + 5);
-      for (let y = yMax; y >= yMin; y--) {
+      let topY = null;
+      for (let y = Math.min(61, cy + 5); y >= Math.max(2, cy - 5); y--) {
         const id = world.getBlock(x, y, z);
-        if (!id || !isSolid(id) || isDoorBlock(id) || id === B.BEDROCK) continue;
-        if (!isExposed(world, x, y, z)) continue;
-        const entry = { x, y, z, id };
-        if (!isSolid(world.getBlock(x, y + 1, z))) topCandidates.push(entry);
-        else otherCandidates.push(entry);
+        if (id && isSolid(id) && !isDoorBlock(id) && id !== B.BEDROCK) {
+          topY = y;
+          break;
+        }
       }
+      if (topY != null) cols.push({ x, z, topY, d: Math.sqrt(d2) });
     }
   }
+  if (!cols.length) return { blocks: [], removeEdits: [], landEdits: [] };
 
-  const shuffle = arr => {
-    for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      const tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  cols.sort((a, b) => a.d - b.d);
+
+  // Dig 2 layers deep near the center (real crater!) and 1 layer further out.
+  for (const col of cols) {
+    if (picked.length >= maxBlocks) break;
+    const depth = col.d <= 4.5 ? 2 : 1;
+    for (let k = 0; k < depth && picked.length < maxBlocks; k++) {
+      const y = col.topY - k;
+      if (y < 2) break;
+      const id = world.getBlock(col.x, y, col.z);
+      if (!id || !isSolid(id) || isDoorBlock(id) || id === B.BEDROCK) continue;
+      picked.push({ x: col.x, y, z: col.z, id });
+      removedKeys.add(`${col.x},${y},${col.z}`);
     }
-  };
-  shuffle(topCandidates);
-  shuffle(otherCandidates);
-
-  const picked = topCandidates.concat(otherCandidates).slice(0, maxBlocks);
+  }
   if (!picked.length) return { blocks: [], removeEdits: [], landEdits: [] };
 
-  // Scramble both the IDs and target landing slots so nothing lands in its original order.
-  const targetSlots = picked.map(b => ({ x: b.x, y: b.y, z: b.z }));
-  shuffle(targetSlots);
-  if (targetSlots.length > 1) {
-    // Rotate by 1..n-1 so even a 2-block pick definitely swaps!
-    const shift = 1 + Math.floor(rng() * (targetSlots.length - 1));
-    const rotated = targetSlots.map((_, i) => targetSlots[(i + shift) % targetSlots.length]);
-    for (let i = 0; i < targetSlots.length; i++) targetSlots[i] = rotated[i];
+  // 2. Build uneven target floor heights after excavation (so blocks land on the crater floor).
+  const floorByCol = new Map();
+  for (const col of cols) {
+    let fy = col.topY;
+    while (fy >= 2 && removedKeys.has(`${col.x},${fy},${col.z}`)) fy--;
+    floorByCol.set(`${col.x},${col.z}`, fy);
+  }
+
+  // 3. Assign uneven scattered landing heights: some columns stay dipped/empty (crater),
+  //    while others pile up 1–3 blocks high into jumbled mounds!
+  const targetCols = cols.filter(c => c.d >= 1.5);
+  const pool = targetCols.length ? targetCols : cols;
+  const landHeights = new Map(floorByCol);
+  const blockIds = picked.map(b => b.id);
+  shuffle(blockIds, rng);
+
+  const targets = [];
+  for (let i = 0; i < picked.length; i++) {
+    // Bias landing slightly toward outer rim & random pockets so the crater center stays dug out
+    const pickCol = pool[Math.floor(Math.pow(rng(), 0.72) * pool.length)];
+    const ck = `${pickCol.x},${pickCol.z}`;
+    const nextY = (landHeights.get(ck) ?? pickCol.topY - 1) + 1;
+    const clampedY = Math.min(62, nextY);
+    landHeights.set(ck, clampedY);
+    targets.push({ x: pickCol.x, y: clampedY, z: pickCol.z, id: blockIds[i] });
+  }
+
+  // Deduplicate exact target coordinates so every placed edit is unique.
+  const usedTargets = new Set();
+  const finalBlocks = [];
+  for (let i = 0; i < picked.length; i++) {
+    let tx = targets[i].x, ty = targets[i].y, tz = targets[i].z;
+    while (ty < 62 && usedTargets.has(`${tx},${ty},${tz}`)) ty++;
+    usedTargets.add(`${tx},${ty},${tz}`);
+    const b = picked[i];
+    finalBlocks.push({
+      id: targets[i].id,
+      from: { x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5 },
+      to: { x: tx + 0.5, y: ty + 0.5, z: tz + 0.5 },
+      toCell: [tx, ty, tz, targets[i].id],
+      peak: 6.5 + rng() * 7.5,
+      delay: rng() * 0.35,
+      duration: 1.35 + rng() * 0.75,
+      spinX: (rng() - 0.5) * 9,
+      spinY: (rng() - 0.5) * 9,
+      spinZ: (rng() - 0.5) * 9,
+      tint: tintForBlock(targets[i].id),
+    });
   }
 
   const removeEdits = picked.map(b => [b.x, b.y, b.z, B.AIR]);
-  const landEdits = picked.map((b, i) => [targetSlots[i].x, targetSlots[i].y, targetSlots[i].z, b.id]);
-  const blocks = picked.map((b, i) => ({
-    id: b.id,
-    from: { x: b.x + 0.5, y: b.y + 0.5, z: b.z + 0.5 },
-    to: { x: targetSlots[i].x + 0.5, y: targetSlots[i].y + 0.5, z: targetSlots[i].z + 0.5 },
-    peak: 6.5 + rng() * 6.5,
-    delay: rng() * 0.35,
-    duration: 1.35 + rng() * 0.65,
-    spinX: (rng() - 0.5) * 9,
-    spinY: (rng() - 0.5) * 9,
-    spinZ: (rng() - 0.5) * 9,
-    tint: tintForBlock(b.id),
-  }));
-
-  return { blocks, removeEdits, landEdits };
+  const landEdits = finalBlocks.map(b => b.toCell);
+  return { blocks: finalBlocks, removeEdits, landEdits };
 }
 
 export class ScrambleEffects {
@@ -103,6 +148,7 @@ export class ScrambleEffects {
     this.game = game;
     this.disposed = false;
     this.batches = [];
+    this.editQueue = [];
     this.group = new THREE.Group();
     this.group.name = 'freeplay-scramble-blocks';
     game.scene.add(this.group);
@@ -112,6 +158,18 @@ export class ScrambleEffects {
     this._col = new THREE.Color();
   }
 
+  _enqueue(edits) {
+    for (const batch of chunkEdits(edits, EDIT_BATCH)) this.editQueue.push(batch);
+    this._flushOne();
+  }
+
+  _flushOne() {
+    const g = this.game;
+    if (!this.editQueue.length || !g?.canEdit?.()) return;
+    const next = this.editQueue[0];
+    if (g.send?.('edit', { edits: next })) this.editQueue.shift();
+  }
+
   launch(transfer, isShooter = false) {
     const g = this.game;
     if (this.disposed || !g?.world || !Array.isArray(transfer?.center)) return false;
@@ -119,7 +177,6 @@ export class ScrambleEffects {
     const plan = collectScrambleBlocks(g.world, transfer.center, seed);
     if (!plan.blocks.length) return false;
 
-    // Keep active visual batches bounded.
     while (this.batches.length >= 2) this._dropBatch(this.batches.shift());
 
     const mesh = new THREE.InstancedMesh(this.boxGeo, this.boxMat, plan.blocks.length);
@@ -139,10 +196,8 @@ export class ScrambleEffects {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     this.group.add(mesh);
 
-    const commitEdits = isShooter && !!g.canEdit?.();
-    if (commitEdits && plan.removeEdits.length) {
-      g.send?.('edit', { edits: plan.removeEdits });
-    }
+    const commitEdits = isShooter;
+    if (commitEdits && plan.removeEdits.length) this._enqueue(plan.removeEdits);
 
     this.batches.push({
       mesh,
@@ -152,7 +207,7 @@ export class ScrambleEffects {
       age: 0,
       landed: false,
     });
-    g.ui?.message?.(`Scramble! ${plan.blocks.length} blocks launched skyward!`);
+    g.ui?.message?.(`Scramble! ${plan.blocks.length} floor blocks blasted into the sky!`);
     return true;
   }
 
@@ -162,7 +217,9 @@ export class ScrambleEffects {
   }
 
   update(dt) {
-    if (this.disposed || !this.batches.length) return;
+    if (this.disposed) return;
+    this._flushOne();
+    if (!this.batches.length) return;
     const g = this.game;
     const curEpoch = g.connection?.epoch ?? 0;
     for (let bi = this.batches.length - 1; bi >= 0; bi--) {
@@ -202,9 +259,9 @@ export class ScrambleEffects {
       batch.mesh.instanceMatrix.needsUpdate = true;
 
       if (!anyFlying) {
-        if (!batch.landed && batch.landEdits?.length && g.canEdit?.()) {
+        if (!batch.landed && batch.landEdits?.length) {
           batch.landed = true;
-          g.send?.('edit', { edits: batch.landEdits });
+          this._enqueue(batch.landEdits);
         }
         this._dropBatch(batch);
         this.batches.splice(bi, 1);
@@ -214,12 +271,14 @@ export class ScrambleEffects {
 
   clear() {
     while (this.batches.length) this._dropBatch(this.batches.pop());
+    this.editQueue.length = 0;
   }
 
   stats() {
     return {
       batches: this.batches.length,
       flying: this.batches.reduce((n, b) => n + b.blocks.length, 0),
+      queuedEdits: this.editQueue.length,
     };
   }
 
