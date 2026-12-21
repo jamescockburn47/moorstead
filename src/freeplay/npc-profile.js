@@ -92,20 +92,27 @@ const KW = {
   greedy: /\b(greedy|hungry|food|snack|eat|grazing|pie|bread|cake|scone)\b/i,
 };
 
+const _personalityCache = new Map();
+
 export function analyzePersonality(text = '') {
   const s = String(text || '');
+  const cached = _personalityCache.get(s);
+  if (cached) return cached;
   const has = k => KW[k].test(s);
   const cheeky = has('cheeky') ? 0.85 : has('sensible') ? 0.15 : 0.42;
   const chatty = has('chatty') ? 0.88 : has('shy') ? 0.2 : 0.55;
   const shy = has('shy') ? 0.82 : has('chatty') ? 0.12 : 0.25;
   const grumpy = has('grumpy') ? 0.82 : has('kind') ? 0.1 : 0.2;
   const kind = has('kind') ? 0.88 : has('grumpy') ? 0.22 : 0.6;
-  return {
+  const res = Object.freeze({
     chatty, shy, cheeky, grumpy, kind,
     sleepy: has('sleepy') ? 0.85 : 0.2,
     greedy: has('greedy') ? 0.85 : 0.2,
     sensible: has('sensible') ? 0.85 : 0.35,
-  };
+  });
+  if (_personalityCache.size >= 256) _personalityCache.delete(_personalityCache.keys().next().value);
+  _personalityCache.set(s, res);
+  return res;
 }
 
 export function personalitiesClash(textA = '', textB = '') {

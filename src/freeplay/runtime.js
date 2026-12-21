@@ -198,7 +198,7 @@ export class FreeplayGame {
       const centerReady=!!this.world.chunkAt(pcx,pcz)?.meshes;
       this.world.update(p.pos.x,p.pos.z,centerReady?{budgetMs:7,maxGenerate:2,maxMesh:2}:{budgetMs:18,maxGenerate:4,maxMesh:4});
       p.creative=true;p.god=true;p.fatigue=0;p.wetness=0;p.temperature=20;p.health=20;p.hunger=20;p.air=10;
-      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving){this.activeBlocks.beforePlayer(dt);this.vehicles.carryPlayer();const prevPos={...p.pos};p.update(dt,this.input,this.audio,this.season);this.vehicles.collidePlayer(prevPos);}}
+      if(!this.paused&&this.ready){this.input.update(dt);if(!this.vehicles.driving){this.activeBlocks.beforePlayer(dt);this.vehicles.carryPlayer();const prev=this._prevPos||(this._prevPos={x:0,y:0,z:0});prev.x=p.pos.x;prev.y=p.pos.y;prev.z=p.pos.z;p.update(dt,this.input,this.audio,this.season);this.vehicles.collidePlayer(prev);}}
       this.activeBlocks.update(dt);
       this.waterSync.update(dt);
       this.homeBase.update(dt,p.pos);
@@ -229,18 +229,22 @@ export class FreeplayGame {
       if(this.population?.group)this.population.group.visible=centerReady;
       if(!this.applying){this.scenery.update(dt);this.doors.update();this.population.update(dt,p.pos,this.audio,p.yaw);this.npcAi.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
       if(this.ui.talk&&!this.paused){
-        this.camera.getWorldDirection(this._talkDir);
-        const aimed=this.actions?.aimedNpc?.(18);
-        const near=aimed||this.population.nearestTalkable(p.pos,this._talkDir,16);
-        const hit=this.actions?.hit;
-        const hitDoor=hit&&isDoorBlock(this.world.getBlock(hit.x,hit.y,hit.z));
-        this.ui.talk.hidden=!near;
-        if(near)this.ui.talk.textContent='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';
-        const doorName=hitDoor&&isDoubleDoorAt(this.world,hit.x,hit.y,hit.z)?'double door':'door';
-        const vHit=!this.vehicles?.driving&&this.vehicles?.aimedHit?.();
-        const atVehCore=vHit&&this.vehicles.aimedAtCore?.(vHit);
-        if(this.ui.talkHint)this.ui.talkHint.textContent=this.activeBlocks?.onLift?'🛗 On Lift · Hold Space = UP · Hold Shift = DOWN':atVehCore?'🚗 Click to break vehicle back into blocks · Right-click/E to drive':hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
-      }else if(this.ui.talkHint)this.ui.talkHint.textContent='';
+        if((this._hintT=(this._hintT||0)-dt)<=0){
+          this._hintT=.08;
+          this.camera.getWorldDirection(this._talkDir);
+          const aimed=this.actions?.aimedNpc?.(18);
+          const near=aimed||this.population.nearestTalkable(p.pos,this._talkDir,16);
+          const hit=this.actions?.hit;
+          const hitDoor=hit&&isDoorBlock(this.world.getBlock(hit.x,hit.y,hit.z));
+          const hideTalk=!near;if(this.ui.talk.hidden!==hideTalk)this.ui.talk.hidden=hideTalk;
+          if(near){const lbl='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';if(this.ui.talk.textContent!==lbl)this.ui.talk.textContent=lbl;}
+          const doorName=hitDoor&&isDoubleDoorAt(this.world,hit.x,hit.y,hit.z)?'double door':'door';
+          const vHit=!this.vehicles?.driving&&this.vehicles?.aimedHit?.();
+          const atVehCore=vHit&&this.vehicles.aimedAtCore?.(vHit);
+          const nextHint=this.activeBlocks?.onLift?'🛗 On Lift · Hold Space = UP · Hold Shift = DOWN':atVehCore?'🚗 Click to break vehicle back into blocks · Right-click/E to drive':hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
+          if(this.ui.talkHint&&this.ui.talkHint.textContent!==nextHint)this.ui.talkHint.textContent=nextHint;
+        }
+      }else if(this.ui.talkHint&&this.ui.talkHint.textContent!=='')this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.highlighter?.update(dt);this.map.update(dt);
       this.renderer.render(this.scene,this.camera);
       if(this.elapsed-this.lastPos>.25){

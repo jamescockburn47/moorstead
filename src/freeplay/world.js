@@ -59,9 +59,11 @@ export class FreeplayWorld extends World {
   // Explicit AIR overrides must be observable before their chunk streams in.
   getBlock(x, y, z) {
     if (y < 0 || y >= HEIGHT) return B.AIR;
-    const c = this.chunks.get(chunkKey(x, z));
-    if (c) return c.data[index(x, y, z)];
-    return this.overrides.getCell(x, y, z) ?? B.STONE;
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const cx = ix >> 4, cz = iz >> 4;
+    const c = (cx === this._lastCx && cz === this._lastCz) ? this._lastChunk : this.chunkAt(cx, cz);
+    if (c) return c.data[(ix & 15) + ((iz & 15) << 4) + ((y | 0) << 8)];
+    return this.overrides.getCell(ix, y, iz) ?? B.STONE;
   }
 
   setBlock(x, y, z, id) { return this.applyEdits([[x, y, z, id]]); }
@@ -128,6 +130,7 @@ export class FreeplayWorld extends World {
   clearChunks() {
     for (const c of this.chunks.values()) if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
     this.chunks.clear(); this.savedChunks.clear(); this.remeshQueue.clear();
+    this._lastCx = NaN; this._lastCz = NaN; this._lastChunk = null;
     this.lanterns.clear(); this.lightsDirty = true;
   }
 
@@ -160,8 +163,11 @@ export class FreeplayWorld extends World {
     this.processEdits(Math.min(3, budgetMs / 2));
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), r = this.renderDist;
     // Mesh ready inner chunks FIRST so generation never starves visible terrain!
-    const dirty = [...this.chunks.values()].filter(c => c.dirty && Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) <= r)
-      .sort((a, b) => Math.hypot(a.cx - pcx, a.cz - pcz) - Math.hypot(b.cx - pcx, b.cz - pcz));
+    const dirty = [];
+    for (const c of this.chunks.values()) {
+      if (c.dirty && Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) <= r) dirty.push(c);
+    }
+    if (dirty.length > 1) dirty.sort((a, b) => Math.hypot(a.cx - pcx, a.cz - pcz) - Math.hypot(b.cx - pcx, b.cz - pcz));
     let meshed = 0;
     for (const c of dirty) {
       if (meshed >= maxMesh || (meshed > 0 && clock() - start >= budgetMs)) break;
@@ -177,6 +183,7 @@ export class FreeplayWorld extends World {
     for (const [k, c] of this.chunks) if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > r + 3) {
       if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
       this.chunks.delete(k); this.remeshQueue.delete(k);
+      if (this._lastChunk === c) { this._lastCx = NaN; this._lastCz = NaN; this._lastChunk = null; }
       for (const value of [...this.lanterns]) if (chunkKey(...[value.split(',')[0], value.split(',')[2]].map(Number)) === k) this.lanterns.delete(value);
       this.lightsDirty = true;
     }

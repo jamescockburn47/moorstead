@@ -43,9 +43,18 @@ export class World {
     this.remeshQueue = new Set(); // "cx,cz" — chunks owed a rebuild after an edit burst; update() drains a couple per frame
     this.frame = 0; // ticks in update(); lets setBlock remesh a chunk at most once a frame
     this.meshedCount = 0; // monotonic counter bumped on every mesh build so overlays track terrain arrival
+    this._lastCx = NaN;
+    this._lastCz = NaN;
+    this._lastChunk = null;
+    this._mrCache = { pcx: NaN, pcz: NaN, mc: -1, rd: -1, val: 0 };
   }
 
-  chunkAt(cx, cz) { return this.chunks.get(key(cx, cz)); }
+  chunkAt(cx, cz) {
+    if (cx === this._lastCx && cz === this._lastCz) return this._lastChunk;
+    const c = this.chunks.get(key(cx, cz));
+    if (c) { this._lastCx = cx; this._lastCz = cz; this._lastChunk = c; }
+    return c;
+  }
 
   ensureChunk(cx, cz) {
     const k = key(cx, cz);
@@ -101,26 +110,30 @@ export class World {
 
   getBlock(x, y, z) {
     if (y < 0 || y >= HEIGHT) return B.AIR;
-    const cx = Math.floor(x / CHUNK), cz = Math.floor(z / CHUNK);
-    const c = this.chunks.get(key(cx, cz));
+    const ix = Math.floor(x), iz = Math.floor(z);
+    const cx = ix >> 4, cz = iz >> 4;
+    const c = (cx === this._lastCx && cz === this._lastCz) ? this._lastChunk : this.chunkAt(cx, cz);
     if (!c) return B.STONE; // ungenerated: treat as solid so nowt falls through t' world
-    return c.data[IDX(x - cx * CHUNK, y, z - cz * CHUNK)];
+    return c.data[(ix & 15) + ((iz & 15) << 4) + ((y | 0) << 8)];
   }
 
   isLoaded(x, z) {
-    return this.chunks.has(key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
+    return !!this.chunkAt(Math.floor(x) >> 4, Math.floor(z) >> 4);
   }
 
   // True only once the chunk's 3D voxel geometry is actually in the scene (prevents overlays/mobs floating over unmeshed space)
   isMeshed(x, z) {
-    const c = this.chunks.get(key(Math.floor(x / CHUNK), Math.floor(z / CHUNK)));
+    const c = this.chunkAt(Math.floor(x) >> 4, Math.floor(z) >> 4);
     return !!(c && c.meshes && c.meshes.length);
   }
 
   // Guaranteed continuous meshed radius (blocks) around (px, pz)
   meshedRadius(px, pz) {
-    const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
-    const R = this.renderDist;
+    const pcx = Math.floor(px) >> 4, pcz = Math.floor(pz) >> 4;
+    const R = this.renderDist, cache = this._mrCache;
+    if (cache.pcx === pcx && cache.pcz === pcz && cache.mc === this.meshedCount && cache.rd === R) {
+      return cache.val;
+    }
     let complete = 0;
     for (let r = 1; r <= R; r++) {
       let okRing = true;
@@ -134,7 +147,9 @@ export class World {
       if (!okRing) break;
       complete = r;
     }
-    return (complete + 0.5) * CHUNK;
+    const val = (complete + 0.5) * CHUNK;
+    cache.pcx = pcx; cache.pcz = pcz; cache.mc = this.meshedCount; cache.rd = R; cache.val = val;
+    return val;
   }
 
   // True if (x,z) sits inside any inn's protected box (tavern spec,
@@ -389,6 +404,7 @@ export class World {
         if (c.modified) this.savedChunks.set(k, c.data);
         if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
         this.chunks.delete(k);
+        if (this._lastChunk === c) { this._lastCx = NaN; this._lastCz = NaN; this._lastChunk = null; }
       }
     }
   }

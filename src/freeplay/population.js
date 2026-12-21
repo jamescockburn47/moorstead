@@ -1,6 +1,4 @@
-// Living village & player-spawned town life: uses centralized mobMotion navigation,
-// custom profiles, routines, personalities, surprises, expressions, baby carrying/crawling,
-// daily outfit changes, animal mini-personalities, and pen spawners.
+// Living village & player-spawned town life for Free Play.
 import * as THREE from 'three';
 import { mulberry32, strSeed } from '../noise.js';
 import { unstick } from '../physics.js';
@@ -285,7 +283,9 @@ export class FreeplayPopulation {
     stepDailyOutfits(this); stepPenSpawners(this, dt);
     if (this.refresh <= 0) { this.refreshVisible(playerPos); this.refresh = .75; }
     if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; }
-    for (const m of this.allMembers()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
+    for (const m of this.custom.values()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
+    for (const m of this.penAnimals) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
+    for (const m of this.members) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
   }
   stats() {
     const all = this.allMembers();

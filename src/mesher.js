@@ -773,11 +773,31 @@ export function buildChunkMeshes(world, chunk) {
   }
   const exposedAt = (lx, y, lz) => (y >= skyTop[lx + lz * CHUNK] ? 1 : 0);
 
+  // Pre-fetch 3x3 neighbour chunk Uint8Arrays once so border/AO lookups never allocate string keys.
+  const nbrData = new Array(9).fill(null);
+  nbrData[4] = data;
+  const hasChunkAt = typeof world.chunkAt === 'function';
+  if (hasChunkAt) {
+    for (let dcz = -1; dcz <= 1; dcz++) {
+      for (let dcx = -1; dcx <= 1; dcx++) {
+        if (dcx === 0 && dcz === 0) continue;
+        const nc = world.chunkAt(cx + dcx, cz + dcz);
+        if (nc && nc.data) nbrData[(dcx + 1) + (dcz + 1) * 3] = nc.data;
+      }
+    }
+  }
+
   const get = (x, y, z) => {
     if (y < 0) return B.BEDROCK;
     if (y >= HEIGHT) return B.AIR;
-    if (x >= 0 && x < CHUNK && z >= 0 && z < CHUNK) {
-      return data[x + z * CHUNK + y * CHUNK * CHUNK];
+    if ((x | z) >= 0 && x < CHUNK && z < CHUNK) {
+      return data[x + (z << 4) + (y << 8)];
+    }
+    if (hasChunkAt) {
+      const dcx = x < 0 ? -1 : x >= CHUNK ? 1 : 0;
+      const dcz = z < 0 ? -1 : z >= CHUNK ? 1 : 0;
+      const nd = nbrData[(dcx + 1) + (dcz + 1) * 3];
+      if (nd) return nd[(x & 15) + ((z & 15) << 4) + (y << 8)];
     }
     return world.getBlock(x0 + x, y, z0 + z);
   };
@@ -789,37 +809,37 @@ export function buildChunkMeshes(world, chunk) {
   let hasLampField = false;
   {
     const emitters = [];
-    // Fast interior scan directly on chunk.data
-    for (let y = 0; y < HEIGHT; y++) {
-      const yOff = y * CHUNK * CHUNK;
-      for (let lz = 0; lz < CHUNK; lz++) {
-        const row = yOff + lz * CHUNK;
-        for (let lx = 0; lx < CHUNK; lx++) {
-          const em = lampEmission(data[row + lx]);
-          if (em > 0) emitters.push([lx, y, lz, em]);
-        }
+    // Fast interior scan directly on chunk.data (skipping AIR=0 immediately)
+    for (let i = 0; i < data.length; i++) {
+      const id = data[i];
+      if (id === 0) continue;
+      if (id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP || id === B.RANGE) {
+        const y = i >> 8, lz = (i >> 4) & 15, lx = i & 15;
+        emitters.push([lx, y, lz, id === B.RANGE ? LAMP_RADIUS - 1 : LAMP_RADIUS]);
       }
     }
     // 3x3 neighbour border strips (up to LAMP_RADIUS blocks outside this chunk)
-    if (typeof world.chunkAt === 'function') {
+    if (hasChunkAt) {
       for (let dcz = -1; dcz <= 1; dcz++) {
         for (let dcx = -1; dcx <= 1; dcx++) {
           if (dcx === 0 && dcz === 0) continue;
-          const nc = world.chunkAt(cx + dcx, cz + dcz);
-          if (!nc || !nc.data) continue;
-          const nd = nc.data;
+          const nd = nbrData[(dcx + 1) + (dcz + 1) * 3];
+          if (!nd) continue;
           const nx0 = dcx === -1 ? CHUNK - LAMP_PAD : 0;
           const nx1 = dcx === 1 ? LAMP_PAD - 1 : CHUNK - 1;
           const nz0 = dcz === -1 ? CHUNK - LAMP_PAD : 0;
           const nz1 = dcz === 1 ? LAMP_PAD - 1 : CHUNK - 1;
           const bxOff = dcx * CHUNK, bzOff = dcz * CHUNK;
           for (let y = 0; y < HEIGHT; y++) {
-            const yOff = y * CHUNK * CHUNK;
+            const yOff = y << 8;
             for (let lz = nz0; lz <= nz1; lz++) {
-              const row = yOff + lz * CHUNK;
+              const row = yOff + (lz << 4);
               for (let lx = nx0; lx <= nx1; lx++) {
-                const em = lampEmission(nd[row + lx]);
-                if (em > 0) emitters.push([bxOff + lx, y, bzOff + lz, em]);
+                const id = nd[row + lx];
+                if (id === 0) continue;
+                if (id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP || id === B.RANGE) {
+                  emitters.push([bxOff + lx, y, bzOff + lz, id === B.RANGE ? LAMP_RADIUS - 1 : LAMP_RADIUS]);
+                }
               }
             }
           }
