@@ -6526,12 +6526,20 @@ class Game {
       if (this.mount) this.updateMount(); // carry the pony along under the rider
 
       // streaming (time-budgeted during live play so walking across the moors stays silky smooth)
-      // A train camera depends on its meshed coach. Keep streaming around
-      // the scheduled position even when a slow frame outruns the mesh.
+      // A train camera depends on its meshed coach & ahead-of-train terrain.
+      // Lead streaming focus 12 blocks ahead along the train's travel heading with a stronger
+      // chunk budget while riding so mobile & slower chips always keep scenery meshed!
       const ridden = this.state === 'riding' && this.ride
         ? (this.ride.bt ? this.ride.bt.state : this.trainState) : null;
-      const focus = ridden || this.player.pos;
-      this.world.update(focus.x, focus.z, { budgetMs: 6.5, genBudget: 1, meshBudget: 2 });
+      let focusX = (ridden || this.player.pos).x;
+      let focusZ = (ridden || this.player.pos).z;
+      if (ridden && ridden.rotY != null) {
+        focusX += Math.sin(ridden.rotY) * 12;
+        focusZ += Math.cos(ridden.rotY) * 12;
+      }
+      this.world.update(focusX, focusZ, ridden
+        ? { budgetMs: 11, genBudget: 3, meshBudget: 3 }
+        : { budgetMs: 6.5, genBudget: 1, meshBudget: 2 });
       this._updateSeaRing(dt); // keep the open sea reaching the horizon, fogged honestly (Moors only)
 
       // entities (sync 3D audio listener before mob vocalizations fire!)

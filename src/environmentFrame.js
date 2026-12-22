@@ -88,13 +88,13 @@ export function computeAtmosphereRange({
   const innerR = horizonInnerRadius(renderDist, meshedRadius);
   const horizonOuter = innerR + HORIZON_SPAN;
 
-  // Tight Plain / close-weather fallback (never reveals unmeshed void when HorizonSkirt is off)
+  // Tight close-weather fallback ONLY when HorizonSkirt is absent (never turns mobile into a 36m grey fog wall!)
   const meshedCap = meshedRadius != null ? Math.max(36, meshedRadius - 6) : Math.max(36, renderDist * CHUNK - 6);
-  const plainFar = (!fine || !hasHorizon) ? Math.min(fogFar, meshedCap) : fogFar;
+  const plainFar = !hasHorizon ? Math.min(fogFar, meshedCap) : fogFar;
   const plainBand = (10 + plainFar * 0.18) * (1 - gf) + Math.max(2.5, plainFar * 0.15) * gf;
   const plainNear = Math.max(plainFar * (0.3 + 0.5 * gf), plainFar - plainBand);
 
-  if (!fine || !hasHorizon) {
+  if (!hasHorizon) {
     return {
       near: plainNear,
       far: plainFar,
@@ -111,14 +111,14 @@ export function computeAtmosphereRange({
   const blend = smoothstep(0.0, 0.28, open);
 
   // Keep full haze occlusion strictly inside HorizonSkirt's outer rim so the sky seam is invisible,
-  // while scaling smoothly out to 400+ blocks when adaptive renderDist expands on fast computers!
-  const maxOpenFar = Math.min(ultra ? 440 : 400, horizonOuter * 0.94);
+  // while keeping the snowy Yorkshire Moors clearly visible on BOTH desktop Fine/Ultra AND mobile Plain!
+  const maxOpenFar = Math.min(ultra ? 440 : (fine ? 400 : 250), horizonOuter * 0.94);
   const targetOpenFar = 148 + open * Math.max(0, maxOpenFar - 148);
   const far = plainFar + (targetOpenFar - plainFar) * blend;
 
-  // Keep foreground and wide middle-distance crisp (eliminates premature grey edge!)
+  // Keep foreground and wide middle-distance crisp (eliminates premature grey edge & mobile fog wall!)
   const activeMeshed = Math.min(meshedRadius != null ? meshedRadius : renderDist * CHUNK, renderDist * CHUNK);
-  const targetOpenNear = Math.min(far * 0.42, Math.max(64, activeMeshed * 0.72));
+  const targetOpenNear = Math.min(far * 0.42, Math.max(fine ? 64 : 48, activeMeshed * 0.72));
   const near = plainNear + (targetOpenNear - plainNear) * blend;
 
   // Wide enough sky horizon gradient so tall middle-distance trees/ridges blend naturally into air
@@ -144,7 +144,9 @@ export function applyWorldAtmosphere({
   const meshedR = meshedRadiusFromRing(meshedRing);
 
   if (horizon) {
-    horizon.update(playerPos, season, world.renderDist, era, fine, meshedR);
+    // Always keep HorizonSkirt active (1 single lightweight draw call!) so mobile / Plain
+    // players still see the full snowy Yorkshire Moors valleys & hills from every train window!
+    horizon.update(playerPos, season, world.renderDist, era, true, meshedR);
   }
 
   const sol = sky?.sol;

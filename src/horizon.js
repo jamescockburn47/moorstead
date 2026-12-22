@@ -10,13 +10,13 @@ const SEGS = 72;   // 5-degree angular steps around 360°
 const RINGS = 7;   // 7 concentric rings from innerR to innerR + SPAN
 export const HORIZON_SPAN = 180; // extends 180 blocks past the meshed voxel frontier
 const SPAN = HORIZON_SPAN;
-const REBUILD_DIST = 22;
+const REBUILD_DIST = 14;
 
 // Shared inner-radius rule so HorizonSkirt and the centralized atmosphere/haze engine never drift.
 export function horizonInnerRadius(renderDist = 7, meshedRadius = null) {
-  const fullInner = Math.max(56, renderDist * CHUNK - 12);
-  return (meshedRadius != null && meshedRadius > 16)
-    ? Math.min(fullInner, Math.max(26, Math.round(meshedRadius / 8) * 8 - 8))
+  const fullInner = Math.max(44, renderDist * CHUNK - 12);
+  return (meshedRadius != null && meshedRadius > 12)
+    ? Math.min(fullInner, Math.max(18, Math.round(meshedRadius / 8) * 8 - 8))
     : fullInner;
 }
 

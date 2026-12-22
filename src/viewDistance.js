@@ -25,7 +25,7 @@ export function detectHardwareTier(renderer = null) {
 }
 
 export function initialRenderDist({ renderer = null, fine = true, ultra = false, freeplay = false } = {}) {
-  if (!fine) return freeplay ? 5 : 7;
+  if (!fine) return freeplay ? 4 : 4; // snappy 9x9 chunk grid on mobile/Plain + HorizonSkirt to 250m!
   const tier = detectHardwareTier(renderer);
   if (freeplay) {
     return tier === 'high' ? 9 : tier === 'mid' ? 7 : 6;
@@ -41,9 +41,9 @@ export class AdaptiveViewDistance {
     this._renderer = renderer;
     this.tier = detectHardwareTier(renderer);
     this.freeplay = !!freeplay;
-    this.minDist = fine ? (freeplay ? 5 : 6) : (freeplay ? 4 : 6);
+    this.minDist = fine ? (freeplay ? 5 : 6) : 4;
     this.maxDist = !fine
-      ? (freeplay ? 6 : 8)
+      ? (freeplay ? 5 : 5)
       : (freeplay ? (this.tier === 'high' ? 12 : 9) : (this.tier === 'high' ? 14 : this.tier === 'mid' ? 11 : 9));
     this.current = initialRenderDist({ renderer, fine, ultra, freeplay });
     this._goodSecs = 0;
@@ -52,9 +52,9 @@ export class AdaptiveViewDistance {
   }
 
   configure({ fine = true, ultra = false } = {}) {
-    this.minDist = fine ? (this.freeplay ? 5 : 6) : (this.freeplay ? 4 : 6);
+    this.minDist = fine ? (this.freeplay ? 5 : 6) : 4;
     this.maxDist = !fine
-      ? (this.freeplay ? 6 : 8)
+      ? (this.freeplay ? 5 : 5)
       : (this.freeplay ? (this.tier === 'high' ? 12 : 9) : (this.tier === 'high' ? 14 : this.tier === 'mid' ? 11 : 9));
     this.current = Math.max(this.minDist, Math.min(this.maxDist,
       initialRenderDist({ renderer: this._renderer, fine, ultra, freeplay: this.freeplay })));
