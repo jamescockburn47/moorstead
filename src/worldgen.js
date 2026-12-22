@@ -1383,12 +1383,13 @@ export class Gen {
 
     if (onPerim) {
       for (let y = 1; y <= b.wallH; y++) data[IDX(lx, g + y, lz)] = (vk && corner) ? B.LOG : wallMat;
-      // doorway: south wall, middle (barns get a wide north door)
+      // doorway: south wall, middle (barns & parish churches get a grand wide 3-block entrance!)
       const doorWall = b.type === 'barn' ? (z === b.z1) : (z === b.z0);
-      const doorHere = doorWall && (b.type === 'barn' ? Math.abs(x - midX) <= 1 : (x === midX));
+      const doorHere = doorWall && ((b.type === 'barn' || isParishChurch) ? Math.abs(x - midX) <= 1 : (x === midX));
       if (doorHere) {
         data[IDX(lx, g + 1, lz)] = B.AIR;
         data[IDX(lx, g + 2, lz)] = B.AIR;
+        if (isParishChurch && g + 3 < HEIGHT) data[IDX(lx, g + 3, lz)] = B.AIR;
         // Upper lancet / fanlight window centred above church & chapel doorways
         if (b.type === 'chapel' && !vk && g + 4 < HEIGHT && b.wallH >= 5) {
           data[IDX(lx, g + 4, lz)] = B.WINDOW;
@@ -1433,9 +1434,10 @@ export class Gen {
           const tMidX = x === Math.floor((tx0 + tx1) / 2);
           const tMidZ = z === Math.floor((tz0 + tz1) / 2);
           for (let y = g + 1; y <= g + 11 && y < HEIGHT; y++) {
-            if (!tPerim) {
-              // Oak bell-frame beam inside the belfry chamber at g + 10
-              data[IDX(lx, y, lz)] = (y === g + 10 && tMidZ) ? B.LOG : B.AIR;
+            const innerArch = y <= g + 3 && !tCorner && (z === tz0 || ((x === tx0 || x === tx1) && z < tz1));
+            if (!tPerim || innerArch) {
+              // Keep the ground-floor sanctuary/chancel completely open & walkable; oak bell-frame at g + 10
+              data[IDX(lx, y, lz)] = (!tPerim && y === g + 10 && tMidZ) ? B.LOG : B.AIR;
             } else if (!tCorner && (y === g + 9 || y === g + 10) && (tMidX || tMidZ)) {
               // Open arched belfry louvre openings on all four faces of the bell chamber
               data[IDX(lx, y, lz)] = B.AIR;

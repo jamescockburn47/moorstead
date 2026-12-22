@@ -37,6 +37,7 @@ export function buildChristmas(ctx) {
     const blds = townBuildingsOf(gen, v);
     const fp = chapelFirPlacement(world, v, blds);
     if (fp) {
+      v._christmasFir = { x: fp.x + 0.5, z: fp.z + 0.5 };
       const g = buildFir(fine);
       g.position.set(fp.x + 0.5, gen.height(fp.x, fp.z) + 1, fp.z + 0.5);
       scene.add(g);
@@ -94,7 +95,11 @@ export function buildChristmas(ctx) {
         const { dx, dz } = carolOffsets[ci];
         const cx2 = fp.x + dx;
         const cz2 = fp.z + dz;
-        const cy  = gen.height(Math.round(cx2), Math.round(cz2)) + 1;
+        const rcx = Math.round(cx2), rcz = Math.round(cz2);
+        if (!clearOfBuildings(v, rcx, rcz, 1, blds)) continue;
+        if (gen.geo.railInfo && gen.geo.railInfo(rcx, rcz)?.d < 3.5) continue;
+        const cy  = gen.height(rcx, rcz) + 1;
+        if (world.getBlock(rcx, cy, rcz) !== B.AIR) continue;
         const carol = buildCaroller(ci, fine);
         // Face toward the fir centre
         carol.rotation.y = Math.atan2(fp.x - cx2, fp.z - cz2);
@@ -121,10 +126,12 @@ export function buildChristmas(ctx) {
 
       // -- Cast-iron Victorian street braziers flanking the parish fir --
       for (const side of [-1, 1]) {
-        const bx = fp.x + side * 3;
+        const bx = fp.x + side * 4;
         const bz = fp.z + 2;
-        if (!clearOfBuildings(v, bx, bz, 1, blds)) continue;
+        if (!clearOfBuildings(v, bx, bz, 2, blds)) continue;
+        if (gen.geo.railInfo && gen.geo.railInfo(bx, bz)?.d < 4) continue;
         const by = gen.height(bx, bz) + 1;
+        if (world.getBlock(bx, by, bz) !== B.AIR) continue;
         const brazier = buildBrazier(fine, side * 1.7);
         brazier.position.set(bx + 0.5, by, bz + 0.5);
         scene.add(brazier);
@@ -276,46 +283,57 @@ function townBuildingsOf(gen, v) {
   return [];
 }
 
-const FIR_CLEAR = 4;
+const FIR_CLEAR = 5;
 function clearOfBuildings(v, x, z, r = FIR_CLEAR, buildings = null) {
   const blds = buildings || v.buildings || [];
   return !blds.some(b =>
     x >= b.x0 - r && x <= b.x1 + r && z >= b.z0 - r && z <= b.z1 + r);
 }
 
+// Strict collision-free footprint check for the 5-block-wide sculpted Christmas spruce:
+// guarantees generous clearance from every village/farm building, railway track & platform,
+// water, and existing solid blocks (walls, station houses, trees) across ALL villages!
+function isFirFootprintClear(world, gen, v, x, z, blds) {
+  if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) return false;
+  const geo = gen.geo;
+  if (geo.nearTownBuilding && geo.nearTownBuilding(x, z, FIR_CLEAR)) return false;
+  if (geo.railInfo) {
+    const ri = geo.railInfo(x, z);
+    if (ri && ri.d < 6.5) return false;
+  }
+  if (geo.riverWaterLevel && geo.riverWaterLevel(x, z) != null) return false;
+  const sy = gen.height(x, z);
+  for (let dx = -2; dx <= 2; dx++) {
+    for (let dz = -2; dz <= 2; dz++) {
+      const hy = gen.height(x + dx, z + dz);
+      if (Math.abs(hy - sy) > 2) return false; // avoid steep cliff edges
+      if (world.getBlock(x + dx, hy + 1, z + dz) !== B.AIR) return false;
+      if (world.getBlock(x + dx, hy + 2, z + dz) !== B.AIR) return false;
+    }
+  }
+  return true;
+}
+
 // Re-site the parish fir to the church/chapel forecourt (south / z0 face).
 // Scans candidate cells south of the church/chapel front, picks the first open-ground
-// cell whose WHOLE canopy footprint clears every building. Falls back to the
-// green/open-ground scan (also clearance-checked) if the forecourt is hemmed in.
+// cell whose WHOLE canopy footprint clears every building, station & rail.
 function chapelFirPlacement(world, v, buildings = null) {
   const gen = world.gen;
   const blds = buildings || townBuildingsOf(gen, v);
   const chapel = blds.find(b => b.type === 'church' || b.type === 'chapel');
   if (chapel) {
     const centreX = Math.floor((chapel.x0 + chapel.x1) / 2);
-    // start FIR_CLEAR out so the canopy clears the chapel wall itself
-    for (let dz = FIR_CLEAR; dz <= FIR_CLEAR + 5; dz++) {
-      for (let dx = -4; dx <= 4; dx++) {
+    for (let dz = FIR_CLEAR; dz <= FIR_CLEAR + 7; dz++) {
+      for (let dx = -5; dx <= 5; dx++) {
         const x = centreX + dx;
-        const z = chapel.z0 - dz; // south of the front (south = lower z in this world)
-        if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) continue;
-        const sy = gen.height(x, z);
-        if (world.getBlock(x, sy + 1, z) === B.AIR) return { x, z };
+        const z = chapel.z0 - dz;
+        if (isFirFootprintClear(world, gen, v, x, z, blds)) return { x, z };
       }
     }
-    // chapel found but forecourt is hemmed in — fall back below
   }
-  // fallback: green/path/any-open scan, same clearance rule
   return firPlacement(world, v, blds);
 }
 
-// Return a deterministic open cell near the village for the fir — expanding
-// rings out to the village edge, so a tight-packed centre pushes the tree OUT
-// toward the green/edge rather than wedging it between roofs.
-// Scans expanding rings with 16 angle steps per radius.
-// Pass 1 prefers green/closes/path kinds (open ground); pass 2 accepts any
-// non-building open cell (including real MoorsGeo towns where villageColumn returns null
-// for open ground) so every village gets a parish Christmas tree.
 function firPlacement(world, v, buildings = null) {
   const gen = world.gen;
   const blds = buildings || townBuildingsOf(gen, v);
@@ -323,40 +341,33 @@ function firPlacement(world, v, buildings = null) {
   const isOpen = (x, z, col) => {
     if (col && (col.kind === 'building' || col.kind === 'farm')) return false;
     if (!col && !isOpenGround(world, v, x, z, col)) return false;
-    const sy = gen.height(x, z);
-    return world.getBlock(x, sy + 1, z) === B.AIR;
+    return isFirFootprintClear(world, gen, v, x, z, blds);
   };
-  const maxR = Math.max(14, Math.round(v.radius || 14)); // out to the village edge
-  // Pass 1: preferred kinds (green/closes/path) — gives a good spot on
-  // village greens and market squares first. Canopy clearance enforced.
-  for (let r = 4; r <= maxR; r++) {
-    for (let ai = 0; ai < 16; ai++) {
-      const angle = (ai / 16) * Math.PI * 2;
-      const x = v.x + Math.round(r * Math.cos(angle));
-      const z = v.z + Math.round(r * Math.sin(angle));
-      if (x === v.x && z === v.z) continue; // skip the stone cross
-      const col = gen.geo.villageColumn(x, z);
-      if (!col || !isPreferred(col.kind)) continue;
-      if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) continue;
-      if (!isOpen(x, z, col)) continue;
-      return { x, z };
-    }
-  }
-  // Pass 2: any non-building open column (handles real MoorsGeo towns & styles where
-  // villageColumn returns null on open ground or no explicit green exists near centre).
-  for (let r = 4; r <= maxR; r++) {
+  const maxR = Math.max(18, Math.round((v.radius || 14) + 6));
+  for (let r = 5; r <= maxR; r++) {
     for (let ai = 0; ai < 16; ai++) {
       const angle = (ai / 16) * Math.PI * 2;
       const x = v.x + Math.round(r * Math.cos(angle));
       const z = v.z + Math.round(r * Math.sin(angle));
       if (x === v.x && z === v.z) continue;
       const col = gen.geo.villageColumn(x, z);
-      if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) continue;
+      if (!col || !isPreferred(col.kind)) continue;
       if (!isOpen(x, z, col)) continue;
       return { x, z };
     }
   }
-  return null; // genuinely no open cell in range (shouldn't happen in a real village)
+  for (let r = 5; r <= maxR; r++) {
+    for (let ai = 0; ai < 16; ai++) {
+      const angle = (ai / 16) * Math.PI * 2;
+      const x = v.x + Math.round(r * Math.cos(angle));
+      const z = v.z + Math.round(r * Math.sin(angle));
+      if (x === v.x && z === v.z) continue;
+      const col = gen.geo.villageColumn(x, z);
+      if (!isOpen(x, z, col)) continue;
+      return { x, z };
+    }
+  }
+  return null;
 }
 
 // Place holly/ivy greenery swags along the chapel's front (south, z0) wall.

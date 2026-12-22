@@ -2733,6 +2733,22 @@ export class Entities {
           wishX = dx / inv; wishZ = dz / inv; speed = mob.owner ? t.speed * 1.3 : t.speed;
         }
         mob.state = 'follow';
+      } else if (t.hostile && this.world.christmasSafeMode && (mob.type === 'barghest' || mob.type === 'boggart')) {
+        // Christmas Special atmospheric folklore mode: Barghests & Boggarts NEVER attack!
+        // They prowl & circle eerily at 22-36 blocks out on the snowy moor with glowing red eyes,
+        // warning wandering visitors to keep to the lantern-lit paths!
+        mob.state = 'prowl';
+        if (distP < 48 && this.game && this.game.state === 'playing') {
+          this._xmasWarnCd = this._xmasWarnCd || {};
+          const nowS = performance.now() / 1000;
+          if (!this._xmasWarnCd[mob.type] || nowS - this._xmasWarnCd[mob.type] > 40) {
+            this._xmasWarnCd[mob.type] = nowS;
+            const msg = mob.type === 'barghest'
+              ? '🐺 <b>Beware the Barghest!</b> Its red eyes circle out on the snowy moor — keep to the lantern-lit paths!'
+              : '👁️ <b>Beware the Boggart!</b> Something stirs beyond the drystone walls in the dark snow…';
+            this.game.ui?.toast(msg, 7500);
+          }
+        }
       } else if (t.hostile && distP < (t.boss ? 40 : 28) && !player.dead && !player.creative) {
         const geo = this.world.gen.geo;
         const heldItem = player.heldItem && player.heldItem();
@@ -2806,7 +2822,16 @@ export class Entities {
       // beast clean — the pose eases back to standing over the next few frames below.
       if (mob.resting && mob.state !== 'idle' && mob.state !== 'wander') mob.resting = false;
 
-      if (mob.state === 'follow') {
+      if (mob.state === 'prowl') {
+        // Circle eerily at 24-34 blocks distance (back away if player approaches closer than 22 blocks!)
+        const inv = distP || 1;
+        const rx = dx / inv, rz = dz / inv; // toward player
+        const tx = -rz, tz = rx;            // tangent circle around player
+        const radial = distP < 22 ? -0.9 : (distP > 36 ? 0.55 : 0.0);
+        wishX = tx * 0.75 + rx * radial;
+        wishZ = tz * 0.75 + rz * radial;
+        speed = t.speed * 0.65;
+      } else if (mob.state === 'follow') {
         if (!mob.naturalLamb && !mob.owner && !(t.follower && distP < 26)) mob.state = 'idle';
         // wish already set above
       } else if (mob.state === 'flee') {

@@ -7,6 +7,7 @@
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
 import * as THREE from 'three';
+import { B } from './defs.js';
 import { makeVillager, lookFromSpec, outfitSpecFor } from './entities.js';
 
 export const CHRISTMAS_GREETINGS = [
@@ -330,6 +331,9 @@ export class ChristmasExpressController {
     this.cardEl = null;
     this._t = 0;
 
+    // Safe-circling Yorkshire folklore mode: Barghests & Boggarts circle in the distance with red eyes, NEVER attack!
+    if (game.world) game.world.christmasSafeMode = true;
+
     // Player-paced train controller: Pickering -> Levisham -> Goathland -> Grosmont -> Whitby!
     // Starts cleanly past RAKE (12) so wheels never spin in place at Pickering buffers.
     const rp = game.world?.gen?.geo?.railPath?.();
@@ -354,31 +358,73 @@ export class ChristmasExpressController {
     this._mountHud();
   }
 
+  // Spiral search for a genuinely open, dry, well-spaced spot clear of ALL buildings,
+  // railway tracks, Christmas trees, and other props so NOTHING ever clips!
+  _findOpenSpot(targetX, targetZ, avoidPts = [], minAvoid = 6.5, minRail = 3.8) {
+    const g = this.game;
+    const world = g.world, gen = world.gen, geo = gen.geo;
+    const firPts = (geo.villages || []).map(v => v._christmasFir).filter(Boolean);
+    const allAvoid = avoidPts.concat(firPts);
+    const isClear = (x, z) => {
+      if (geo.nearTownBuilding && geo.nearTownBuilding(x, z, 3)) return false;
+      if (geo.railInfo) {
+        const ri = geo.railInfo(x, z);
+        if (ri && ri.d < minRail) return false;
+      }
+      if (geo.riverWaterLevel && geo.riverWaterLevel(x, z) != null) return false;
+      for (const ap of allAvoid) {
+        if (Math.hypot(x + 0.5 - ap.x, z + 0.5 - ap.z) < minAvoid) return false;
+      }
+      const sy = gen.height(x, z);
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        const hy = gen.height(x + dx, z + dz);
+        if (Math.abs(hy - sy) > 2) return false;
+        if (world.getBlock(x + dx, hy + 1, z + dz) !== B.AIR) return false;
+        if (world.getBlock(x + dx, hy + 2, z + dz) !== B.AIR) return false;
+      }
+      return true;
+    };
+    const bx = Math.round(targetX), bz = Math.round(targetZ);
+    if (isClear(bx, bz)) return { x: bx, z: bz, y: gen.height(bx, bz) + 1 };
+    for (let r = 2; r <= 24; r += 2) {
+      for (let a = 0; a < 16; a++) {
+        const ang = (a / 16) * Math.PI * 2;
+        const x = bx + Math.round(r * Math.cos(ang));
+        const z = bz + Math.round(r * Math.sin(ang));
+        if (isClear(x, z)) return { x, z, y: gen.height(x, z) + 1 };
+      }
+    }
+    return { x: bx, z: bz, y: gen.height(bx, bz) + 1 };
+  }
+
   _setupWorldProps() {
     const g = this.game;
     const geo = g.world?.gen?.geo;
     if (!geo) return;
-    const gen = g.world.gen;
     const stList = this.stations;
+    const placedPts = [];
 
-    // 1. Place Old Father Christmas right on Pickering Platform (Station 0) to welcome the visitor!
+    // 1. Place Old Father Christmas cleanly beside Pickering Platform — guaranteed clear of trees, buildings & rails!
     const pick = stList[this.stationIdx];
     if (pick) {
       const p0 = geo.samplePos(this.trainS);
-      const px = Math.round(p0.x - p0.tz * 5.2);
-      const pz = Math.round(p0.z + p0.tx * 5.2);
-      const py = gen.height(px, pz) + 1;
+      const wantX = p0.x - p0.tz * 5.5, wantZ = p0.z + p0.tx * 5.5;
+      const fcSpot = this._findOpenSpot(wantX, wantZ, placedPts, 7.0, 4.0);
       const fc0 = buildFatherChristmas('Press [E] to Talk · Train Waits!');
-      fc0.position.set(px + 0.5, py, pz + 0.5);
+      fc0.position.set(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
       this.root.add(fc0);
-      this.fathers.push({ mesh: fc0, pos: new THREE.Vector3(px + 0.5, py, pz + 0.5), where: 'Pickering' });
-      const spx = Math.round(p0.x - p0.tz * 4.0 - p0.tx * 4.5);
-      const spz = Math.round(p0.z + p0.tx * 4.0 - p0.tz * 4.5);
-      const spy = gen.height(spx, spz) + 1;
-      this.startSpawn = { x: spx + 0.5, y: spy + 0.2, z: spz + 0.5, yaw: Math.atan2(px - spx, pz - spz) };
+      const fcVec = new THREE.Vector3(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
+      this.fathers.push({ mesh: fc0, pos: fcVec, where: 'Pickering' });
+      placedPts.push({ x: fcVec.x, z: fcVec.z });
+
+      const spSpot = this._findOpenSpot(fcSpot.x - p0.tx * 5.0, fcSpot.z - p0.tz * 5.0, placedPts, 3.8, 3.5);
+      this.startSpawn = {
+        x: spSpot.x + 0.5, y: spSpot.y + 0.2, z: spSpot.z + 0.5,
+        yaw: Math.atan2(fcSpot.x - spSpot.x, fcSpot.z - spSpot.z),
+      };
     }
 
-    // 2. Place 3 Yuletide Mail Parcels along the scenic journey: Levisham, Goathland & Grosmont!
+    // 2. Place 3 Yuletide Mail Parcels cleanly spaced at Levisham, Goathland & Grosmont!
     const parcelSpecs = [
       { name: 'Levisham',  id: 'levisham',  label: 'Levisham Yuletide Mail Sack',  col: 0x9e1c24, rib: 0xe6b83e },
       { name: 'Goathland', id: 'goathland', label: 'Goathland Caroller Parcel',    col: 0x185c30, rib: 0xe6b83e },
@@ -388,26 +434,24 @@ export class ChristmasExpressController {
       const stIdx = stList.findIndex(s => s.name === ps.name);
       if (stIdx < 0 || stIdx >= this.stationS.length) continue;
       const sp = geo.samplePos(this.stationS[stIdx]);
-      const px = Math.round(sp.x - sp.tz * 10 + sp.tx * 5);
-      const pz = Math.round(sp.z + sp.tx * 10 + sp.tz * 5);
-      const py = gen.height(px, pz) + 1;
+      const pSpot = this._findOpenSpot(sp.x - sp.tz * 10 + sp.tx * 5, sp.z + sp.tx * 10 + sp.tz * 5, placedPts, 7.0, 4.5);
       const mesh = buildMailParcel(ps.col, ps.rib);
-      mesh.position.set(px + 0.5, py, pz + 0.5);
+      mesh.position.set(pSpot.x + 0.5, pSpot.y, pSpot.z + 0.5);
       this.root.add(mesh);
-      this.parcels.push({ ...ps, stIdx, stName: ps.name, pos: new THREE.Vector3(px + 0.5, py, pz + 0.5), mesh, baseY: py });
+      const pVec = new THREE.Vector3(pSpot.x + 0.5, pSpot.y, pSpot.z + 0.5);
+      this.parcels.push({ ...ps, stIdx, stName: ps.name, pos: pVec, mesh, baseY: pSpot.y });
+      placedPts.push({ x: pVec.x, z: pVec.z });
     }
 
-    // 3. Place Old Father Christmas awaiting your grand arrival at snowy WHITBY by the North Sea!
+    // 3. Place Old Father Christmas awaiting your grand arrival cleanly beside snowy WHITBY Platform!
     const whitbyIdx = stList.findIndex(s => s.name === 'Whitby');
     if (whitbyIdx >= 0 && whitbyIdx < this.stationS.length) {
       const ws = geo.samplePos(this.stationS[whitbyIdx]);
-      const fx = Math.round(ws.x - ws.tz * 5.5);
-      const fz = Math.round(ws.z + ws.tx * 5.5);
-      const fy = gen.height(fx, fz) + 1;
+      const wSpot = this._findOpenSpot(ws.x - ws.tz * 6.0, ws.z + ws.tx * 6.0, placedPts, 7.0, 4.0);
       const fcW = buildFatherChristmas('Whitby Finale · Press [E]');
-      fcW.position.set(fx + 0.5, fy, fz + 0.5);
+      fcW.position.set(wSpot.x + 0.5, wSpot.y, wSpot.z + 0.5);
       this.root.add(fcW);
-      this.fathers.push({ mesh: fcW, pos: new THREE.Vector3(fx + 0.5, fy, fz + 0.5), where: 'Whitby' });
+      this.fathers.push({ mesh: fcW, pos: new THREE.Vector3(wSpot.x + 0.5, wSpot.y, wSpot.z + 0.5), where: 'Whitby' });
     }
 
     g.scene.add(this.root);
@@ -654,6 +698,19 @@ export class ChristmasExpressController {
     }
 
     for (const fc of this.fathers) {
+      // If a village's Christmas tree streamed in after launch and landed near Father Christmas,
+      // gracefully relocate him to a clean open spot >= 7 blocks from the tree & buildings!
+      if (!fc._checkedFir && g.world?.gen?.geo?.villages) {
+        for (const vv of g.world.gen.geo.villages) {
+          if (vv._christmasFir && Math.hypot(fc.pos.x - vv._christmasFir.x, fc.pos.z - vv._christmasFir.z) < 6.5) {
+            const sp = this._findOpenSpot(fc.pos.x, fc.pos.z, [vv._christmasFir], 7.5, 4.0);
+            fc.pos.set(sp.x + 0.5, sp.y, sp.z + 0.5);
+            fc.mesh.position.copy(fc.pos);
+            fc._checkedFir = true;
+            break;
+          }
+        }
+      }
       fc.mesh.rotation.y = Math.atan2(p.x - fc.pos.x, p.z - fc.pos.z);
       const fm = fc.mesh.userData.fatherModel;
       if (fm && fm.arms && fm.arms[0]) fm.arms[0].rotation.x = -0.55 - Math.sin(this._t * 3.0) * 0.22;
@@ -667,6 +724,7 @@ export class ChristmasExpressController {
 
   dispose() {
     this.active = false;
+    if (this.game?.world) this.game.world.christmasSafeMode = false;
     if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
     if (this.root && this.root.parent) this.root.parent.remove(this.root);
     if (this.hudEl) { this.hudEl.remove(); this.hudEl = null; }
