@@ -1747,7 +1747,7 @@ export class Entities {
           : lookFromSpec(outfitSpecFor(opts.role, ((charId || '') + '|' + (name || '')).toLowerCase()));
     const model = makeVillager(look);
     const currentSeason = this.game && this.game.season;
-    const isFC = isMerlin && wintry(currentSeason);
+    const isFC = isMerlin && !this.game?.christmasMode && wintry(currentSeason);
     if (isMerlin) {
       try { makeWizardExtras(model, look.scale, isFC); } catch (err) { /* fail safe — default avatar still rendered */ }
     }
@@ -3142,7 +3142,7 @@ export class Entities {
     // Merlin swaps between indigo wizard and Father Christmas when winter starts/ends.
     // We rebuild his model+nameplate in-place — same position, same mob object.
     if (mob.isMerlin) {
-      const _nowFC = wintry(this.game && this.game.season);
+      const _nowFC = !this.game?.christmasMode && wintry(this.game && this.game.season);
       if (_nowFC !== mob.merlinFC) {
         mob.merlinFC = _nowFC;
         // Strip the old model from the scene and rebuild it.

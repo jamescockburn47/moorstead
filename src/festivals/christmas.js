@@ -151,7 +151,7 @@ export function buildChristmas(ctx) {
     if (seenSt.has(sk)) continue;
     seenSt.add(sk);
     if (Math.abs(st.x - cx) > RADIUS + 12 || Math.abs(st.z - cz) > RADIUS + 12) continue;
-    dressStation(scene, objects, lit, fx, gen, st, fine);
+    dressStation(scene, objects, lit, fx, gen, st, fine, world.christmasSafeMode && st.name === 'Whitby');
   }
 
   // -- Door wreaths on cottages (whole festive season, no deep-snow gate) --
@@ -612,7 +612,7 @@ function addEaveIcicles(scene, objects, b, eaveY) {
 
 // Dress a Victorian railway station platform for Christmastide: warm brass gas lamps,
 // evergreen garlands, a station wreath, and a glowing hot-chestnut brazier!
-function dressStation(scene, objects, lit, fx, gen, st, fine = false) {
+function dressStation(scene, objects, lit, fx, gen, st, fine = false, grotto = false) {
   const sy = gen.height(Math.round(st.x), Math.round(st.z)) + 1;
   const g = new THREE.Group();
   const matPost = new THREE.MeshLambertMaterial({ color: 0x1e2426 });
@@ -623,7 +623,8 @@ function dressStation(scene, objects, lit, fx, gen, st, fine = false) {
   matGlow.userData.glimmer = true;
 
   // Four Victorian gas-lamp standards framing the platform
-  const lampOffsets = [[-5, -3], [5, -3], [-5, 3], [5, 3]];
+  // Keep the approach to the Christmas Express grotto clear.
+  const lampOffsets = [[-5, -3], [5, -3], [-5, grotto ? 7 : 3], [5, 3]];
   const lampTops = [];
   for (const [dx, dz] of lampOffsets) {
     const lx = Math.round(st.x + dx), lz = Math.round(st.z + dz);

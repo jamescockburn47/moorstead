@@ -1284,18 +1284,55 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 #xmas-express-hud[hidden] { display:none; }
 .christmas-game .touch-hud:has(.touch-move[hidden]) .touch-look { width:100%; height:100%; }
 
-#xmas-express-hud .express-play { background:#663956; }
-.express-round { padding: 20px; }
-.express-round .round-options { display:flex; justify-content:center; gap:5px; margin-top:14px; }
-.express-round .round-options button { flex:1; padding:5px 2px; margin:0; min-width:0; font-size:clamp(12px,3.4vw,16px); }
-.express-round .round-options span { display:block; font-size:25px; }
-.express-round .round-options button.ringing { background:#ffcf54; color:#40210f; box-shadow:0 0 12px #ffc54d; }
-.express-round .round-options strong { color:#883328; border:3px double; padding:8px 12px; transform:rotate(-4deg); }
-.express-round .express-close { background:#902233; }
-.express-round .round-message { margin:10px auto; }
-.post-letter { margin:auto; border:1px solid #ba9c62; background:#fffefa; padding:8px; width:80%; box-shadow:0 3px 6px #532a151f; }
-@media (max-height:480px) {
-  .express-round { padding:8px; font-size:15px; max-height:96dvh; }
-  .express-round h2 { margin:3px; font-size:21px; }
-  .express-round .round-options,.express-round .round-message { margin:5px auto; }
+#xmas-express-hud .express-play { background:#754329; }
+.merrills.express-dialog { width:min(96vw,480px); max-height:97dvh; padding:12px; line-height:1.25; }
+.merrills h2 { font-size:25px; margin:5px auto 9px; }
+.merrills p { margin:7px auto; font-size:16px; }
+.merrills .m-rules { margin:6px auto; max-width:360px; font-size:14px; }
+.merrills .express-close { background:#293e45; }
+.merrills .m-score b { display:inline-block; padding:4px 9px; color:#ffefc5; border-radius:14px; font-size:14px; }
+.merrills .side0 { background:#a11e32; }
+.merrills .side1 { background:#096249; }
+.m-board {
+  position:relative; margin:8px auto 0; width:min(100%,66dvh); aspect-ratio:1;
+  background:repeating-linear-gradient(3deg,#ffffff05 0 1px,transparent 1px 5px),
+    radial-gradient(ellipse at top,#984f29,#68331e 65%,#36160f);
+  border:5px ridge #cc9657; border-radius:6%; box-shadow:inset 0 0 18px #260e0b,0 2px 6px #38110255;
+}
+.m-board svg { width:100%; height:100%; fill:none; stroke:#fbd492; stroke-width:.055; position:absolute; inset:0; }
+.m-board path { stroke:#ffecbc; stroke-width:.07; }
+.merrills .m-board button {
+  position:absolute; transform:translate(-50%,-50%); margin:0; width:12.5%; height:12.5%; min-height:0;
+  border:0; padding:0; border-radius:50%; background:transparent; color:#fff1c5;
+  font-size:clamp(14px,3.2vmin,21px); isolation:isolate; opacity:1;
+}
+.m-board button:disabled { cursor:default; }
+.m-board button::before { content:''; position:absolute; inset:32%; z-index:-1; border-radius:50%;
+  background:#391810; border:1px solid #ffcf7c; box-shadow:inset 1px 2px 3px #190700; }
+.m-board button.side0::before,.m-board button.side1::before,.m-board button.target::before {
+  inset:9%; border:2px solid #ffd58b; box-shadow:inset 0 3px 4px #ffffff66,inset 0 -4px 6px #0006,0 3px 4px #230b06;
+}
+.m-board .side0::before { background:#bc1931; }
+.m-board .side1::before { background:#007451; }
+.m-board .target::before,.m-board .selected::before { outline:3px solid #ffeb46; }
+.m-board .last::before { outline:2px dashed white; }
+@media (orientation:landscape) and (max-height:580px) {
+  .merrills.express-dialog { display:flex; align-items:center; width:min(98vw,820px); padding:6px; }
+  .merrills section { flex:1; }
+  .m-board { width:min(52vw,89dvh); margin:0; }
+}
+.whitby-postcard::before {
+  content:''; display:block; width:100%; height:clamp(62px,22dvh,170px); margin-bottom:10px;
+  background:url('/express.png') center 66% / cover; border:2px solid #ac874a;
+}
+.whitby-postcard em { display:block; color:#812133; font-size:19px; margin:10px 0; }
+.whitby-postcard a { color:#155144; font-weight:bold; }
+.whitby-postcard p { margin:8px auto; }
+@media(max-height:510px) {
+  .whitby-postcard::before { display:none; }
+  .whitby-postcard.express-dialog { padding:8px; font-size:15px; max-height:97dvh; }
+}
+#xmas-express-hud .express-present {
+  position:absolute; width:clamp(52px,10dvh,94px); aspect-ratio:1; transform:translate(-50%,-50%);
+  background:transparent; border:0; padding:0;
 }

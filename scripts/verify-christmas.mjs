@@ -49,32 +49,24 @@ try {
     game.pingTimer = game.autosaveTimer = 0;
     await game.saveNow();
     const c = game.christmasExpress;
-    const f = c.fathers[0].pos, p = game.player.pos;
-    if ((p.x-f.x)*Math.sin(game.player.yaw)+(p.z-f.z)*Math.cos(game.player.yaw) < 2) throw Error('Facing away from Father Christmas');
+    if (c.fathers.length !== 1 || c.fathers[0].where !== 'Whitby' || c.fathers[0].mesh.visible)
+      throw Error('Father Christmas should only appear at Whitby');
   });
   await page.keyboard.press('e');
+  assert.match(await page.locator('dialog').innerText(), /gold postcard/);
   await page.locator('.express-action').tap();
   await page.waitForFunction(() => game.christmasExpress.trainMode === 'run');
-  // Follow only the visible cues, with Web Audio disabled.
-  await page.evaluate(() => {
-    const order = [];
-    window.bellOrder = order;
-    document.querySelector('.express-play').click();
-    const msg = document.querySelector('.round-message');
-    const observer = new MutationObserver(() => {
-      const note = /^Bell (\d)/.exec(msg.textContent);
-      if (note) order.push(Number(note[1])-1);
-      if (msg.textContent.startsWith('Your turn')) observer.disconnect();
-    });
-    observer.observe(msg, { childList:true });
-  });
-  await page.waitForFunction(() => document.querySelector('.round-message').textContent.startsWith('Your turn'));
-  const order = await page.evaluate(() => window.bellOrder);
-  assert.equal(order.length, 3);
-  for (const note of order) await page.locator('.round-options button').nth(note).tap();
-  assert.equal(await page.evaluate(() => game.christmasExpress.stamps.size), 1);
+  const play = () => page.locator('.express-play').tap();
+  const point = i => page.locator('[data-point="'+i+'"]').tap();
+  const match = () => page.evaluate(() => game.christmasExpress.match);
+  await play();
+  const reply = n => page.waitForFunction(count => game.christmasExpress.match.state.placed[1]===count,n);
+  await point(0);
+  await reply(1);
+  let savedMatch = await match();
+  assert.equal(savedMatch.state.turn,0);
   await page.keyboard.press('Escape');
-  await page.locator('.express-round').waitFor({state:'detached'});
+  await page.locator('.merrills').waitFor({state:'detached'});
   await page.keyboard.press('b');
   await page.keyboard.press('Escape');
   await page.locator('[data-view=overhead]').tap();
@@ -98,6 +90,7 @@ try {
       await page.locator('.express-skip').tap();
       await page.locator('.express-close').tap();
     }
+    if (leg === 4) assert.equal(await page.evaluate(()=>game.christmasExpress.grotto.root.visible),false);
     await page.keyboard.press('b');
     if (leg === 4) break;
     await page.waitForFunction(() => {
@@ -106,12 +99,11 @@ try {
       return pr._verifiedLoaded;
     }, null, {timeout: 90000});
     if (leg === 1) {
-      await page.locator('.express-play').tap();
-      for (let i=0; i<3; i++) {
-        const town = await page.locator('.post-letter b').innerText();
-        await page.locator('.round-options button').filter({hasText:town}).tap();
-      }
-      assert.equal(await page.evaluate(() => game.christmasExpress.stamps.size),2);
+      await play();
+      assert.deepEqual(await match(),savedMatch);
+      await point(savedMatch.state.board.indexOf(null));
+      await reply(2);
+      savedMatch = await match();
       await page.locator('.express-close').tap();
     }
     await page.evaluate(() => {
@@ -123,12 +115,22 @@ try {
       if (c.completed || c.cardEl) throw Error('Early postcard');
       c._hop();
     });
+    if (leg === 1) {
+      await page.waitForFunction(() => game.christmasExpress.trainMode === 'run');
+      await play();
+      assert.deepEqual(await match(),savedMatch);
+      assert.deepEqual(savedMatch.state.placed,[2,2]);
+      await page.locator('.express-close').tap();
+    }
   }
-  await page.keyboard.press('e');
+  await page.waitForFunction(()=>game.christmasExpress.grotto.root.visible);
+  assert.equal(await page.locator('dialog').count(),0);
+  await page.locator('.express-hop').tap();
+  assert.equal(await page.locator('.whitby-postcard a').getAttribute('href'),'/');
   await page.locator('.express-dialog').waitFor();
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size),3);
   assert.match(await page.locator('dialog').innerText(), /All three parcels/);
-  assert.match(await page.locator('dialog').innerText(), /2\/7/);
+  assert.ok(await page.evaluate(() => game.christmasExpress.fathers[0].mesh.visible));
   for (const count of [0,2,3]) {
     await page.evaluate(n => {
       const c = game.christmasExpress;
@@ -143,10 +145,13 @@ try {
   await page.locator('.express-action').tap();
   await ready();
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size), 0);
+  assert.equal(await match(), null);
+  await play();
+  assert.deepEqual((await match()).state.placed,[0,0]);
   await page.reload();
   assert.deepEqual(await save(false), old);
   assert.deepEqual(errors, []);
-  console.log('PASS Christmas Express, silent mode, station progression, postcards, replay, backend isolation and save preservation');
+  console.log('PASS Christmas Express, silent mode, solo Merrills, station progression, postcards, replay, backend isolation and save preservation');
 } finally {
   await browser.close();
   server.httpServer.close();

@@ -2966,7 +2966,7 @@ class Game {
     if (this.christmasExpress && this.christmasExpress.active) {
       const lines = [
         '“A merry Christmastide to thee! Isn’t Goathland a picture in the snow?”',
-        '“God bless us, every one — Father Christmas is waiting by the parish tree!”',
+        '“God bless us, every one — Father Christmas is waiting on Whitby platform!”',
         '“Warm mince pies an’ brass bells ringing out over the moors tonight!”',
       ];
       const line = lines[Math.floor(Math.random() * lines.length)];
@@ -3553,7 +3553,7 @@ class Game {
     retintAtlasForSeason(this.season);
 
     this.christmasExpress = new ChristmasExpressController(this, session);
-    // Start on foot on snowy Pickering Platform right beside Old Father Christmas & the waiting train!
+    // Start on foot on snowy Pickering Platform right beside the waiting train!
     if (this.christmasExpress.startSpawn) {
       const sp = this.christmasExpress.startSpawn;
       this.spawn = { x: sp.x, y: sp.y, z: sp.z, village: 'Pickering' };
@@ -3571,8 +3571,7 @@ class Game {
     if (this.christmasExpress?.active) {
       this.seatOffset = [0.55, -0.85]; // always use reserved empty seat!
       if (this.christmasExpress.cardEl) {
-        this.christmasExpress.cardEl.remove();
-        this.christmasExpress.cardEl = null;
+        this.christmasExpress._closeCard();
       }
     }
     this.ride = { bt: null };
@@ -3611,7 +3610,7 @@ class Game {
       const goal = c.atWhitby ? c.fathers.find(f => f.where === 'Whitby') : c.hereParcel;
       if (goal) {
         this.player.yaw = Math.atan2(this.player.pos.x - goal.pos.x, this.player.pos.z - goal.pos.z);
-        this.player.pitch = -0.09;
+        this.player.pitch = c.atWhitby ? 0 : -0.09;
       }
     }
     if (!this.christmasMode && !this.touch?.active) this.lockPointer();
@@ -6438,6 +6437,8 @@ class Game {
           const prev = Object.assign(this._beforeWalk ||= {}, this.player.pos);
           this.player.update(dt, this.input, this.audio, _season, _skyTime01Plus);
           collideTrain(this.world, this.player, prev, this.train);
+          if (this.christmasExpress?.grotto?.root.visible)
+            collideTrain(this.world, this.player, prev, this.christmasExpress.grottoBounds);
           for (const branch of this.branchTrains || []) collideTrain(this.world, this.player, prev, branch.train);
         }
       } else if (!playing && this.state !== 'riding') {

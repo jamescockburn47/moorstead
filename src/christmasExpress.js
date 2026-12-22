@@ -1,13 +1,14 @@
 // src/christmasExpress.js — Public "Moorstead Christmas Express" Solo Adventure (c.1900 Yorkshire Moors).
 // Transient solo experience, with no multiplayer or village brain dependency.
-//   • Start on snowy Pickering Platform beside Old Father Christmas & waiting N.E.R. No. 1275.
+//   • Start on snowy Pickering Platform beside the waiting N.E.R. No. 1275.
 //   • The train NEVER leaves without you — board when ready, ride across the snowy Yorkshire moors,
 //     and step off at Levisham, Goathland, and Grosmont to recover 3 Yuletide Mail Parcels while
 //     N.E.R. No. 1275 waits patiently at every platform until you climb back aboard!
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
 import * as THREE from 'three';
-import { playExpressGame } from './expressGames.js';
+import { makeGrotto } from './whitbyGrotto.js';
+import { openMerrills } from './expressMerrills.js';
 import { makeFatherChristmas } from './fatherChristmas.js';
 import { isSolid, isLiquid } from './defs.js';
 import { makeVillager, lookFromSpec, outfitSpecFor } from './entities.js';
@@ -174,44 +175,9 @@ export function dressLiveChristmasCarriage(g) {
   }
 }
 
-function makeFatherSign(subtitle) {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 680; c.height = 148;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  ctx.clearRect(0, 0, 680, 148);
-  ctx.fillStyle = '#102d2a';
-  ctx.strokeStyle = '#1b5e32';
-  ctx.lineWidth = 8;
-  ctx.beginPath();
-  ctx.roundRect(14, 14, 652, 120, 22);
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = '#d4a63a';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(24, 24, 632, 100);
-  ctx.fillStyle = '#fff2ce';
-  ctx.font = 'bold 36px Georgia, serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('🎄 Old Father Christmas', 340, 66);
-  ctx.fillStyle = '#edcb91';
-  ctx.font = 'bold 26px Georgia, serif';
-  ctx.fillText(subtitle || 'Press [E] or Click to Talk', 340, 106);
-  const tex = new THREE.CanvasTexture(c);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  sp.scale.set(2.18, 0.475, 1);
-  sp.position.set(0, 2.48, 0);
-  sp.renderOrder = 30;
-  return sp;
-}
-
-function buildFatherChristmas(subtitle) {
+function buildFatherChristmas() {
   const model = makeFatherChristmas(1.06);
   const g = model.group;
-  const sign = makeFatherSign(subtitle);
-  if (sign) g.add(sign);
-
   g.userData.greeting = { arm: model.arms[0], lanternArm: model.arms[1], lamp: model.lamp, light: model.light };
   return g;
 }
@@ -276,7 +242,7 @@ export class ChristmasExpressController {
     this.session = session;
     this.active = true;
     this.found = new Set();
-    this.stamps = new Set();
+    this.match = null;
     this.departuresConfirmed = new Set();
     this.completed = false;
     this.carolsMuted = false;
@@ -365,23 +331,17 @@ export class ChristmasExpressController {
     const stList = this.stations;
     const placedPts = [];
 
-    // 1. Place Old Father Christmas cleanly beside Pickering Platform — guaranteed clear of trees, buildings & rails!
-    const pick = stList[this.stationIdx];
-    if (pick) {
-      const p0 = geo.samplePos(this.trainS);
-      const wantX = p0.x + p0.tx * 12 + p0.tz * 2, wantZ = p0.z + p0.tz * 12 - p0.tx * 2;
-      const fcSpot = this._findOpenSpot(wantX, wantZ, placedPts, 7.0, 4.0);
-      const fc0 = buildFatherChristmas('The train will wait!');
-      fc0.position.set(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
-      this.root.add(fc0);
-      const fcVec = new THREE.Vector3(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
-      this.fathers.push({ mesh: fc0, pos: fcVec, where: 'Pickering' });
-      placedPts.push({ x: fcVec.x, z: fcVec.z });
-
-      const spSpot = this._findOpenSpot(fcSpot.x + p0.tx * 2 + p0.tz * 4, fcSpot.z + p0.tz * 2 - p0.tx * 4, placedPts, 3.8, 3.5);
+    // Face the waiting locomotive from the open approach to the platform.
+    if (stList[this.stationIdx]) {
+      const p = geo.samplePos(this.trainS);
+      const spot = this._findOpenSpot(p.x + p.tx*14 + p.tz*6, p.z + p.tz*14 - p.tx*6, placedPts, 3.8, 3.5);
+      // The lamp spill keeps the black boiler and brasswork legible at night.
+      const glow = new THREE.PointLight(0xffd39a, 9, 13, 1.35);
+      glow.position.set(p.x + p.tx*10 + p.tz*4, spot.y+3.2, p.z + p.tz*10 - p.tx*4);
+      this.root.add(glow);
       this.startSpawn = {
-        x: spSpot.x + 0.5, y: spSpot.y + 0.2, z: spSpot.z + 0.5,
-        yaw: Math.atan2(spSpot.x - fcSpot.x, spSpot.z - fcSpot.z),
+        x: spot.x + .5, y: spot.y + .2, z: spot.z + .5,
+        yaw: Math.atan2(spot.x - p.x - p.tx*10, spot.z - p.z - p.tz*10),
       };
     }
 
@@ -408,11 +368,20 @@ export class ChristmasExpressController {
     const whitbyIdx = stList.findIndex(s => s.name === 'Whitby');
     if (whitbyIdx >= 0 && whitbyIdx < this.stationS.length) {
       const ws = geo.samplePos(this.stationS[whitbyIdx]);
-      const wSpot = this._findOpenSpot(ws.x - ws.tz * 6.0, ws.z + ws.tx * 6.0, placedPts, 7.0, 4.0);
-      const fcW = buildFatherChristmas('Welcome to Whitby!');
-      fcW.position.set(wSpot.x + 0.5, wSpot.y, wSpot.z + 0.5);
-      this.root.add(fcW);
-      this.fathers.push({ mesh: fcW, pos: new THREE.Vector3(wSpot.x + 0.5, wSpot.y, wSpot.z + 0.5), where: 'Whitby' });
+      // Stand on the level platform, three blocks before the station marker.
+      const x = Math.round(ws.x - ws.tx*3 - ws.tz*4) + .5;
+      const z = Math.round(ws.z - ws.tz*3 + ws.tx*4) + .5;
+      const pos = new THREE.Vector3(x, ws.deck+1, z);
+      const mesh = buildFatherChristmas();
+      mesh.position.copy(pos);
+      mesh.visible = false;
+      this.grotto = makeGrotto();
+      const cabin = this.grotto.root;
+      cabin.position.copy(pos);
+      cabin.rotation.y = Math.atan2(-ws.tx,-ws.tz);
+      this.root.add(mesh,cabin);
+      this.fathers.push({mesh,pos,where:'Whitby'});
+      this.grottoBounds = {parts:[{group:cabin,halfWidth:2.04,height:3.45,length:2.4}]};
     }
 
     g.scene.add(this.root);
@@ -494,7 +463,7 @@ export class ChristmasExpressController {
       <div class="express-bar">
         <span class="express-progress"></span>
         <button class="express-hop"></button>
-        <button class="express-talk">Father Christmas</button>
+        <button class="express-ticket-btn">Your ticket</button>
         <button class="express-skip"></button>
         <button class="express-play"></button>
         <button class="express-music" aria-label="Toggle carols"></button>
@@ -509,10 +478,10 @@ export class ChristmasExpressController {
     this.questPill = find('.express-progress');
     this.hopBtn = find('.express-hop');
     this.departBtn = find('.express-skip');
-    this.talkFatherBtn = find('.express-talk');
+    this.ticketBtn = find('.express-ticket-btn');
     this.musicBtn = find('.express-music');
     this.playBtn = find('.express-play');
-    this.playBtn.onclick = () => playExpressGame(this, g.state === 'riding');
+    this.playBtn.onclick = () => openMerrills(this);
     this.help = find('.express-help');
     this.camDock = find('#xmas-camera-dock');
     this.camBtns = [...wrap.querySelectorAll('[data-view]')];
@@ -522,7 +491,7 @@ export class ChristmasExpressController {
     });
     this.hopBtn.onclick = () => this._hop();
     this.departBtn.onclick = () => this._skip();
-    this.talkFatherBtn.onclick = () => this.talkToFatherChristmas();
+    this.ticketBtn.onclick = () => this.showTicket();
     this.musicBtn.onclick = () => {
       if (!g.audio.ctx || g.audio.ctx.state === 'suspended') this.carolsMuted = false;
       else this.carolsMuted = !this.carolsMuted;
@@ -537,10 +506,19 @@ export class ChristmasExpressController {
         return;
       }
       if (e.code === 'KeyB') this._hop();
-      else if (e.code === 'KeyE') this.talkToFatherChristmas();
+      else if (e.code === 'KeyE') this.atWhitby ? this.talkToFatherChristmas() : this.showTicket();
+      else if (e.code === 'KeyM') openMerrills(this);
       else return;
       e.preventDefault();
     };
+    // Put the touch target above the walking and camera touch zones.
+    this.giftTarget = document.createElement('button');
+    this.giftTarget.className = 'express-present';
+    this.giftTarget.setAttribute('aria-label','Unwrap your gift');
+    this.giftTarget.hidden = true;
+    this.giftTarget.onclick = () => this.talkToFatherChristmas();
+    wrap.prepend(this.giftTarget);
+    this.giftScreen = new THREE.Vector3();
     window.addEventListener('keydown', this._onKey);
     document.body.appendChild(wrap);
   }
@@ -582,21 +560,16 @@ export class ChristmasExpressController {
     const nextName = this.stations[this.targetStationIdx]?.name;
     const label = (el, text) => { if (el.textContent !== text) el.textContent = text; };
     const hereP = this.hereParcel;
-    const onPlatform = !riding && this.routeCursor > 0 && !this.atWhitby;
-    this.playBtn.hidden = !moving && !onPlatform;
-    if (!this.playBtn.hidden) {
-      const won = this.stamps.has((moving ? 'bell' : 'post') + this.routeCursor);
-      label(this.playBtn, (won ? '★ ' : '') + (moving ? '♫ Bell game' : 'Sort mail'));
-    }
+    label(this.playBtn, (this.match?.state.winner === null ? 'Resume Merrills' : 'Merrills') + (touch ? '' : ' [M]'));
     const p = g.player.pos;
     const sp = !riding && g.world.gen.geo.samplePos(this.trainS);
     const far = sp && Math.hypot(p.x - sp.x, p.z - sp.z) > 18;
-    const action = riding ? 'Step off' : this.atWhitby ? 'Meet Father Christmas'
+    const action = riding ? 'Step off' : this.atWhitby ? (this.completed ? 'Postcard' : 'Open gift')
       : far ? 'Return to train' : 'Board train';
     this.hopBtn.hidden = moving;
-    label(this.hopBtn, action + (touch ? '' : ' [B]'));
-    this.talkFatherBtn.hidden = riding || this.atWhitby || this.routeCursor !== 0;
-    label(this.talkFatherBtn, 'Father Christmas' + (touch ? '' : ' [E]'));
+    label(this.hopBtn, action + (touch ? '' : !riding && this.atWhitby ? ' [E]' : ' [B]'));
+    this.ticketBtn.hidden = riding || this.atWhitby || this.routeCursor !== 0;
+    label(this.ticketBtn, 'Your ticket' + (touch ? '' : ' [E]'));
     this.departBtn.hidden = !riding || moving || !hereP;
     if (!this.departBtn.hidden) label(this.departBtn, 'Depart for ' + this.stations[this.routeStops[this.routeCursor + 1]].name);
     const secs = Math.max(1, Math.ceil((this.stationS[this.targetStationIdx] - this.trainS) / this.legCruiseV));
@@ -636,7 +609,7 @@ export class ChristmasExpressController {
     if (!riding && !this.completed) {
       if (this.routeCursor === 0) hint = touch ? 'Left stick to walk · Swipe on the right to look' :
         'WASD to walk · Click to look around · Esc frees the cursor';
-      else if (this.atWhitby) hint = 'Meet Father Christmas for your postcard';
+      else if (this.atWhitby) hint = 'Father Christmas has a gift for you! '+(touch ? 'Tap the present.' : 'Press E to open it.');
       else if (hereP) hint = 'Walk to the golden beacon. The train will wait.';
       else hint = 'Parcel collected! Board for ' + this.stations[this.routeStops[this.routeCursor + 1]].name;
     }
@@ -645,8 +618,8 @@ export class ChristmasExpressController {
   }
 
   _closeCard() {
-    this.endRound?.();
-    this.endRound = null;
+    this.closeMatch?.();
+    this.closeMatch = null;
     this.cardEl?.remove();
     this.cardEl = null;
     this._syncButtons();
@@ -672,19 +645,26 @@ export class ChristmasExpressController {
   talkToFatherChristmas() {
     if (this.cardEl || this.game.state === 'loading') return;
     if (this.atWhitby && this.game.state === 'playing') {
+      if (!this.completed && !this.carolsMuted) this.game.audio?.chime?.(1046,.18);
       this.completed = true;
       const gold = this.found.size === this.parcels.length;
-      const stamps = this.stamps.size ? '<br><strong>★ Souvenir stamps · ' + this.stamps.size + '/7</strong>' : '';
       const message = gold ? '<b>★ All three parcels delivered! ★</b><br>Every present is here in time for Christmas morning.'
         : 'The stationmaster sent the remaining mail ahead. Every parcel reached Whitby in time for Christmas!';
-      this._card('Happy Christmas from Moorstead', message + stamps +
-        '<br><br>Thank you for riding No. 1275 across the snowy Yorkshire Moors.<br><br><em>Love from James (45) and Henry (9)</em>',
+      this._card('Happy Christmas from Moorstead', message +
+        '<br><em>Love from James (45) and Henry (9)</em>' +
+        '<a href="/" target="_blank" rel="noopener">Come back and play the full game for free in your browser ↗</a>',
         'Explore Whitby', 'Ride again', () => this.game.startChristmasExpress(), gold);
+      this.cardEl.querySelector('.express-close').focus();
+      this.cardEl.classList.add('whitby-postcard');
+      this.cardEl.querySelector('small').textContent = 'Whitby · Christmas Eve 1900';
       return;
     }
+  }
+
+  showTicket() {
     if (this.game.state !== 'playing' || this.routeCursor !== 0) return;
-    this._card('Old Father Christmas', '“Three parcels slipped onto the snow at Levisham, Goathland and Grosmont. Look for a golden beacon at each stop. I’ll meet you in Whitby!”',
-      'Explore platform', 'Board train', () => this._hop());
+    this._card('The Christmas mail', 'Father Christmas is waiting in <b>Whitby</b>. Three parcels fell from the mail van. Follow the golden lights at <b>Levisham, Goathland and Grosmont</b> to bring them back and earn a gold postcard.<br><br>Explore the whole North York Moors in voxels. The train will wait. Watch for red eyes after dark. Barghests and Boggarts keep their distance.',
+      'Explore Pickering', 'Board train', () => this._hop());
   }
 
   update(dt) {
@@ -695,7 +675,7 @@ export class ChristmasExpressController {
     if (!p) return;
 
     if (g.train?.carriage?.group) dressLiveChristmasCarriage(g.train.carriage.group);
-    if (this.endRound && this.trainMode === 'dwell' && g.state === 'riding') this._closeCard();
+    this.updateMatch?.();
     this._syncButtons();
 
     for (const pr of this.parcels) {
@@ -733,17 +713,15 @@ export class ChristmasExpressController {
     }
 
     for (const fc of this.fathers) {
-      // If a village's Christmas tree streamed in after launch and landed near Father Christmas,
-      // gracefully relocate him to a clean open spot >= 7 blocks from the tree & buildings!
-      if (!fc._checkedFir && g.world?.gen?.geo?.villages) {
-        for (const vv of g.world.gen.geo.villages) {
-          if (vv._christmasFir && Math.hypot(fc.pos.x - vv._christmasFir.x, fc.pos.z - vv._christmasFir.z) < 6.5) {
-            const sp = this._findOpenSpot(fc.pos.x, fc.pos.z, [vv._christmasFir], 7.5, 4.0);
-            fc.pos.set(sp.x + 0.5, sp.y, sp.z + 0.5);
-            fc.mesh.position.copy(fc.pos);
-            fc._checkedFir = true;
-            break;
-          }
+      fc.mesh.visible = this.grotto.root.visible = this.atWhitby && g.state === 'playing';
+      if (!fc.mesh.visible) continue;
+      this.grotto.update(this._t, this.completed);
+      if (this.giftTarget) {
+        const v = this.grotto.gift.getWorldPosition(this.giftScreen).project(g.camera);
+        this.giftTarget.hidden = this.completed || Math.abs(v.z)>1 || Math.abs(v.x)>1 || Math.abs(v.y)>1;
+        if (!this.giftTarget.hidden) {
+          this.giftTarget.style.left = (1+v.x)*50+'%';
+          this.giftTarget.style.top = (1-v.y)*50+'%';
         }
       }
       fc.mesh.rotation.y = Math.atan2(p.x - fc.pos.x, p.z - fc.pos.z);
@@ -755,15 +733,11 @@ export class ChristmasExpressController {
       lamp.rotation.x = .41 - Math.sin(this._t * 1.6 - .4) * .065;
       lamp.rotation.z = -.22;
       light.intensity = 1.46 + .06 * Math.sin(this._t * 5);
-      if (!this.completed && this.atWhitby && fc.where === 'Whitby' &&
-          g.state === 'playing' && Math.hypot(p.x - fc.pos.x, p.z - fc.pos.z) < 4.2) {
-        this.talkToFatherChristmas();
-      }
     }
   }
 
   dispose() {
-    this.endRound?.();
+    this.closeMatch?.();
     this.active = false;
     if (this.game?.world) this.game.world.christmasSafeMode = false;
     if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }

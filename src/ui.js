@@ -350,7 +350,8 @@ export class UI {
       <div class="express-copy">
         <small>Yorkshire · Christmas Eve 1900</small>
         <h1>Moorstead<br>Christmas Express</h1>
-        <p>Ride the steam train from Pickering to Whitby. Find three lost parcels for Father Christmas, or just enjoy the snowy moors.</p>
+        <p>Three parcels have fallen from the Christmas mail van! Follow the golden lights at each stop and bring all three to Father Christmas in <b>Whitby</b> for a gold postcard.</p>
+        <p>Step off anywhere we stop and explore a voxel recreation of the whole North York Moors. The train will wait. After dark, watch for the red eyes of Barghests and Boggarts. They’ll keep their distance.</p>
         <div class="express-start"></div>
         <p>Free · About 5 minutes · No sign-up</p>
         <em>Made by James (45) and Henry (9)</em>
@@ -553,7 +554,7 @@ export class UI {
     this.christmasCard = this.el('div', 'era-auth-card', centerCol);
     this.christmasCard.style.cssText = 'border:1px solid rgba(226,186,86,0.72);background:linear-gradient(180deg,rgba(46,18,24,0.92),rgba(18,32,26,0.92));text-align:center;margin-bottom:8px;';
     this.el('div', 'login-title', this.christmasCard, '&#x1F384; Moorstead Christmas Express &middot; Open to All');
-    this.el('div', 'muted-note', this.christmasCard, 'Meet Old Father Christmas at snowy Pickering, ride N.E.R. No. 1275 across the Yorkshire Moors &amp; recover the Yuletide Mail &mdash; train waits at every stop!');
+    this.el('div', 'muted-note', this.christmasCard, 'Find three parcels for Father Christmas in Whitby and earn a gold postcard. Explore the whole North York Moors in voxels after dark. Watch for Barghests and Boggarts! The train will wait.');
     this.btnChristmasExpress = this.el('button', 'mc', this.christmasCard, '&#x1F682; Ride the Christmas Express');
     this.btnChristmasExpress.style.cssText = 'background:linear-gradient(180deg,#a82028,#7a141a);border-color:#e6bd5a;color:#fff7e2;margin-top:6px;width:100%;';
 
