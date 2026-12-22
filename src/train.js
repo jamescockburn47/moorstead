@@ -136,37 +136,96 @@ function nerPlate() {
 
 function buildLoco() {
   const g = new THREE.Group();
-  box(2.2, 0.45, 6.2, IRON, g, 0, 0.62, 0);                   // frames
-  box(2.0, 0.7, 0.22, RED, g, 0, 0.85, 3.15);                 // buffer beam
-  for (const s of [-1, 1]) cyl(0.09, 0.4, STEEL, g, s * 0.7, 0.85, 3.3, 'z', 8); // buffers
-  // boiler, smokebox, firebox — oiled cast-iron barrel catches subtle sunlight highlights
-  cyl(0.86, 3.4, BLACK, g, 0, 1.92, 0.9, 'z', 16, ironSheenMat()); // boiler barrel
-  cyl(0.9, 0.7, IRON, g, 0, 1.92, 2.7, 'z', 16, ironSheenMat());   // smokebox
-  cyl(0.92, 0.1, IRON, g, 0, 1.92, 3.06, 'z', 18, ironSheenMat()); // smokebox door rim
-  // brass boiler bands for authentic 1900 NER elegance
-  for (const bz of [0.0, 1.0, 2.0]) cyl(0.875, 0.07, BRASS, g, 0, 1.92, bz, 'z', 16, brassMat());
-  box(1.9, 1.5, 1.4, BLACK, g, 0, 1.6, -0.9);                 // firebox shoulders
-  box(1.7, 0.22, 3.8, BLACK, g, 0, 1.05, 0.9);                // running board
-  // funnel wi' a capped lip, gleaming brass dome an' safety valve
-  cyl(0.24, 0.85, BLACK, g, 0, 3.05, 2.55, 'y', 12, ironSheenMat());
-  cyl(0.32, 0.16, BLACK, g, 0, 3.5, 2.55, 'y', 12, brassMat());
-  const fn = new THREE.Vector3(0, 3.62, 2.55);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), brassMat());
-  dome.position.set(0, 2.62, 0.9); g.add(dome);
-  cyl(0.16, 0.3, BRASS, g, 0, 2.75, -0.1, 'y', 10, brassMat()); // safety valve
-  // warm glowing firebox ember glare inside the cab footplate
+  const matIron = ironSheenMat();
+  const matBrass = brassMat();
+  const matCopper = new THREE.MeshPhongMaterial({ color: 0xb86b35, specular: 0xffd2a8, shininess: 85 });
+
+  // Main frames, vermilion buffer beams (front & cab-rear) & steel rail-guards (lifeguards)
+  box(2.2, 0.45, 6.2, IRON, g, 0, 0.62, 0);
+  box(2.14, 0.68, 0.24, RED, g, 0, 0.85, 3.16);                  // front vermilion buffer beam
+  for (const s of [-1, 1]) {
+    cyl(0.08, 0.34, STEEL, g, s * 0.72, 0.85, 3.30, 'z', 8);     // buffer shank
+    cyl(0.18, 0.05, STEEL, g, s * 0.72, 0.85, 3.47, 'z', 12);    // wide circular buffer head
+    box(0.06, 0.56, 0.09, IRON, g, s * 0.64, 0.40, 3.08);        // steel rail-guard (lifeguard)
+  }
+  // Central coupling hook, 3-link chain & curved vacuum-brake swan-neck standpipe
+  box(0.08, 0.14, 0.26, STEEL, g, 0, 0.82, 3.34);
+  cyl(0.032, 0.52, IRON, g, -0.34, 1.02, 3.24, 'y', 8);
+  cyl(0.036, 0.24, RED, g, -0.34, 1.24, 3.30, 'z', 8);
+
+  // Boiler barrel, smokebox & domed cast-iron smokebox door with twin brass dart handles
+  cyl(0.86, 3.4, BLACK, g, 0, 1.92, 0.9, 'z', 16, matIron);
+  cyl(0.90, 0.74, IRON, g, 0, 1.92, 2.72, 'z', 16, matIron);
+  cyl(0.92, 0.12, IRON, g, 0, 1.92, 3.08, 'z', 18, matIron);
+  // Twin smokebox door hinge straps & brass locking dart handles
+  for (const hy of [1.66, 2.18]) box(0.76, 0.055, 0.04, IRON, g, -0.22, hy, 3.14);
+  for (const ang of [0.35, -0.85]) {
+    const dart = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.28, 0.04), matBrass);
+    dart.position.set(0, 1.92, 3.16); dart.rotation.z = ang; g.add(dart);
+  }
+  // Brass boiler bands & full-length polished brass boiler handrails on stanchion knobs
+  for (const bz of [-0.1, 0.7, 1.5, 2.3]) cyl(0.875, 0.06, BRASS, g, 0, 1.92, bz, 'z', 16, matBrass);
+  for (const s of [-1, 1]) {
+    cyl(0.022, 3.9, BRASS, g, s * 0.94, 2.24, 1.12, 'z', 8, matBrass);
+    for (const sz of [-0.6, 0.5, 1.6, 2.7]) cyl(0.032, 0.14, BRASS, g, s * 0.88, 2.24, sz, 'x', 6, matBrass);
+  }
+  // Firebox shoulders, running board & arched brass-beaded driving wheel splashers
+  box(1.92, 1.52, 1.45, BLACK, g, 0, 1.60, -0.9);
+  box(2.12, 0.16, 4.15, BLACK, g, 0, 1.06, 0.92);
+  for (const s of [-1, 1]) {
+    for (const wz of [1.5, 0.2, -1.1]) {
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.24, 14, 1, false, 0, Math.PI), matIron);
+      sp.rotation.z = Math.PI / 2; sp.rotation.y = Math.PI / 2;
+      sp.position.set(s * 0.96, 1.04, wz); g.add(sp);
+      const bead = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.025, 6, 14, Math.PI), matBrass);
+      bead.rotation.y = Math.PI / 2;
+      bead.position.set(s * 1.08, 1.04, wz); g.add(bead);
+    }
+    // Sandbox & steel sanding pipe dropping to the leading railhead
+    box(0.24, 0.28, 0.34, BLACK, g, s * 0.92, 1.24, 2.15);
+    cyl(0.022, 0.72, STEEL, g, s * 0.94, 0.70, 2.18, 'y', 6);
+    // Cab footplate access steps & vertical brass grab-rails
+    box(0.26, 0.05, 0.42, IRON, g, s * 1.12, 0.46, -2.55);
+    box(0.26, 0.05, 0.42, IRON, g, s * 1.12, 0.74, -2.55);
+    cyl(0.024, 1.05, BRASS, g, s * 1.08, 1.85, -2.92, 'y', 8, matBrass);
+  }
+
+  // Tall tapered NER stovepipe chimney with copper-capped rim, gleaming brass steam dome,
+  // twin Ramsbottom safety-valve columns with balance lever & upright brass steam whistle!
+  const chim = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.27, 0.94, 14), matIron);
+  chim.position.set(0, 3.08, 2.60); g.add(chim);
+  const chimCap = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.22, 0.18, 14), matCopper);
+  chimCap.position.set(0, 3.56, 2.60); g.add(chimCap);
+  const fn = new THREE.Vector3(0, 3.66, 2.60);
+
+  cyl(0.38, 0.34, BRASS, g, 0, 2.74, 0.85, 'y', 14, matBrass);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), matBrass);
+  dome.position.set(0, 2.91, 0.85); g.add(dome);
+  // Twin Ramsbottom safety valves + horizontal balance lever
+  for (const vx of [-0.14, 0.14]) cyl(0.075, 0.40, BRASS, g, vx, 2.78, -0.35, 'y', 10, matBrass);
+  box(0.46, 0.045, 0.06, BRASS, g, 0, 3.00, -0.35);
+  cyl(0.045, 0.36, BRASS, g, 0.26, 2.84, -1.15, 'y', 8, matBrass); // upright NER brass steam whistle
+
+  // Warm glowing firebox ember glare + cab backhead fittings (brass pressure gauge & regulator)
   const fb = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.42, 0.16), fireboxMat());
   fb.position.set(0, 1.45, -1.62); g.add(fb);
-  // cab wi' a rounded roof an' glazed spectacles
+  cyl(0.11, 0.05, BRASS, g, -0.32, 2.18, -1.64, 'z', 10, matBrass); // pressure gauge
+  box(0.05, 0.36, 0.05, BRASS, g, 0.12, 2.15, -1.66);               // brass regulator lever
+
+  // Cab with rounded roof, rain strips, glazed brass-rimmed front spectacles & side cut-outs
   box(2.1, 1.3, 1.7, BLACK, g, 0, 1.95, -2.2);
-  const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 1.9, 12, 1, false, Math.PI * 0.62, Math.PI * 0.76),
+  const roof = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 1.96, 14, 1, false, Math.PI * 0.62, Math.PI * 0.76),
     new THREE.MeshLambertMaterial({ color: ROOF }));
   roof.rotation.x = Math.PI / 2; roof.position.set(0, 2.45, -2.2); g.add(roof);
   for (const s of [-1, 1]) {
-    box(0.05, 0.42, 0.42, GLASS, g, s * 1.06, 2.35, -1.85);   // cab glasses
-    box(0.05, 0.5, 1.6, BLACK, g, s * 1.05, 2.85, -2.2);      // cab sides up
+    box(0.05, 0.42, 0.42, GLASS, g, s * 1.06, 2.35, -1.85);
+    box(0.05, 0.5, 1.6, BLACK, g, s * 1.05, 2.85, -2.2);
+    // Brass-rimmed front spectacle windows on the cab weatherboard
+    cyl(0.17, 0.06, BRASS, g, s * 0.58, 2.66, -1.34, 'z', 12, matBrass);
+    cyl(0.13, 0.08, GLASS, g, s * 0.58, 2.66, -1.34, 'z', 10);
   }
-  // motion: three spoked drivers a side, coupled by a rod on crank pins
+
+  // Motion: three spoked drivers per side, coupling rod, outside cylinders, crosshead & twin slide-bars
   const wheels = [], rods = [];
   for (const s of [-1, 1]) {
     const drs = [];
@@ -174,21 +233,27 @@ function buildLoco() {
     wheels.push(...drs);
     const rod = box(0.07, 0.11, 2.9, STEEL, g, s * 1.18, 0.62, 0.2);
     rods.push(rod);
-    // cylinders an' slide bars at t' front
-    cyl(0.22, 0.9, IRON, g, s * 0.85, 0.75, 2.6, 'z', 10);
+    cyl(0.24, 0.96, IRON, g, s * 0.88, 0.74, 2.58, 'z', 12, matIron);
+    cyl(0.25, 0.06, BRASS, g, s * 0.88, 0.74, 3.07, 'z', 12, matBrass); // brass cylinder end-cover
+    for (const sy of [0.64, 0.84]) box(0.04, 0.04, 1.2, STEEL, g, s * 1.08, sy, 1.65); // twin slide-bars
+    box(0.10, 0.16, 0.24, STEEL, g, s * 1.08, 0.74, 1.72); // crosshead block
   }
-  // glowing paraffin headlamp on t' front buffer beam (catches Fine bloom at dusk/winter)
-  box(0.26, 0.34, 0.24, IRON, g, 0, 1.26, 3.16);
-  const lens = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.22, 0.08), lampGlowMat());
-  lens.position.set(0, 1.26, 3.28); g.add(lens);
-  // NER crest on t' smokebox door — t' badge on her face
+
+  // Dual British Express/Passenger Headcode Oil Lamps (buffer beam + smokebox lamp-iron)
+  for (const [lx, ly, lz] of [[0, 1.28, 3.18], [-0.56, 1.28, 3.18]]) {
+    box(0.24, 0.30, 0.22, IRON, g, lx, ly, lz);
+    cyl(0.06, 0.12, BRASS, g, lx, ly + 0.20, lz, 'y', 8, matBrass);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.20, 0.08), lampGlowMat());
+    lens.position.set(lx, ly, lz + 0.11); g.add(lens);
+  }
+
+  // NER crest on t' smokebox door & cast brass numberplates on each cabside
   const em = nerEmblem();
   if (em) {
-    const front = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.84), em);
-    front.position.set(0, 1.92, 3.13);
+    const front = new THREE.Mesh(new THREE.PlaneGeometry(0.76, 0.76), em);
+    front.position.set(0, 1.92, 3.17);
     g.add(front);
   }
-  // cast numberplate on each cabside
   const plate = nerPlate();
   if (plate) for (const s of [-1, 1]) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), plate);
@@ -199,9 +264,28 @@ function buildLoco() {
 
 function buildTender() {
   const g = new THREE.Group();
-  box(2.1, 0.4, 3.4, IRON, g, 0, 0.62, 0);
-  box(2.1, 1.4, 3.2, BLACK, g, 0, 1.5, 0);
-  box(1.7, 0.45, 2.4, COAL, g, 0, 2.3, 0.1);                  // heaped coal
+  const matIron = ironSheenMat();
+  const matBrass = brassMat();
+  box(2.14, 0.42, 3.55, IRON, g, 0, 0.62, 0);
+  box(2.10, 1.38, 3.25, BLACK, g, 0, 1.50, 0);
+  // Flared NER tender coping rails along upper bunker sides & rear
+  for (const s of [-1, 1]) box(0.10, 0.16, 3.30, BLACK, g, s * 1.09, 2.24, 0);
+  box(2.24, 0.16, 0.12, BLACK, g, 0, 2.24, -1.62);
+  // Sculpted mounded coal heap (multi-lobe irregular coal bunker)
+  box(1.72, 0.36, 2.25, COAL, g, 0, 2.24, 0.20);
+  const coalMound = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), new THREE.MeshLambertMaterial({ color: COAL }));
+  coalMound.scale.set(1.25, 0.52, 1.55); coalMound.position.set(0, 2.42, 0.32); g.add(coalMound);
+  // Circular rear water-filler hatch + front handbrake stanchion & brass wheel
+  cyl(0.28, 0.14, IRON, g, 0, 2.26, -1.18, 'y', 12, matIron);
+  cyl(0.032, 0.82, IRON, g, 0.72, 1.85, 1.48, 'y', 8);
+  const hWheel = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.025, 6, 12), matBrass);
+  hWheel.rotation.x = Math.PI / 2; hWheel.position.set(0.72, 2.28, 1.48); g.add(hWheel);
+  // Rear vermilion buffer beam + circular buffers + coupling hook
+  box(2.12, 0.56, 0.20, RED, g, 0, 0.85, -1.78);
+  for (const s of [-1, 1]) {
+    cyl(0.08, 0.26, STEEL, g, s * 0.70, 0.85, -1.92, 'z', 8);
+    cyl(0.16, 0.05, STEEL, g, s * 0.70, 0.85, -2.06, 'z', 10);
+  }
   // NER numberplate large on each side o' t' tender
   const plate = nerPlate();
   if (plate) for (const s of [-1, 1]) {
@@ -210,9 +294,14 @@ function buildTender() {
     badge.rotation.y = s * Math.PI / 2;
     g.add(badge);
   }
+  // Authentic 6-wheel (3-axle) Victorian NER tender with outside axleboxes & leaf-spring hangers
   const wheels = [];
-  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
-    wheels.push(driver(0.45, IRON, g, s * 1.0, 0.45, 0.75 - i * 1.5));
+  for (const s of [-1, 1]) {
+    for (const wz of [1.10, 0.0, -1.10]) {
+      wheels.push(driver(0.45, IRON, g, s * 1.00, 0.45, wz));
+      box(0.14, 0.24, 0.24, IRON, g, s * 1.09, 0.46, wz);          // outside axlebox
+      box(0.08, 0.08, 0.62, STEEL, g, s * 1.09, 0.68, wz);         // leaf spring
+    }
   }
   return { group: g, wheels, length: 3.6 };
 }
@@ -319,11 +408,41 @@ function buildCarriage() {
     }
   }
 
-  // bogies: four little wheels at each end
+  // Raised Victorian Clerestory roof monitor + torpedo ventilators along the crown
+  box(1.06, 0.24, L - 0.5, CARMINE, g, 0, 3.36, 0);
+  box(1.18, 0.08, L - 0.35, ROOF, g, 0, 3.50, 0);
+  for (const s of [-1, 1]) {
+    for (const cz of [-2.2, -0.75, 0.75, 2.2]) {
+      const cl = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 1.1), lampGlowMat());
+      cl.position.set(s * 0.54, 3.36, cz); g.add(cl);
+    }
+  }
+  for (const vz of [-2.4, -0.8, 0.8, 2.4]) {
+    cyl(0.06, 0.10, 0x3a3a40, g, 0, 3.58, vz, 'y', 8);
+    cyl(0.11, 0.06, 0x2c2c32, g, 0, 3.65, vz, 'y', 10);
+  }
+  // Full-length wooden passenger footboards, brass door commode handles, underframe vacuum cylinder,
+  // Fox bogies with axleboxes & concertina gangway bellows at both ends!
+  for (const s of [-1, 1]) {
+    box(0.24, 0.06, L - 0.2, WOODDK, g, s * (HALF + 0.12), 0.76, 0); // full-length footboard
+    for (const pz of pillarZ) cyl(0.018, 0.36, BRASS, g, s * (HALF + 0.05), 1.92, pz, 'y', 6, brassMat());
+  }
+  cyl(0.24, 0.85, IRON, g, 0.2, 0.72, 0, 'z', 10); // underframe vacuum brake cylinder
+  for (const ze of [-1, 1]) {
+    box(0.86, 1.56, 0.24, 0x262426, g, 0, 1.88, ze * (L / 2 + 0.14)); // concertina gangway bellows
+    box(W - 0.08, 0.30, 0.14, RED, g, 0, 0.86, ze * (L / 2 + 0.06));
+    for (const s of [-1, 1]) {
+      cyl(0.07, 0.24, STEEL, g, s * 0.72, 0.86, ze * (L / 2 + 0.18), 'z', 8);
+      cyl(0.14, 0.04, STEEL, g, s * 0.72, 0.86, ze * (L / 2 + 0.30), 'z', 10);
+    }
+  }
+  // bogies: four spoked wheels + outside axleboxes at each end
   for (const ze of [2.6, -2.6]) {
-    box(1.6, 0.3, 1.3, IRON, g, 0, 0.5, ze);
+    box(1.65, 0.30, 1.45, IRON, g, 0, 0.50, ze);
     for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
-      wheels.push(driver(0.34, IRON, g, s * 1.0, 0.34, ze + 0.45 - i * 0.9));
+      const wz = ze + 0.45 - i * 0.9;
+      wheels.push(driver(0.34, IRON, g, s * 1.0, 0.34, wz));
+      box(0.12, 0.20, 0.20, IRON, g, s * 1.08, 0.36, wz);
     }
   }
 
@@ -356,12 +475,29 @@ function buildWagon() {
   box(W - 0.5, 0.5, L - 0.7, ORE, g, 0, 1.28, 0);                  // mineral load, heaped below the rim
   box(0.8, 0.5, 0.8, CRATE, g, 0.25, 1.55, 0.6);                   // a crate or two on top
   box(0.62, 0.42, 0.62, CRATE, g, -0.4, 1.5, -0.7);
-  for (const ze of [1, -1]) {                                       // buffer beams + buffers, both ends
+  for (const ze of [1, -1]) {                                       // buffer beams + circular buffers, both ends
     box(W - 0.08, 0.46, 0.16, RED, g, 0, 0.86, ze * (L / 2 + 0.03));
-    for (const s of [-1, 1]) cyl(0.08, 0.3, STEEL, g, s * 0.6, 0.86, ze * (L / 2 + 0.13), 'z', 8);
+    for (const s of [-1, 1]) {
+      cyl(0.07, 0.24, STEEL, g, s * 0.62, 0.86, ze * (L / 2 + 0.14), 'z', 8);
+      cyl(0.14, 0.04, STEEL, g, s * 0.62, 0.86, ze * (L / 2 + 0.26), 'z', 10);
+    }
+  }
+  // Iron side-strapping knees, W-iron axlebox guards, leaf springs & steel side-lever handbrake!
+  for (const s of [-1, 1]) {
+    for (const kz of [-1.8, -0.6, 0.6, 1.8]) box(0.05, 0.94, 0.08, IRON, g, s * (W / 2 + 0.01), 1.18, kz);
+    box(0.05, 0.07, 1.45, STEEL, g, s * (W / 2 + 0.04), 0.54, -0.45); // side handbrake lever
   }
   const wheels = [];
-  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) wheels.push(driver(0.4, IRON, g, s * 0.95, 0.4, 0.9 - i * 1.8));
+  for (const s of [-1, 1]) for (let i = 0; i < 2; i++) {
+    const wz = 0.9 - i * 1.8;
+    wheels.push(driver(0.4, IRON, g, s * 0.95, 0.4, wz));
+    box(0.12, 0.22, 0.22, IRON, g, s * 1.04, 0.42, wz);
+    box(0.06, 0.07, 0.58, STEEL, g, s * 1.04, 0.62, wz);
+  }
+  // Glowing red Victorian guard's tail-lamp mounted on rear buffer beam
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2820 });
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.14), tailMat);
+  tail.position.set(0.55, 1.24, -(L / 2 + 0.08)); g.add(tail);
   return { group: g, wheels, length: 5.3 };
 }
 
