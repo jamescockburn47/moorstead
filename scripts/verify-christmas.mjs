@@ -2,6 +2,7 @@
 import { chromium } from '@playwright/test';
 import { preview } from 'vite';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 const server = await preview({ preview: { host: '127.0.0.1', port: 4193 } });
 const base = server.resolvedUrls.local[0].replace(/\/$/, '');
@@ -25,6 +26,14 @@ try {
   await page.addInitScript(() => {
     window.AudioContext = window.webkitAudioContext = undefined;
   });
+  for (const stem of ['whitby','whitby-gold']) {
+    await page.goto(base+'/'+stem+'.html');
+    await page.locator('.express-start button').waitFor();
+    assert.ok(await page.evaluate(()=>game.christmasMode && !game.world));
+    const link = 'https://www.moorstead.app/'+stem;
+    for (const [prop,ext] of [['url','.html'],['image','.png']])
+      assert.equal(await page.locator('meta[property="og:'+prop+'"]').getAttribute('content'),link+ext);
+  }
   await page.goto(base + '/?christmas');
   const save = write => page.evaluate(seed => new Promise((resolve, reject) => {
     const req = indexedDB.open('moorcraft', 1);
@@ -126,7 +135,7 @@ try {
   await page.waitForFunction(()=>game.christmasExpress.grotto.root.visible);
   assert.equal(await page.locator('dialog').count(),0);
   await page.locator('.express-hop').tap();
-  assert.equal(await page.locator('.whitby-postcard a').getAttribute('href'),'/');
+  assert.equal(await page.locator('.whitby-postcard p a').getAttribute('href'),'/');
   await page.locator('.express-dialog').waitFor();
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size),3);
   assert.match(await page.locator('dialog').innerText(), /All three parcels/);
@@ -141,6 +150,22 @@ try {
     },count);
     assert.equal(await page.locator('.express-gold').count(),count===3?1:0);
     assert.match(await page.locator('dialog').innerText(),/Happy Christmas/);
+    const stem = count===3 ? 'whitby-gold' : 'whitby';
+    const link = 'https://www.moorstead.app/'+stem+'.html';
+    const share = new URL(await page.locator('.postcard-share a').last().getAttribute('href'));
+    assert.equal(share.origin+share.pathname,'https://www.linkedin.com/sharing/share-offsite/');
+    assert.equal(share.searchParams.get('url'),link);
+    if (count===2) {
+      await page.evaluate(()=>Object.defineProperty(navigator, 'clipboard', {value:undefined, configurable:true}));
+      await page.locator('.postcard-share button').tap();
+      assert.equal(await page.locator('.postcard-share input:visible').inputValue(),link);
+    } else {
+      const pending = page.waitForEvent('download');
+      await page.locator('.postcard-share a[download]').tap();
+      const download = await pending;
+      assert.deepEqual(await readFile(await download.path()),await readFile('dist/'+stem+'.png'));
+      assert.equal(download.suggestedFilename(),count===3?'Moorstead-Whitby-Gold.png':'Moorstead-Whitby.png');
+    }
   }
   await page.locator('.express-action').tap();
   await ready();

@@ -1336,3 +1336,20 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   position:absolute; width:clamp(52px,10dvh,94px); aspect-ratio:1; transform:translate(-50%,-50%);
   background:transparent; border:0; padding:0;
 }
+.whitby-postcard .postcard-share {
+  display:flex; flex-wrap:wrap; justify-content:center; gap:5px; margin:10px auto 4px;
+  border-top:1px solid #bb965d; padding-top:10px;
+}
+.whitby-postcard .postcard-share :is(a,button) {
+  display:inline-flex; align-items:center; justify-content:center; min-height:44px;
+  border:1px solid #175043; border-radius:6px; padding:6px 9px; margin:0; color:#114737;
+  font:bold 14px Georgia,serif; text-decoration:none; background:#fff9e7;
+}
+.whitby-postcard .postcard-share a:nth-child(2) { background:#07558a; color:white; border-color:#134167; }
+.whitby-postcard .postcard-share input { width:100%; font:16px Georgia,serif; }
+.whitby-postcard .postcard-share :is(a,button):hover { text-decoration:underline; }
+@media(max-width:460px) {
+  .whitby-postcard.express-dialog { padding:12px; max-height:95dvh; }
+  .whitby-postcard .postcard-share :is(a,button) { padding:4px 6px; font-size:13px; }
+  .whitby-postcard::before { height:min(16dvh,125px); }
+}

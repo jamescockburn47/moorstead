@@ -1,3 +1,4 @@
+import { postcardPages } from './scripts/postcard-art.mjs';
 import { expressArt } from './scripts/express-art.mjs';
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
@@ -96,7 +97,7 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
-  plugins: [emitVersionJson(), emitServiceWorker(), {
+  plugins: [postcardPages(), emitVersionJson(), emitServiceWorker(), {
     name: 'express-poster',
     configureServer(server) {
       server.middlewares.use('/express.png', (_, res) => {

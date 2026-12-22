@@ -7,6 +7,7 @@
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
 import * as THREE from 'three';
+import { postcardPath, postcardUrl } from './postcardLinks.js';
 import { makeGrotto } from './whitbyGrotto.js';
 import { openMerrills } from './expressMerrills.js';
 import { makeFatherChristmas } from './fatherChristmas.js';
@@ -656,6 +657,25 @@ export class ChristmasExpressController {
         'Explore Whitby', 'Ride again', () => this.game.startChristmasExpress(), gold);
       this.cardEl.querySelector('.express-close').focus();
       this.cardEl.classList.add('whitby-postcard');
+      const url = postcardUrl(gold);
+      const share = document.createElement('div');
+      share.className = 'postcard-share';
+      share.innerHTML = `<a href="${postcardPath(gold)}.png" download="Moorstead-Whitby${gold ? '-Gold' : ''}.png">Download PNG</a>
+        <a href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}" target="_blank" rel="noopener noreferrer">Share on LinkedIn ↗</a>
+        <button type="button">Copy link</button>
+        <input hidden readonly aria-label="Postcard link" value="${url}">`;
+      const copy = share.querySelector('button');
+      copy.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(url);
+          copy.textContent = 'Link copied';
+        } catch {
+          const field = share.querySelector('input');
+          field.hidden = false;
+          field.select();
+        }
+      };
+      this.cardEl.querySelector('.express-close').before(share);
       this.cardEl.querySelector('small').textContent = 'Whitby · Christmas Eve 1900';
       return;
     }

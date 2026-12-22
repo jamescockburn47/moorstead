@@ -1,3 +1,4 @@
+import { isExpressPage } from './postcardLinks.js';
 // Moorstead — entry point and game orchestration.
 // (Storage keys an' t' save DB keep their owd 'moorcraft' names on purpose:
 // renaming them would orphan every player's saves an' login.)
@@ -308,7 +309,7 @@ class Game {
     });
 
     this.christmasMode = /[?&](christmas|xmas)(?:[=&]|$)/i.test(location.search) ||
-      location.pathname === '/christmas.html';
+      isExpressPage(location.pathname);
     this.audio = new AudioEngine();
     this.ui = new UI(this);
 
