@@ -178,20 +178,20 @@ export class AudioEngine {
     // scheduled on top only while it's actually audible (no work near silence).
     this.setCrackle(fireCrackle, dt);
 
-    // tap-room one-shots of an evening: pots, a laugh, t' hearth (no disembodied ghost dogs!)
-    if (nearInn > 0.2) {
+    // tap-room one-shots of an evening: pots, a laugh, t' hearth (only when right beside the inn, never on the train!)
+    if (nearInn > 0.45 && !this.railPassenger) {
       this.pubTimer -= dt;
       if (this.pubTimer <= 0) {
-        this.pubTimer = 2.4 + Math.random() * 4.5;
+        this.pubTimer = 3.2 + Math.random() * 5.0;
         const pr = Math.random();
-        if (pr < 0.44) this.potClink(nearInn * 0.5);
-        else if (pr < 0.72) this.pubLaugh(nearInn * 0.45);
-        else this.hearthCrackle(nearInn * 0.5);
+        if (pr < 0.44) this.potClink(nearInn * 0.38);
+        else if (pr < 0.72) this.pubLaugh(nearInn * 0.35);
+        else this.hearthCrackle(nearInn * 0.45);
       }
-      // an' once in a long while, a brass band on t' evening air (1900 only — no Victorian brass band in 900 AD)
-      if (!viking) {
+      // an' once in a long while, a brass band on t' evening air (1900 only — never when music is off or on Christmas Express!)
+      if (!viking && !this.musicMuted && !this.christmasMode && nearInn > 0.68) {
         this.brassTimer -= dt;
-        if (this.brassTimer <= 0) { this.brassTimer = 150 + Math.random() * 200; this.brassBand(nearInn * 0.06); }
+        if (this.brassTimer <= 0) { this.brassTimer = 180 + Math.random() * 220; this.brassBand(nearInn * 0.045); }
       }
     }
 
@@ -522,9 +522,9 @@ export class AudioEngine {
     if (dist != null && dist >= ANIMAL_HEAR_RANGE) return false;
     if ((type === 'curlew' || type === 'frog') && this._wintry) return false;
     const now = this.ctx.currentTime;
-    if (now - this._lastAnimalAt < 4) return false;
-    if (now - (this._lastSpeciesAt.get(type) ?? -99) < 14) return false;
-    const played = this._playAnimal(type, 0.14, {
+    if (now - this._lastAnimalAt < 6.5) return false;
+    if (now - (this._lastSpeciesAt.get(type) ?? -99) < 18) return false;
+    const played = this._playAnimal(type, 0.11, {
       emitterPos,
       listenerPos: listenerPos || this.listenerPos,
       listenerYaw: listenerYaw != null ? listenerYaw : this.listenerYaw,
@@ -547,9 +547,11 @@ export class AudioEngine {
   pubLaugh(vol = 0.22) {
     if (!this.ctx) return;
     let t0 = this.ctx.currentTime;
-    const base = 200 + Math.random() * 80;
     const n = 3 + ((Math.random() * 2) | 0);
-    for (let i = 0; i < n; i++) { this.osc('sawtooth', base - i * 12, t0, 0.12, vol * 0.4); t0 += 0.13; }
+    for (let i = 0; i < n; i++) {
+      this.noiseBurst(t0, 0.08, vol * 0.24, 340 + (n - i) * 35, 'bandpass');
+      t0 += 0.13 + Math.random() * 0.03;
+    }
   }
   hearthCrackle(vol = 0.2) {
     if (!this.ctx) return;
@@ -575,23 +577,23 @@ export class AudioEngine {
       o.start(t0 + delay); o.stop(t0 + delay + dur + 0.1);
     }
   }
-  // a fragment o' "On Ilkla Moor Baht 'at" (trad., public domain) on distant brass
-  brassBand(vol = 0.06) {
-    if (!this.ctx) return;
+  // a fragment o' "On Ilkla Moor Baht 'at" (trad., public domain) on distant warm brass
+  brassBand(vol = 0.05) {
+    if (!this.ctx || this.muted || this.musicMuted || this.christmasMode) return;
     let t0 = this.ctx.currentTime + 0.1;
-    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1300;
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 560;
     lp.connect(this.master);
     const notes = [392, 392, 440, 494, 494, 440, 392, 587]; // G G A B B A G D
-    const beat = 0.42;
+    const beat = 0.44;
     for (let i = 0; i < notes.length; i++) {
       const f = notes[i], dur = beat * (i === notes.length - 1 ? 1.6 : 1);
-      for (const det of [0, 4, -4]) { // stacked detuned saws = a brassy band
+      for (const det of [0, 2, -2]) {
         const o = this.ctx.createOscillator();
-        o.type = 'sawtooth'; o.frequency.value = f + det;
+        o.type = 'triangle'; o.frequency.value = f + det;
         const g = this.ctx.createGain();
         g.gain.setValueAtTime(0, t0);
-        g.gain.linearRampToValueAtTime(vol * 0.5, t0 + 0.06);
-        g.gain.setValueAtTime(vol * 0.5, t0 + dur - 0.08);
+        g.gain.linearRampToValueAtTime(vol * 0.45, t0 + 0.08);
+        g.gain.setValueAtTime(vol * 0.45, t0 + dur - 0.1);
         g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
         o.connect(g).connect(lp);
         o.start(t0); o.stop(t0 + dur + 0.05);

@@ -391,8 +391,8 @@ export function mountTour(c, panel, button) {
   }
   prev.onclick = () => show((page + 2) % 3);
   next.onclick = () => show((page + 1) % 3);
-  button.onclick = () => {
-    enabled = !enabled;
+  function setEnabled(on) {
+    enabled = !!on;
     if (enabled) {
       since = c.legElapsed;
       if (!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
@@ -401,16 +401,17 @@ export function mountTour(c, panel, button) {
       }
     }
     c._syncButtons();
-  };
-  return () => {
+  }
+  if (button) button.onclick = () => setEnabled(!enabled);
+  const sync = () => {
     const moving = c.trainMode === 'run' && c.game.state === 'riding';
-    if (button.hidden === moving) button.hidden = !moving;
+    if (button && button.hidden === moving) button.hidden = !moving;
     const active = moving && enabled && !c.cardEl;
     if (panel.hidden === active) {
       panel.hidden = !active;
       if (active) since = c.legElapsed;
     }
-    if (button.getAttribute('aria-pressed') !== String(enabled)) {
+    if (button && button.getAttribute('aria-pressed') !== String(enabled)) {
       button.setAttribute('aria-pressed', String(enabled));
       button.textContent = enabled ? 'Hide tour' : 'Guided tour';
     }
@@ -421,4 +422,7 @@ export function mountTour(c, panel, button) {
     } else if (page < 2 && c.legElapsed - since >= Math.min(16, (c.legDuration - 6) / 3)) show(page + 1);
     return true;
   };
+  sync.setEnabled = setEnabled;
+  sync.isEnabled = () => enabled;
+  return sync;
 }

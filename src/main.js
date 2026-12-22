@@ -7492,6 +7492,8 @@ class Game {
 
     const trainDist = this.trainState ? Math.hypot(this.trainState.x - this.player.pos.x, this.trainState.z - this.player.pos.z) : null;
 
+    this.audio.christmasMode = !!(this.christmasExpress && this.christmasExpress.active);
+    this.audio.musicMuted = !!(this.christmasExpress?.carolsMuted || this.audio.muted);
     this.audio.setListener(this.player.pos, this.player.yaw, (this._uwBlend || 0) > 0.35);
     this.audio.update(dt, {
       rain: this.sky.rainAmount,

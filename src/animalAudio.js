@@ -3,7 +3,7 @@
 // Every sound is anchored to an actual animal's world position with stereo panning,
 // inverse-square distance attenuation, atmospheric air-absorption low-pass, and underwater muffling.
 
-export const ANIMAL_HEAR_RANGE = 14; // blocks — quiet beyond 14m, intimate within 0..8m
+export const ANIMAL_HEAR_RANGE = 12; // blocks — strictly audible only when the animal is nearby (0..12m)
 
 // Compute pure 3D spatial acoustic parameters for an animal relative to the listener.
 // Moorstead player forward vector: (-sin(yaw), 0, -cos(yaw)); right vector: (cos(yaw), 0, -sin(yaw)).
@@ -24,10 +24,10 @@ export function spatialParams(emitterPos, listenerPos, listenerYaw = 0, {
   }
   // Smooth inverse-square roll-off with clean zero edge at maxRange
   const edgeFade = Math.max(0, 1 - (dist / maxRange) ** 2);
-  const atten = (1 / (1 + (dist / 6.5) ** 2)) * edgeFade;
+  const atten = (1 / (1 + (dist / 4.2) ** 2)) * edgeFade;
   let gain = baseVol * atten;
   if (underwater) gain *= 0.08;
-  if (gain <= 0.004) return { audible: false, dist, gain: 0, pan: 0, airCutoff: 1400 };
+  if (gain <= 0.006) return { audible: false, dist, gain: 0, pan: 0, airCutoff: 1200 };
 
   const horiz = Math.hypot(dx, dz);
   const rx = Math.cos(listenerYaw), rz = -Math.sin(listenerYaw);
@@ -35,7 +35,7 @@ export function spatialParams(emitterPos, listenerPos, listenerYaw = 0, {
   // Blend panning gently to center when right on top of the animal (< 1.5m)
   const pan = Math.max(-0.92, Math.min(0.92, rawPan * Math.min(1, horiz / 1.5)));
   const dist01 = Math.min(1, dist / maxRange);
-  const airCutoff = underwater ? 340 : Math.round(7400 - dist01 * 5600);
+  const airCutoff = underwater ? 340 : Math.round(4400 - dist01 * 3200);
   return { audible: true, dist, gain, pan, airCutoff };
 }
 
@@ -92,10 +92,10 @@ function formantBank(ctx, src, dest, formants) {
 function voice(ctx, shape) {
   const o = ctx.createOscillator();
   if (shape === 'sawtooth') {
-    const harmonics = new Float32Array(21);
-    const slope = 1.08 + Math.random()*.28;
-    for (let i=1; i<harmonics.length; i++) harmonics[i] = (.85+Math.random()*.3) / i**slope;
-    o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(21), harmonics));
+    const harmonics = new Float32Array(13);
+    const slope = 1.65 + Math.random() * 0.35; // warm organic roll-off — zero metallic synth buzz!
+    for (let i = 1; i < harmonics.length; i++) harmonics[i] = (0.8 + Math.random() * 0.25) / i ** slope;
+    o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(13), harmonics));
   } else o.type = shape;
   const bias = Math.random()*46-23;
   o.detune.setValueAtTime(bias,ctx.currentTime);
@@ -329,40 +329,21 @@ function playGrouse(ctx, pink, noise, dest, vol) {
   }
 }
 
-// Eurasian curlew: haunting liquid rising "cour-lee" whistle + soft bubbling trill.
+// Eurasian curlew: single soft, airy rising moorland whistle (no electronic trill).
 function playCurlew(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
   const o = voice(ctx, 'sine');
-  const o2 = voice(ctx, 'sine');
   const g = ctx.createGain();
-  const g2 = ctx.createGain(); g2.gain.value = 0.14;
-  o.connect(g); o2.connect(g2).connect(g); g.connect(dest);
-
-  const f0 = 960 + Math.random() * 140;
+  o.connect(g).connect(dest);
+  const f0 = 860 + Math.random() * 120;
   o.frequency.setValueAtTime(f0, t0);
-  o.frequency.exponentialRampToValueAtTime(f0 * 1.78, t0 + 0.42);
-  o2.frequency.setValueAtTime(f0 * 2, t0);
-  o2.frequency.exponentialRampToValueAtTime(f0 * 3.56, t0 + 0.42);
-
+  o.frequency.exponentialRampToValueAtTime(f0 * 1.55, t0 + 0.44);
+  o.frequency.exponentialRampToValueAtTime(f0 * 1.38, t0 + 0.66);
   g.gain.setValueAtTime(0.0001, t0);
-  g.gain.linearRampToValueAtTime(vol * 0.72, t0 + 0.12);
-  g.gain.linearRampToValueAtTime(vol * 0.32, t0 + 0.42);
-
-  // Soft liquid bubbling tail (4 gentle glides)
-  let tt = t0 + 0.48;
-  for (let i = 0; i < 4; i++) {
-    const lo = f0 * (1.28 - i * 0.04), hi = f0 * (1.62 - i * 0.05);
-    o.frequency.setValueAtTime(lo, tt);
-    o.frequency.exponentialRampToValueAtTime(hi, tt + 0.075);
-    o2.frequency.setValueAtTime(lo * 2, tt);
-    o2.frequency.exponentialRampToValueAtTime(hi * 2, tt + 0.075);
-    tt += 0.095;
-  }
-  g.gain.linearRampToValueAtTime(vol * 0.65, t0 + 0.56);
-  g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.18);
-  breath(ctx, pink || noise, dest, t0, 0.35, vol * 0.06, 2200, 'bandpass', 3.0);
-  o.start(t0); o.stop(tt + 0.24);
-  o2.start(t0); o2.stop(tt + 0.24);
+  g.gain.linearRampToValueAtTime(vol * 0.48, t0 + 0.14);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.68);
+  breath(ctx, pink || noise, dest, t0, 0.45, vol * 0.12, 1600, 'bandpass', 3.5);
+  o.start(t0); o.stop(t0 + 0.72);
 }
 
 // Tawny owl: hollow wooden "hoo ... hoo-hoo-hoooo" with airy cavity breath.
@@ -412,21 +393,22 @@ function playCrow(ctx, pink, noise, dest, vol) {
   }
 }
 
-// Coastal gull: clear gliding nasal cry with soft harmonic body.
+// Coastal gull: soft distant airy gull cry (no harsh synth shriek).
 function playGull(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
-  for (const [dt, hi] of [[0, 1520], [0.36, 1680], [0.68, 1380]]) {
-    const dur = 0.24;
-    const o = voice(ctx, 'sawtooth');
-    o.frequency.setValueAtTime(860, t0 + dt);
-    o.frequency.linearRampToValueAtTime(hi, t0 + dt + 0.09);
-    o.frequency.exponentialRampToValueAtTime(720, t0 + dt + dur);
+  for (const [dt, hi] of [[0, 1180], [0.42, 1080]]) {
+    const dur = 0.26;
+    const o = voice(ctx, 'triangle');
+    o.frequency.setValueAtTime(760, t0 + dt);
+    o.frequency.linearRampToValueAtTime(hi, t0 + dt + 0.10);
+    o.frequency.exponentialRampToValueAtTime(640, t0 + dt + dur);
     const env = ctx.createGain();
     env.gain.setValueAtTime(0.0001, t0 + dt);
-    env.gain.linearRampToValueAtTime(vol * 0.65, t0 + dt + 0.03);
+    env.gain.linearRampToValueAtTime(vol * 0.45, t0 + dt + 0.04);
     env.gain.exponentialRampToValueAtTime(0.0001, t0 + dt + dur);
-    formantBank(ctx, o, env, [[1550, 4.2, 0.85, 1250], [2600, 5.5, 0.35, 2100]]);
+    formantBank(ctx, o, env, [[1280, 4.0, 0.75, 980]]);
     env.connect(dest);
+    breath(ctx, pink || noise, dest, t0 + dt, dur * 0.8, vol * 0.14, 1500, 'bandpass', 2.4);
     o.start(t0 + dt); o.stop(t0 + dt + dur + 0.05);
   }
 }

@@ -395,18 +395,82 @@ function makeRedDeer() {
 
 function makeBarghest() {
   const g = new THREE.Group();
-  const body = box(0.85, 0.8, 1.5, 0x0c0c10); body.position.y = 0.95; g.add(body);
-  const head = box(0.55, 0.5, 0.6, 0x101014); head.position.set(0, 1.35, 0.95); g.add(head);
-  const jaw = box(0.4, 0.18, 0.4, 0x08080c); jaw.position.set(0, 1.12, 1.05); g.add(jaw);
-  for (const x of [-0.16, 0.16]) {
-    const eye = box(0.1, 0.08, 0.05, 0xff2200, 0xff2200); eye.position.set(x, 1.42, 1.26); g.add(eye);
-    const ear = box(0.12, 0.2, 0.08, 0x0c0c10); ear.position.set(x * 1.6, 1.66, 0.8); g.add(ear);
+  const matCoat = new THREE.MeshLambertMaterial({ color: 0x090a0f });
+  const matHackle = new THREE.MeshLambertMaterial({ color: 0x131620 });
+  const matFang = new THREE.MeshLambertMaterial({ color: 0xeae4d2 });
+  const matEye = new THREE.MeshBasicMaterial({ color: 0xff2410 });
+  const matGlow = new THREE.MeshBasicMaterial({ color: 0xff1c08, transparent: true, opacity: 0.32, depthWrite: false });
+  const matMist = new THREE.MeshBasicMaterial({ color: 0x0a0d16, transparent: true, opacity: 0.34, depthWrite: false });
+
+  // Gaunt, hunched wolfish ribcage & narrow hindquarter (tapered cylinders/spheres, zero blocky cubes!)
+  const body = new THREE.Group();
+  body.position.y = 0.96;
+  const chest = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), matCoat);
+  chest.scale.set(0.86, 0.98, 1.32); chest.position.set(0, 0.08, 0.30); body.add(chest);
+  const waist = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.72, 7), matCoat);
+  waist.rotation.x = Math.PI / 2; waist.position.set(0, 0.02, -0.22); body.add(waist);
+  const haunch = new THREE.Mesh(new THREE.SphereGeometry(0.32, 7, 5), matCoat);
+  haunch.scale.set(0.82, 0.96, 1.15); haunch.position.set(0, 0.01, -0.54); body.add(haunch);
+  // 6 jagged bristling dorsal hackles along its arched spine
+  for (let i = 0; i < 6; i++) {
+    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.085 - i * 0.008, 0.34 - i * 0.02, 5), matHackle);
+    sp.position.set(0, 0.44 - i * 0.035, 0.48 - i * 0.21);
+    sp.rotation.x = -0.42 - i * 0.05;
+    body.add(sp);
   }
+  g.add(body);
+
+  // Wolfish cranium, elongated snout, hinged jaw with pale fangs, tall swept ears & blazing crimson eyes
+  const head = new THREE.Group();
+  head.position.set(0, 1.32, 0.86);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.27, 8, 6), matCoat);
+  skull.scale.set(0.92, 0.86, 1.18); head.add(skull);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.56, 6), matCoat);
+  snout.rotation.x = Math.PI / 2 + 0.08; snout.position.set(0, -0.04, 0.34); head.add(snout);
+  const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.44, 5), matHackle);
+  jaw.rotation.x = Math.PI / 2 + 0.26; jaw.position.set(0, -0.17, 0.27); head.add(jaw);
+  for (const sx of [-0.08, 0.08]) {
+    const fang = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.11, 4), matFang);
+    fang.rotation.x = Math.PI; fang.position.set(sx, -0.11, 0.40); head.add(fang);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 6, 5), matEye);
+    eye.position.set(sx * 1.8, 0.06, 0.23); head.add(eye);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.115, 6, 5), matGlow);
+    halo.position.copy(eye.position); head.add(halo);
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.34, 5), matCoat);
+    ear.position.set(sx * 2.1, 0.28, -0.08); ear.rotation.set(-0.35, 0, sx < 0 ? 0.28 : -0.28); head.add(ear);
+  }
+  g.add(head);
+
+  // Long sinewy articulated limbs + curved claws
   const legs = [];
-  for (const [x, z] of [[-0.28, 0.5], [0.28, 0.5], [-0.28, -0.55], [0.28, -0.55]]) {
-    const l = box(0.2, 0.65, 0.2, 0x0a0a0e); l.position.set(x, 0.32, z); g.add(l); legs.push(l);
+  for (const [x, z] of [[-0.26, 0.46], [0.26, 0.46], [-0.24, -0.54], [0.24, -0.54]]) {
+    const leg = new THREE.Group();
+    leg.position.set(x, 0.82, z);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.065, 0.46, 6), matCoat);
+    upper.position.set(0, -0.20, 0); leg.add(upper);
+    const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.042, 0.44, 6), matHackle);
+    lower.position.set(0, -0.60, 0.03); leg.add(lower);
+    const paw = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.14, 5), matCoat);
+    paw.rotation.x = Math.PI / 2; paw.position.set(0, -0.78, 0.09); leg.add(paw);
+    g.add(leg);
+    legs.push(leg);
   }
-  return { group: g, legs, body, head };
+
+  // Long sinuous wolf tail + drifting shadow-mist wisps
+  const tail = new THREE.Group();
+  tail.position.set(0, 0.98, -0.82);
+  const tMesh = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.92, 6), matCoat);
+  tMesh.rotation.x = -Math.PI * 0.68; tMesh.position.set(0, -0.18, -0.36); tail.add(tMesh);
+  g.add(tail);
+
+  const mistWisps = [];
+  for (let i = 0; i < 4; i++) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.24 + (i % 2) * 0.08, 6, 5), matMist);
+    w.position.set((i % 2 ? 0.32 : -0.32), 0.45 + i * 0.16, 0.25 - i * 0.28);
+    g.add(w);
+    mistWisps.push(w);
+  }
+  return { group: g, legs, body, head, tail, jaw, mistWisps, _restSink: 0.42 };
 }
 
 function makeDracula() {
@@ -453,20 +517,82 @@ function makeGiant() {
 
 function makeBoggart() {
   const g = new THREE.Group();
-  const body = box(0.5, 0.55, 0.35, 0x2a3326); body.position.y = 0.62; g.add(body);
-  const head = box(0.4, 0.38, 0.38, 0x33402c); head.position.set(0, 1.1, 0); g.add(head);
-  for (const x of [-0.1, 0.1]) {
-    const eye = box(0.08, 0.08, 0.04, 0xc8ff50, 0xa0ff30); eye.position.set(x, 1.14, 0.2); g.add(eye);
+  const matShroud = new THREE.MeshLambertMaterial({ color: 0x171d18 });
+  const matPeat = new THREE.MeshLambertMaterial({ color: 0x222c21 });
+  const matBone = new THREE.MeshLambertMaterial({ color: 0x2f3a2c });
+  const matEye = new THREE.MeshBasicMaterial({ color: 0xffe468 });
+  const matGlow = new THREE.MeshBasicMaterial({ color: 0xc8ff50, transparent: true, opacity: 0.34, depthWrite: false });
+  const matMist = new THREE.MeshBasicMaterial({ color: 0x1a261c, transparent: true, opacity: 0.32, depthWrite: false });
+
+  // Tall, gaunt, crooked hunched torso wrapped in tattered bog-peat shroud rags
+  const body = new THREE.Group();
+  body.position.set(0, 0.92, 0);
+  const robe = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.24, 7), matShroud);
+  robe.position.set(0, -0.14, -0.02); robe.rotation.x = 0.14; body.add(robe);
+  const hunch = new THREE.Mesh(new THREE.SphereGeometry(0.30, 7, 5), matPeat);
+  hunch.scale.set(0.95, 1.05, 1.15); hunch.position.set(0, 0.34, -0.06); body.add(hunch);
+  // Tattered hanging shroud strips
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.3;
+    const rag = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.55 + (i % 2) * 0.18, 4), i % 2 ? matShroud : matPeat);
+    rag.rotation.x = Math.PI;
+    rag.position.set(Math.cos(a) * 0.28, -0.52, Math.sin(a) * 0.24);
+    body.add(rag);
   }
+  g.add(body);
+
+  // Narrow craggy hooded head pitched forward on a crooked neck, hollow sockets & eerie bog-fire eyes
+  const head = new THREE.Group();
+  head.position.set(0, 1.48, 0.16);
+  const hood = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.52, 7), matShroud);
+  hood.position.set(0, 0.14, -0.04); hood.rotation.x = -0.28; head.add(hood);
+  const face = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 5), matBone);
+  face.scale.set(0.84, 1.18, 0.92); face.position.set(0, -0.02, 0.04); head.add(face);
+  const jaw = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.22, 5), matShroud);
+  jaw.rotation.x = Math.PI; jaw.position.set(0, -0.18, 0.07); head.add(jaw);
+  for (const sx of [-0.068, 0.068]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.036, 6, 5), matEye);
+    eye.position.set(sx, 0.03, 0.17); head.add(eye);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 5), matGlow);
+    halo.position.copy(eye.position); head.add(halo);
+  }
+  g.add(head);
+
+  // Unnaturally long, spindly crooked arms with splayed bony claws reaching nearly to the snow!
   const arms = [];
-  for (const x of [-0.32, 0.32]) {
-    const a = box(0.12, 0.5, 0.12, 0x2a3326); a.position.set(x, 0.62, 0); g.add(a); arms.push(a);
+  for (const sx of [-1, 1]) {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.34, 1.24, 0.05);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.042, 0.52, 5), matPeat);
+    upper.position.set(sx * 0.04, -0.24, 0.06); upper.rotation.set(-0.22, 0, sx * -0.12); arm.add(upper);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.028, 0.54, 5), matBone);
+    forearm.position.set(sx * 0.06, -0.68, 0.18); forearm.rotation.set(-0.42, 0, 0); arm.add(forearm);
+    for (const c of [-0.03, 0, 0.03]) {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.16, 4), matBone);
+      claw.rotation.x = Math.PI - 0.35; claw.position.set(sx * 0.06 + c, -0.96, 0.28); arm.add(claw);
+    }
+    g.add(arm);
+    arms.push(arm);
   }
+
   const legs = [];
-  for (const x of [-0.13, 0.13]) {
-    const l = box(0.14, 0.35, 0.14, 0x222a1e); l.position.set(x, 0.17, 0); g.add(l); legs.push(l);
+  for (const sx of [-0.14, 0.14]) {
+    const leg = new THREE.Group();
+    leg.position.set(sx, 0.56, 0);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, 0.54, 5), matShroud);
+    shin.position.set(0, -0.27, 0); leg.add(shin);
+    g.add(leg);
+    legs.push(leg);
   }
-  return { group: g, legs: legs.concat(arms), body, head };
+
+  const mistWisps = [];
+  for (let i = 0; i < 3; i++) {
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.22 + i * 0.05, 6, 5), matMist);
+    w.position.set((i - 1) * 0.26, 0.24 + i * 0.12, -0.12);
+    g.add(w);
+    mistWisps.push(w);
+  }
+  return { group: g, legs: legs.concat(arms), arms, body, head, mistWisps, _restSink: 0.35 };
 }
 
 // A small night bat — the Count's flutter of summons (Slice 2). A dark body with two
@@ -2775,14 +2901,29 @@ export class Entities {
       if (mob.resting && mob.state !== 'idle' && mob.state !== 'wander') mob.resting = false;
 
       if (mob.state === 'prowl') {
-        // Circle eerily at 24-34 blocks distance (back away if player approaches closer than 22 blocks!)
+        // Creepy horror-like distant stalking: lurk mostly at 25-38 blocks out in the snowy gloom,
+        // alternating between eerie stalking and abrupt dead-still freezes staring straight at you!
+        mob._prowlPhase = (mob._prowlPhase || Math.random() * 6) + dt;
         const inv = distP || 1;
         const rx = dx / inv, rz = dz / inv; // toward player
         const tx = -rz, tz = rx;            // tangent circle around player
-        const radial = distP < 22 ? -0.9 : (distP > 36 ? 0.55 : 0.0);
-        wishX = tx * 0.75 + rx * radial;
-        wishZ = tz * 0.75 + rz * radial;
-        speed = t.speed * 0.65;
+        if (distP < 22) {
+          // Silently melt back into the snow/darkness if the player approaches too close
+          wishX = -rx * 0.95 + tx * 0.25;
+          wishZ = -rz * 0.95 + tz * 0.25;
+          speed = t.speed * 0.85;
+        } else if ((mob._prowlPhase % 5.4) < 2.1) {
+          // Freeze dead-still staring right at the player with glowing eyes!
+          wishX = 0; wishZ = 0; speed = 0;
+          mob.yaw = Math.atan2(dx, dz);
+        } else {
+          // Unsettling sideways stalk / dart along the ridge
+          const dir = Math.sin(mob._prowlPhase * 0.35) >= 0 ? 1 : -1;
+          const radial = distP > 38 ? 0.55 : 0.0;
+          wishX = tx * dir * 0.82 + rx * radial;
+          wishZ = tz * dir * 0.82 + rz * radial;
+          speed = t.speed * 0.72;
+        }
       } else if (mob.state === 'follow') {
         if (!mob.naturalLamb && !mob.owner && !(t.follower && distP < 26)) mob.state = 'idle';
         // wish already set above
@@ -3018,6 +3159,25 @@ export class Entities {
       if (mob.model.head && !t.hostile && !mob.resting) {
         const graze = sp < 0.25 ? Math.max(0, Math.sin(mob._animT * 0.55)) * 0.24 : 0;
         mob.model.head.rotation.x += (graze - mob.model.head.rotation.x) * (1 - Math.exp(-4 * dt));
+      }
+      // Creepy horror-like animations for Boggarts & Barghests: twitchy crooked head-tilt, hunched sway & drifting shadow mist!
+      if (mob.type === 'boggart' || mob.type === 'barghest' || mob.type === 'greatbarghest') {
+        const tm = mob._animT || 0;
+        if (mob.model.head) {
+          const twitch = Math.sin(tm * 1.9 + mob.walkPhase) > 0.78 ? Math.sin(tm * 17) * 0.34 : Math.sin(tm * 0.9) * 0.18;
+          mob.model.head.rotation.z = twitch;
+          if (mob.type === 'boggart') mob.model.head.rotation.x = 0.16 + Math.sin(tm * 1.4) * 0.08;
+        }
+        if (mob.type === 'boggart' && mob.model.body) {
+          mob.model.body.rotation.z = Math.sin(tm * 1.7) * 0.09;
+          mob.model.body.position.y = 0.92 + Math.sin(tm * 2.4) * 0.04;
+        }
+        if (mob.model.mistWisps) {
+          for (let wi = 0; wi < mob.model.mistWisps.length; wi++) {
+            const w = mob.model.mistWisps[wi];
+            w.position.y = 0.32 + wi * 0.14 + Math.sin(tm * 2.1 + wi * 1.7) * 0.12;
+          }
+        }
       }
       // hurt flash
       const f = mob.flash > 0 ? 0.7 : 0;

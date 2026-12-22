@@ -134,32 +134,43 @@ try {
   const trim = await page.evaluate(()=>game.train.carriage.group.children.filter(o=>o.name==='Christmas trim').length);
   assert.ok(trim>0 && trim<=14);
   await capture('choice42');
-  const stories=page.locator('#express-stories');
-  const tourButton=page.locator('.express-tour');
-  assert.equal(await tourButton.innerText(),'Guided tour');
+  const stories = page.locator('#express-stories');
+  const chooser = page.locator('dialog.activity-chooser');
+  await chooser.waitFor();
   assert.ok(await stories.isHidden());
-  assert.match(await page.locator('.express-help').innerText(), /Play Merrills/);
   const tour = () => page.evaluate(() => {
-    const c=game.christmasExpress;
-    c.viewTime=10;
+    const c = game.christmasExpress;
+    c.viewTime = 10;
     c.update(.01);
     return game.rideView;
   });
-  await tourButton.tap();
+  // Consciously choose the Guided Victorian Scenery & Stories tour from the carriage chooser!
+  await chooser.locator('[data-act="tour"]').tap();
+  await stories.waitFor({ state: 'visible' });
   assert.match(await stories.innerText(), /Horses Before Steam/);
   await capture('dickens43');
-  await page.getByRole('button',{name:'Next story'}).tap();
+  await page.getByRole('button', { name: 'Next story' }).tap();
   assert.match(await stories.innerText(), /The Ghost Story That Saved Christmas/);
-  await page.getByRole('button',{name:'Previous story'}).tap();
-  assert.equal(await tour(),'overhead');
-  assert.equal(await tour(),'driver');
-  assert.equal(await tour(),'seat');
-  const play = () => page.locator('.express-play').tap();
-  const point = i => page.locator('[data-point="'+i+'"]').tap();
+  await page.getByRole('button', { name: 'Previous story' }).tap();
+  assert.equal(await tour(), 'overhead');
+  assert.equal(await tour(), 'driver');
+  assert.equal(await tour(), 'seat');
+  // Also verify switching to Victorian English Draughts via the single Journey Activity button!
+  await page.locator('.express-activity').tap();
+  await chooser.locator('[data-act="draughts"]').tap();
+  await page.locator('dialog.draughts').waitFor();
+  await page.locator('dialog.draughts .d-sq.movable').first().tap();
+  await page.locator('dialog.draughts .d-sq.target').first().tap();
+  await page.locator('dialog.draughts .express-close').tap();
+  const play = async () => {
+    await page.locator('.express-activity').tap();
+    await chooser.locator('[data-act="merrills"]').tap();
+  };
+  const point = i => page.locator('[data-point="' + i + '"]').tap();
   const match = () => page.evaluate(() => game.christmasExpress.match);
   await play();
   assert.ok(await stories.isHidden());
-  assert.equal(await tour(),'seat');
+  assert.equal(await tour(), 'seat');
   const level = page.locator('.m-level [aria-pressed="true"]');
   assert.equal(await level.textContent(),'Medium');
   await page.getByRole('button',{name:'Easy',exact:true}).tap();
@@ -178,6 +189,9 @@ try {
   assert.equal(savedMatch.state.turn,0);
   await page.keyboard.press('Escape');
   await page.locator('.merrills').waitFor({state:'detached'});
+  // Re-enable Guided Tour via the chooser so all 4 legs' stories are verified below
+  await page.locator('.express-activity').tap();
+  await chooser.locator('[data-act="tour"]').tap();
   assert.ok(await stories.isVisible());
 
   assert.deepEqual(await match(),savedMatch);
@@ -239,12 +253,13 @@ try {
     assert.equal(await lighting(),2);
     assert.equal(await page.evaluate(()=>game.christmasExpress.parcels.some(p=>p.mesh.userData.sign.visible)),false);
     assert.ok(await stories.isHidden());
-    assert.ok(await tourButton.isHidden());
     console.log('Arrived', state);
     assert.deepEqual(state.slice(0,2), [leg, 'dwell']);
     if (leg === 1) {
       await page.locator('.express-skip').tap();
       await page.locator('.express-close').tap();
+      await page.locator('.express-activity').tap();
+      await chooser.locator('[data-act="tour"]').tap();
     }
     if (leg === 4) assert.equal(await page.evaluate(()=>game.christmasExpress.grotto.root.visible),false);
     await page.keyboard.press('b');
@@ -270,6 +285,8 @@ try {
       await reply(2);
       savedMatch = await match();
       await page.locator('.express-close').tap();
+      await page.locator('.express-activity').tap();
+      await chooser.locator('[data-act="tour"]').tap();
     }
     await page.evaluate(() => {
       const c = game.christmasExpress;
@@ -288,6 +305,8 @@ try {
       assert.deepEqual(await match(),savedMatch);
       assert.deepEqual(savedMatch.state.placed,[2,2]);
       await page.locator('.express-close').tap();
+      await page.locator('.express-activity').tap();
+      await chooser.locator('[data-act="tour"]').tap();
     }
   }
   await page.waitForFunction(()=>game.christmasExpress.grotto.root.visible);
@@ -344,7 +363,7 @@ try {
   assert.equal(await page.evaluate(()=>window.released.size),3);
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size), 0);
   assert.equal(await match(), null);
-  await play();
+  await page.keyboard.press('m');
   assert.deepEqual((await match()).state.placed,[0,0]);
   await page.reload();
   assert.deepEqual(await save(false), old);
