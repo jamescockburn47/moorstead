@@ -1,6 +1,8 @@
 import { escHtml } from './escape.js';
 import { epochDecision } from './epoch.js';
 import { validatePlayerLook } from './entities.js';
+import { isChristmasRoom } from './rooms.js';
+import { isAllowedChristmasGreeting } from './christmasExpress.js';
 
 // T' Shared Moor: one world for everyone, relayed through t' EVO.
 // Terrain is deterministic frae t' shared seed; t' server keeps block edits,
@@ -276,6 +278,7 @@ export class Net {
       this.leaving.set(m.pid, setTimeout(() => { this.leaving.delete(m.pid); this.removeRemote(m.pid); }, 25000));
     } else if (m.type === 'chat') {
       if (m.pid && m.pid === this.diag.pid) return; // don't echo our OWN words back (we already showed "Thee:")
+      if (isChristmasRoom(g.netRoom) && !isAllowedChristmasGreeting(m.text)) return; // strict kid-safe greeting whitelist
       g.ui.toast(`<b>${escHtml(m.name)}:</b> ${escHtml(m.text)}`, 16000);
       const r = this.remotes.get(m.pid);
       if (r && r.mob) g.entities.speak(r.mob, m.text, 18);

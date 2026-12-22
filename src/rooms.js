@@ -27,10 +27,16 @@ export function isBairnsRoom(room) {
   return baseRoom(room) === 'bairns';
 }
 
-// Is this a children's world (bairns OR the free kids' world)? Used to keep dark content
-// (e.g. the Dracula horror arc) out of every room a child might be in, shards included.
+// Is this room (or any shard of it) a public Christmas Express shared room?
+export function isChristmasRoom(room) {
+  return baseRoom(room) === 'christmas-express';
+}
+
+// Is this a children's world (bairns, free kids' world, OR public Christmas Express)?
+// Used to keep dark content (e.g. Dracula horror arc, hostile night mobs) out of every room
+// a child might be in, shards included.
 export function isChildrensWorld(room) {
-  return isBairnsRoom(room) || isFreeRoom(room);
+  return isBairnsRoom(room) || isFreeRoom(room) || isChristmasRoom(room);
 }
 
 // One-time free-world starter pack: enough to dig, chop, build and light up straight away, not

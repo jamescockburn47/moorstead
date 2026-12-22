@@ -25,7 +25,8 @@ import * as npc from './npc.js';
 import { Quests, wantGiants, wantWreck, wantHound } from './quests.js';
 import { Economy, bestMarket, FREIGHT_ALLOWANCE, farmRegisterCheck, CHARTER_FEE, livestockPrice, droveValue, convertAt, marketTownName } from './economy.js';
 import { deedFee, weeklyUpkeep, isLapsed, DEED, findActiveDeed, findLapsedDeed, inDeed, makeDeed, lapsesUnderUpkeep } from './deeds.js';
-import { isFreeRoom, isBairnsRoom, isChildrensWorld, baseRoom, FREE_STARTER } from './rooms.js';
+import { isFreeRoom, isBairnsRoom, isChildrensWorld, isChristmasRoom, baseRoom, FREE_STARTER } from './rooms.js';
+import { ChristmasExpressController, pickChristmasSession, dressLiveChristmasCarriage } from './christmasExpress.js';
 import { boxKey, makeBox, normalizeBox, spillBox } from './save.js';
 import { gatherContext, submitFeedback, reportQuiet } from './feedback.js';
 import { miningDigGuide } from './mining-guide.js';
@@ -389,6 +390,9 @@ class Game {
     this.ui.setLoggedIn(this.auth);
     this.recordVisit('landing');
     this.ui.show('titleScreen');
+    if (typeof location !== 'undefined' && /[?&](christmas|xmas)\b/i.test(location.search) && this.ui.btnChristmasExpress) {
+      this.ui.btnChristmasExpress.style.boxShadow = '0 0 24px rgba(255,212,110,0.85)';
+    }
 
     this.clock = new THREE.Clock();
     this.setupDebug();
@@ -1032,6 +1036,7 @@ class Game {
     }
     retintAtlasForEra(this.era);
     this._seasonBucket = -1; // re-apply season tint cleanly on era switch
+    if (this.christmasExpress) { this.christmasExpress.dispose(); this.christmasExpress = null; }
     this.world = new World(this.scene, seed, chunks);
     if (this._viewDist) this.world.renderDist = this._viewDist.current;
     // T' held storm lantern counts as a BURNING light to owt that reads world.nearLight
@@ -1055,8 +1060,8 @@ class Game {
     // NOT re-derived per-frame, since a room never changes without a fresh startWorld.
     this.player.childrensWorld = this.netActive && isChildrensWorld(this.netRoom);
     this.entities = new Entities(this.scene, this.world);
-    if (this.world.gen.geo.realWorld) {
-      this.rosterClient = new RosterClient(this);   // distinct from this.roster (the personas list)
+    if (this.world.gen.geo.realWorld && !isChristmasRoom(this.netRoom)) {
+      this.rosterClient = new RosterClient(this);   // skip roster polling in public Christmas Express (scales to 1,000+ users!)
       this.rosterClient.start();
     }
     // Whenever a block changes, invalidate the roster surface-height cache for that column
@@ -1244,6 +1249,7 @@ class Game {
       this._breathFog = null;
     }
     if (this.carolBox) { this.carolBox.dispose(); this.carolBox = null; }
+    if (this.christmasExpress) { this.christmasExpress.dispose(); this.christmasExpress = null; }
     if (this.seaRing) { this.scene.remove(this.seaRing); this.seaRing.geometry.dispose(); this.seaRing.material.dispose(); this.seaRing = null; }
     this.entities.clear();
     for (const c of this.world.chunks.values()) {
@@ -1487,6 +1493,7 @@ class Game {
     ui.btnFeedbackSend.addEventListener('click', () => this.sendFeedback());
     ui.btnNew.addEventListener('click', () => { this.audio.init(); this.newWorld('', ERA_1900); });
     ui.btnShared.addEventListener('click', () => { this.audio.init(); this.joinShared(ERA_1900); });
+    if (ui.btnChristmasExpress) ui.btnChristmasExpress.addEventListener('click', () => { this.audio.init(); this.startChristmasExpress(); });
     if (ui.btnNewViking) ui.btnNewViking.addEventListener('click', () => { this.audio.init(); this.newWorld('', ERA_VIKING); });
     if (ui.btnContinueViking) ui.btnContinueViking.addEventListener('click', () => { this.audio.init(); this.continueGame(ERA_VIKING); });
     if (ui.btnSharedViking) ui.btnSharedViking.addEventListener('click', () => { this.audio.init(); this.joinShared(ERA_VIKING); });
@@ -2930,6 +2937,17 @@ class Game {
   }
 
   openChat(villager) {
+    // Public Christmas Express: instant 0ms kid-safe Victorian greeting (zero load on local LLM!)
+    if (this.christmasExpress && this.christmasExpress.active) {
+      const lines = [
+        '“A merry Christmastide to thee! Isn’t Goathland a picture in the snow?”',
+        '“God bless us, every one — Father Christmas is waiting by the parish tree!”',
+        '“Warm mince pies an’ brass bells ringing out over the moors tonight!”',
+      ];
+      const line = lines[Math.floor(Math.random() * lines.length)];
+      this.ui.toast(`<b>${escHtml(villager?.name || 'Yorkshire Folk')}:</b> ${line}`, 6000);
+      return;
+    }
     this.state = 'chat';
     this.mouseDown = [false, false, false];
     this.clearKeys();
@@ -3466,6 +3484,63 @@ class Game {
     p.fatigue = 0;
     p.temperature = 20;
     this.ui.toast('Tha wakes warmed an’ rested.', 5000);
+  }
+
+  // ---------------- Public "Moorstead Christmas Express" (Open to All, Kid-Safe & Sharded) ----------------
+  async startChristmasExpress() {
+    const session = pickChristmasSession();
+    this.netActive = true;
+    this.netRoom = session.room;
+    this.startWorld(seedForEra(ERA_1900), null, new Map());
+    this.player.name = session.name;
+    // Lock luminous snowy Christmastide evening across the Yorkshire Moors
+    this._xmasLocked = true;
+    this.sky.time = 0.77;
+    this.sky.forceClear = false;
+    this.season = { ...seasonStateAtPhase(0.875), yearPhase: 0.875, snowiness: 1.0, name: 'Winter' };
+    setSnowLevel(1.0);
+    setLampGlow(1.0);
+    // Start near snowy Goathland so the parish church, sculpted Christmas tree & train are right there
+    const geo = this.world.gen.geo;
+    const v = (geo.villages || []).find(x => x.name === 'Goathland') || geo.villages?.[0];
+    if (v) {
+      const sy = this.world.gen.height(v.x, v.z) + 1;
+      this.spawn = { x: v.x + 0.5, y: sy, z: v.z + 0.5, village: v.name };
+      this.player.pos = { ...this.spawn };
+    }
+    this.christmasExpress = new ChristmasExpressController(this, session);
+    if (this.train?.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
+    // Board the player straight into the decorated Victorian Christmas carriage!
+    this.boardNearestTrain();
+    this.ui.toast(`🎄 <b>Welcome aboard the Moorstead Christmas Express, ${escHtml(session.name)}!</b> Enjoy the snowy moorland ride, share Victorian greetings below, or hop off at Goathland to help Father Christmas.`, 10000);
+    // Connect quietly to the sharded public room (gracefully degrades to solo if relay is busy)
+    this.connectNet().catch(() => {});
+  }
+
+  boardNearestTrain() {
+    if (!this.train) return;
+    this.ride = { bt: null };
+    this.rideView = 'seat';
+    this.rideYawSet = false;
+    this.rideSmoothYaw = undefined;
+    this.state = 'riding';
+    if (this.train.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
+    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — switch between Seat, Footplate &amp; Moor Drone top-right!', 4500);
+  }
+
+  dismountTrain() {
+    if (this.state !== 'riding') return;
+    this.ride = null;
+    this.state = 'playing';
+    const geo = this.world?.gen?.geo;
+    const v = (geo?.villages || []).find(x => x.name === 'Goathland') || geo?.villages?.[0];
+    if (v && this.christmasExpress) {
+      const st = (geo._lines || []).flatMap(l => l.stops || []).find(s => s.name === 'Goathland');
+      const sx = st ? Math.round(st.x) : v.x, sz = st ? Math.round(st.z) : v.z;
+      const sy = this.world.gen.height(sx, sz) + 1;
+      this.player.pos = { x: sx + 0.5, y: sy + 0.5, z: sz + 0.5 };
+    }
+    this.ui.toast('🚉 Stepped onto snowy <b>Goathland Platform</b> — look for the golden lantern beacons!', 5000);
   }
 
   // ---------------- t' shared moor ----------------
@@ -7059,8 +7134,13 @@ class Game {
       // audible only in Christmastide and near a village; the carol fades up as
       // you approach, full within ~village, silent beyond ~60 blocks. The day-seed
       // (the in-game day) makes the rotation order shared across clients + daily.
-      const audible = this.era !== ERA_VIKING && yuletide(this.season) && nearestVillageDist < 60;
-      this.carolBox.setActive(audible, nearestVillageDist, this.sky.day);
+      const xmasActive = !!(this.christmasExpress && this.christmasExpress.active);
+      const audible = xmasActive
+        ? !this.christmasExpress.carolsMuted
+        : (this.era !== ERA_VIKING && yuletide(this.season) && nearestVillageDist < 60);
+      const carolDist = xmasActive ? Math.min(nearestVillageDist, 26) : nearestVillageDist;
+      this.carolBox.setActive(audible, carolDist, this.sky.day);
+      if (xmasActive) this.christmasExpress.update(dt);
     }
 
     // festival audio: a bonfire crackle bed (Bonfire Night / Midsummer) and church-
