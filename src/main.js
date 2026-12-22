@@ -306,6 +306,8 @@ class Game {
       depthPacking: THREE.RGBADepthPacking, map: getCutoutAtlas(), alphaTest: 0.5,
     });
 
+    this.christmasMode = /[?&](christmas|xmas)(?:[=&]|$)/i.test(location.search) ||
+      location.pathname === '/christmas.html';
     this.audio = new AudioEngine();
     this.ui = new UI(this);
 
@@ -388,15 +390,16 @@ class Game {
     catch (e) { this.auth = null; reportQuiet('auth-parse', e); /* storage blocked (Safari private mode / cookies off) — don't abort boot; worth counting, it silently logs an invited player out */ }
     this.refreshAdmin();
     this.ui.setLoggedIn(this.auth);
-    this.recordVisit('landing');
     this.ui.show('titleScreen');
-    if (typeof location !== 'undefined' && /[?&](christmas|xmas)\b/i.test(location.search) && this.ui.btnChristmasExpress) {
-      this.ui.btnChristmasExpress.style.boxShadow = '0 0 24px rgba(255,212,110,0.85)';
+    if (this.christmasMode) this.ui.showChristmasLanding();
+    else {
+      this.recordVisit('landing');
+      this.stopLiveWeather = startLiveWeather();
     }
 
     this.clock = new THREE.Clock();
     this.setupDebug();
-    startLiveWeather(); // poll the real moor weather (Open-Meteo); harmless at the title, degrades to random
+
     // Bug-capture telemetry: forward uncaught errors to the relay bot over the
     // existing multiplayer WS. Closures read this.net / this.debug at report
     // time so they work whether or not the net is connected yet.
@@ -590,6 +593,7 @@ class Game {
   // scale). Called at composer build, on resize (re-reads DPR — dragging t' window to
   // another monitor used to be ignored), an' whenever t' governor steps a rung.
   applyResolution() {
+    if (this.christmasMode && this.touch?.active) this._resScale = Math.min(1, this._resScale);
     const pr = Math.min(window.devicePixelRatio || 1, this._resScale);
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setPixelRatio(pr);
@@ -1025,6 +1029,7 @@ class Game {
 
   startWorld(seed, meta, chunks) {
     if (this.world) this.teardownWorld();
+    if (this.christmasMode) this.seasonOverride = 0.875;
     this.titlePreview = false; // a real world supersedes the title backdrop
     this.renderer.domElement.style.opacity = '1'; // clear any mid-flight title cross-fade
     this.ride = null; // drop any title ride-camera state
@@ -1060,8 +1065,8 @@ class Game {
     // NOT re-derived per-frame, since a room never changes without a fresh startWorld.
     this.player.childrensWorld = this.netActive && isChildrensWorld(this.netRoom);
     this.entities = new Entities(this.scene, this.world);
-    if (this.world.gen.geo.realWorld && !this._launchingChristmas && !isChristmasRoom(this.netRoom)) {
-      this.rosterClient = new RosterClient(this);   // skip roster polling in public Christmas Express (scales to 100,000+ users!)
+    if (this.world.gen.geo.realWorld && !this.christmasMode && !isChristmasRoom(this.netRoom)) {
+      this.rosterClient = new RosterClient(this);
       this.rosterClient.start();
     }
     // Whenever a block changes, invalidate the roster surface-height cache for that column
@@ -1394,6 +1399,7 @@ class Game {
   async saveNow(toast = true) {
     if (!this.world) return;
     if (this.epochWiping) return; // a warden reset is reloading us — never re-seed the wiped relay
+    if (this.christmasMode) return; // transient, including loading, replay and unload
     if (this.moorsPreview) return; // the real-Moors preview is transient — don't persist/clobber the solo save
     if (this.netActive) {
       // shared moor: pockets an' ventures live on t' server, keyed to thi account
@@ -1444,6 +1450,7 @@ class Game {
   }
 
   async quitToTitle() {
+    if (this.christmasMode) { location.assign('/'); return; }
     this._abandonGameSession('quit'); // settle a mid-game session's ledger BEFORE the save below persists gameRecord
     await this.saveNow(false);
     if (this.net) { this.net.disconnect(); this.net = null; }
@@ -1493,7 +1500,7 @@ class Game {
     ui.btnFeedbackSend.addEventListener('click', () => this.sendFeedback());
     ui.btnNew.addEventListener('click', () => { this.audio.init(); this.newWorld('', ERA_1900); });
     ui.btnShared.addEventListener('click', () => { this.audio.init(); this.joinShared(ERA_1900); });
-    if (ui.btnChristmasExpress) ui.btnChristmasExpress.addEventListener('click', () => { this.audio.init(); this.startChristmasExpress(); });
+    if (ui.btnChristmasExpress) ui.btnChristmasExpress.addEventListener('click', () => this.startChristmasExpress());
     if (ui.btnNewViking) ui.btnNewViking.addEventListener('click', () => { this.audio.init(); this.newWorld('', ERA_VIKING); });
     if (ui.btnContinueViking) ui.btnContinueViking.addEventListener('click', () => { this.audio.init(); this.continueGame(ERA_VIKING); });
     if (ui.btnSharedViking) ui.btnSharedViking.addEventListener('click', () => { this.audio.init(); this.joinShared(ERA_VIKING); });
@@ -1591,6 +1598,10 @@ class Game {
     this.refreshContinue();
 
     document.addEventListener('keydown', e => {
+      if (this.christmasMode) {
+        if (!this.christmasExpress || this.state === 'loading' || this.christmasExpress.cardEl) return;
+        if (!['KeyW','KeyA','KeyS','KeyD','Space','ShiftLeft','ShiftRight','Digit1','Digit2','Digit3'].includes(e.code)) return;
+      }
       if (e.code === 'Tab') e.preventDefault();
       this.keys[e.code] = true;
       if (e.repeat) return;
@@ -1742,8 +1753,9 @@ class Game {
     const canvas = this.renderer.domElement;
     canvas.addEventListener('mousedown', e => {
       if (this.state !== 'playing' && this.state !== 'riding' && this.state !== 'driving') return;
+      if (this.christmasMode && this.state === 'riding') return;
       if (document.pointerLockElement !== canvas) { if (!this.touch?.active) this.lockPointer(); return; }
-      if (this.state !== 'playing') return;
+      if (this.christmasMode || this.state !== 'playing') return;
       this.mouseDown[e.button] = true;
       if (e.button === 2) { this.placeRepeat = 0.4; this.useItem(); }
       if (e.button === 0) { this.breakProgress = 0; this.attackOrMine(true); }
@@ -1752,7 +1764,9 @@ class Game {
     canvas.addEventListener('contextmenu', e => e.preventDefault());
 
     document.addEventListener('mousemove', e => {
-      if ((this.state !== 'playing' && this.state !== 'riding' && this.state !== 'driving') || document.pointerLockElement !== canvas) return;
+      const dragging = this.christmasMode && e.target === canvas && (e.buttons & 1);
+      if ((this.state !== 'playing' && this.state !== 'riding' && this.state !== 'driving') ||
+          (!dragging && document.pointerLockElement !== canvas)) return;
       const sens = 0.0023;
       this.player.yaw -= e.movementX * sens;
       this.player.pitch -= e.movementY * sens;
@@ -1767,7 +1781,7 @@ class Game {
 
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement !== canvas && this.state === 'playing' && !this.touch?.active) {
-        if (this.christmasExpress?.active && this.christmasExpress.cardEl) return;
+        if (this.christmasMode) { this.clearKeys(); return; }
         this.pause();
       }
     });
@@ -1798,7 +1812,7 @@ class Game {
   lockPointer() {
     try {
       const p = this.renderer.domElement.requestPointerLock?.({ unadjustedMovement: true });
-      if (p && p.catch) p.catch(() => this.renderer.domElement.requestPointerLock());
+      if (p && p.catch) p.catch(() => this.renderer.domElement.requestPointerLock()).catch(() => {});
     } catch {
       this.renderer.domElement.requestPointerLock?.();
     }
@@ -2901,6 +2915,7 @@ class Game {
   }
 
   async refreshStanding(announce) {
+    if (this.christmasMode) return;
     try {
       const prevTrust = this.standingData ? this.standingData.total_trust : null;
       const s = await npc.standing(this.playerId());
@@ -3496,14 +3511,34 @@ class Game {
   }
 
   // ---------------- Public "Moorstead Christmas Express" (Solo, Player-Paced, 100% Free & Cozy) ----------------
-  async startChristmasExpress() {
+  unlockChristmasAudio() {
+    try {
+      this.audio.init();
+      if (this.audio.ctx?.state === 'suspended') this.audio.ctx.resume().catch(() => {});
+    } catch {
+      // Web Audio is optional, including in embedded browsers.
+      this.audio.ctx = null;
+    }
+  }
+
+  startChristmasExpress() {
+    if (this.state === 'loading') return;
+    this.christmasMode = true;
+    this.stopLiveWeather?.();
+    this.net?.disconnect();
+    this.net = null;
+    this.unlockChristmasAudio();
+    this.clearKeys();
+    document.body.classList.add('christmas-game');
+    this.ui.loadingScreen.querySelector('.panel').textContent = 'Lighting the lamps at Pickering…';
+    this.ui.toastBox.replaceChildren();
     const session = pickChristmasSession();
-    this.netActive = false; // Pure solo client-side mode: 100% controlled train schedule & zero server load!
+    this.netActive = false;
     this.netRoom = null;
-    this._launchingChristmas = true;
-    this.seasonOverride = 0.875; // Lock deep snowy Victorian Christmastide — suspends normal weather!
+    this.lastDwellStation = -1;
+    this.trainFolk = [];
     this.startWorld(seedForEra(ERA_1900), null, new Map());
-    this._launchingChristmas = false;
+    this.sky.weatherOverride = 'rain'; // winterPrecip converts this to steady snowfall
     this.player.name = session.name;
     this.player.god = true;
     this.player.health = 20; this.player.hunger = 20; this.player.temperature = 20; this.player.wetness = 0; this.player.fatigue = 0;
@@ -3528,7 +3563,6 @@ class Game {
     this.seatOffset = [0.55, -0.85]; // Reserved empty seat facing Mr. Aldridge & Mrs. Whitmore — never sit inside anyone!
     this.updateTrainWorld(0.016);
     if (this.train?.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    this.ui.toast(`🎄 <b>Welcome to snowy Pickering!</b> Speak with <b>Old Father Christmas [E]</b>, then press <b>[B]</b> to board <b>N.E.R. No. 1275</b> — she won’t leave without you!`, 10000);
   }
 
   boardNearestTrain() {
@@ -3547,9 +3581,10 @@ class Game {
     this.state = 'riding';
     this.ui.show(null);
     this.ui.hideRideViewMenu?.();
-    if (!this.touch?.active) this.lockPointer();
+    if (this.christmasMode) document.exitPointerLock?.();
+    else if (!this.touch?.active) this.lockPointer();
     if (this.train.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — press <b>[1] Cosy Carriage · [2] Engine Footplate · [3] Moorland Sky View</b> to switch cameras!', 6000);
+    if (!this.christmasMode) this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — press <b>[1] Cosy Carriage · [2] Engine Footplate · [3] Moorland Sky View</b> to switch cameras!', 6000);
   }
 
   dismountTrain() {
@@ -3571,10 +3606,14 @@ class Game {
       const sx = Math.round(sp.x - sp.tz * 4.2), sz = Math.round(sp.z + sp.tx * 4.2);
       const sy = this.world.gen.height(sx, sz) + 1;
       this.player.pos = { x: sx + 0.5, y: sy + 0.4, z: sz + 0.5 };
-      const stName = this.christmasExpress.stations[this.christmasExpress.stationIdx]?.name || 'the platform';
-      this.ui.toast(`🚉 Stepped onto snowy <b>${stName} Platform</b> — the train will wait for you! Press <b>[B]</b> to re-board.`, 6000);
+      const c = this.christmasExpress;
+      const goal = c.atWhitby ? c.fathers.find(f => f.where === 'Whitby') : c.hereParcel;
+      if (goal) {
+        this.player.yaw = Math.atan2(this.player.pos.x - goal.pos.x, this.player.pos.z - goal.pos.z);
+        this.player.pitch = -0.09;
+      }
     }
-    if (!this.touch?.active) this.lockPointer();
+    if (!this.christmasMode && !this.touch?.active) this.lockPointer();
   }
 
   // ---------------- t' shared moor ----------------
@@ -4811,7 +4850,7 @@ class Game {
       const key = s.mode + (s.mode === 'dwell' ? s.i : s.from);
       if (key !== this.lastTrainKey) {
         this.lastTrainKey = key;
-        if (near && this.state !== 'riding' && !driving) {
+        if (!this.christmasMode && near && this.state !== 'riding' && !driving) {
           this.audio.whistle && this.audio.whistle(0.35);
           if (s.mode === 'dwell') this.ui.toast(`T\u2019 train\u2019s come in at <b>${st[s.i].name}</b> \u2014 ${Math.round(s.dwellLeft)}s at t\u2019 platform.`, 5000);
         }
@@ -6082,6 +6121,11 @@ class Game {
     if (this.world.readyAround(this.player.pos.x, this.player.pos.z, 2)) {
       this.state = 'playing';
       this.ui.show(null);
+      if (this.christmasMode) {
+        this.christmasExpress.hudEl.hidden = false;
+        this.christmasExpress.update(0);
+        return;
+      }
       this.spawnVillagers();
       this.ensureBaseFlagInPack();
       if (this.baseBeacon) this.baseBeacon.setHome(this.player.home);
@@ -6119,6 +6163,7 @@ class Game {
     this.watchFrame(rawDt);
 
     if (this.state === 'title') {
+      if (this.christmasMode) return;
       if (!this.world && !this.titlePreviewFailed) this.startTitlePreview();
       if (this.titlePreview && this.world) {
         this.titleT += dt;
@@ -6363,7 +6408,8 @@ class Game {
     if (!paused) {
       if (this.state === 'driving') this.driveTick(dt); // advance the engine afore she's posed
       // t' one true train: always running, visible to all
-      this.updateTrainWorld(dt);
+      // Keep the Express on schedule down to 5 fps without advancing through hidden tabs.
+      this.updateTrainWorld(this.christmasMode ? Math.min(rawDt, 0.2) : dt);
       this.updateBranchTrains(dt); // …an' a train on every other line — the whole network's alive
       if (this.longships) this.longships.update(dt, Date.now() / 1000, this.player.pos, this.rippleLayer, this.audio);
       if (this.rails) this.rails.update(dt, this.player.pos, this.world.meshedCount);
@@ -7130,7 +7176,7 @@ class Game {
     // Only suppress passing hails after a slow *hail* — player-initiated chat (T) must not
     // silence the whole parish for ten minutes.
     const hailBusy = (this.lastHailMs || 0) > 15000 && performance.now() - (this.lastHailAt || 0) < 120000;
-    if (playing && !this.player.dead && !this.hailInFlight && !hailBusy) {
+    if (!this.christmasMode && playing && !this.player.dead && !this.hailInFlight && !hailBusy) {
       for (const m of this.entities.mobs) {
         if (m.type !== 'villager' || !m.charId || m.chatting) continue;
         if ((m.hailCd || 0) > 0) continue;
@@ -7168,6 +7214,8 @@ class Game {
       }
     }
 
+    this.christmasExpress?.update(dt);
+
     // village carol: real public-domain MIDI through a sampled church organ.
     // Lazy-init once AudioEngine has a ctx (a user gesture has occurred), so it
     // shares the same gesture-gated context as the rest of the audio.
@@ -7193,7 +7241,6 @@ class Game {
         : (this.era !== ERA_VIKING && yuletide(this.season) && nearestVillageDist < 60);
       const carolDist = xmasActive ? Math.min(nearestVillageDist, 26) : nearestVillageDist;
       this.carolBox.setActive(audible, carolDist, this.sky.day);
-      if (xmasActive) this.christmasExpress.update(dt);
     }
 
     // festival audio: a bonfire crackle bed (Bonfire Night / Midsummer) and church-
@@ -7400,8 +7447,8 @@ class Game {
 
     // HUD
     this.ui.updateHUD(this.player, this.sky);
-    this.updateStationChip(dt);   // stood at a platform? keep the departures chip current
-    this.ui.updateTracker();
+    if (!this.christmasMode) this.updateStationChip(dt);   // stood at a platform? keep the departures chip current
+    if (!this.christmasMode) this.ui.updateTracker();
     this.ui.minimapTimer -= dt;
     if (this.ui.minimapTimer <= 0) {
       this.ui.minimapTimer = 0.6;
@@ -7425,7 +7472,7 @@ class Game {
     }
 
     // heartbeat to t' parish ledger (fire-an'-forget, ~1/min)
-    if (this.state !== 'title') {
+    if (!this.christmasMode && this.state !== 'title') {
       this.pingTimer = (this.pingTimer ?? 5) - dt;
       if (this.pingTimer <= 0) {
         this.pingTimer = 60;
@@ -7607,7 +7654,7 @@ window.game = new Game();
 // PWA: register the offline shell (sw.js is emitted at build — dev has no sw.js and
 // must never cache, so this is prod-only). Failures are non-fatal: the game runs
 // exactly as before, just without offline install.
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && 'serviceWorker' in navigator && !window.game.christmasMode) {
   addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }
 
@@ -7617,7 +7664,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 try {
   const installed = matchMedia('(display-mode: standalone)').matches
     || matchMedia('(display-mode: fullscreen)').matches;
-  if (/\bSilk\b/.test(navigator.userAgent) && !installed && !localStorage.getItem('moorcraft-install-nudge')) {
+  if (!window.game.christmasMode && /\bSilk\b/.test(navigator.userAgent) && !installed && !localStorage.getItem('moorcraft-install-nudge')) {
     localStorage.setItem('moorcraft-install-nudge', '1');
     const n = document.createElement('div');
     n.id = 'install-nudge';

@@ -1,8 +1,8 @@
 // src/christmasExpress.js — Public "Moorstead Christmas Express" Solo Adventure (c.1900 Yorkshire Moors).
-// 100% client-side solo experience (scales to 100,000+ visitors with zero server/LLM load):
+// Transient solo experience, with no multiplayer or village brain dependency.
 //   • Start on snowy Pickering Platform beside Old Father Christmas & waiting N.E.R. No. 1275.
 //   • The train NEVER leaves without you — board when ready, ride across the snowy Yorkshire moors,
-//     and step off at Levisham, Moorstead, and Goathland to recover 3 Yuletide Mail Parcels while
+//     and step off at Levisham, Goathland, and Grosmont to recover 3 Yuletide Mail Parcels while
 //     N.E.R. No. 1275 waits patiently at every platform until you climb back aboard!
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
@@ -361,7 +361,7 @@ export class ChristmasExpressController {
     this.session = session;
     this.active = true;
     this.found = new Set();
-    this.steppedOffAt = new Set();
+    this.departuresConfirmed = new Set();
     this.completed = false;
     this.carolsMuted = false;
     this.root = new THREE.Group();
@@ -394,7 +394,7 @@ export class ChristmasExpressController {
     this.legCruiseV = 16.0;
     this.legTotalDist = 490;
     this.trainMode = 'dwell';  // 'dwell' (waiting for player!) | 'run' (gliding to next stop)
-    this._arrivedNotice = -1;
+
 
     this._setupWorldProps();
     this._mountHud();
@@ -402,7 +402,7 @@ export class ChristmasExpressController {
 
   // Spiral search for a genuinely open, dry, well-spaced spot clear of ALL buildings,
   // railway tracks, Christmas trees, and other props so NOTHING ever clips!
-  _findOpenSpot(targetX, targetZ, avoidPts = [], minAvoid = 6.5, minRail = 3.8) {
+  _findOpenSpot(targetX, targetZ, avoidPts = [], minAvoid = 6.5, minRail = 3.8, loadedOnly = false) {
     const g = this.game;
     const world = g.world, gen = world.gen, geo = gen.geo;
     const firPts = (geo.villages || []).map(v => v._christmasFir).filter(Boolean);
@@ -419,6 +419,7 @@ export class ChristmasExpressController {
       }
       const sy = gen.height(x, z);
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+        if (loadedOnly && !world.isLoaded(x + dx, z + dz)) return false;
         const hy = gen.height(x + dx, z + dz);
         if (Math.abs(hy - sy) > 2) return false;
         for (let dy = 1; dy <= 5; dy++) {
@@ -437,7 +438,7 @@ export class ChristmasExpressController {
         if (isClear(x, z)) return { x, z, y: gen.height(x, z) + 1 };
       }
     }
-    return { x: bx, z: bz, y: gen.height(bx, bz) + 1 };
+    return loadedOnly ? null : { x: bx, z: bz, y: gen.height(bx, bz) + 1 };
   }
 
   _setupWorldProps() {
@@ -453,7 +454,7 @@ export class ChristmasExpressController {
       const p0 = geo.samplePos(this.trainS);
       const wantX = p0.x - p0.tz * 5.5, wantZ = p0.z + p0.tx * 5.5;
       const fcSpot = this._findOpenSpot(wantX, wantZ, placedPts, 7.0, 4.0);
-      const fc0 = buildFatherChristmas('Press [E] to Talk · Train Waits!');
+      const fc0 = buildFatherChristmas('The train will wait!');
       fc0.position.set(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
       this.root.add(fc0);
       const fcVec = new THREE.Vector3(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
@@ -463,7 +464,7 @@ export class ChristmasExpressController {
       const spSpot = this._findOpenSpot(fcSpot.x - p0.tx * 5.0, fcSpot.z - p0.tz * 5.0, placedPts, 3.8, 3.5);
       this.startSpawn = {
         x: spSpot.x + 0.5, y: spSpot.y + 0.2, z: spSpot.z + 0.5,
-        yaw: Math.atan2(fcSpot.x - spSpot.x, fcSpot.z - spSpot.z),
+        yaw: Math.atan2(spSpot.x - fcSpot.x, spSpot.z - fcSpot.z),
       };
     }
 
@@ -491,7 +492,7 @@ export class ChristmasExpressController {
     if (whitbyIdx >= 0 && whitbyIdx < this.stationS.length) {
       const ws = geo.samplePos(this.stationS[whitbyIdx]);
       const wSpot = this._findOpenSpot(ws.x - ws.tz * 6.0, ws.z + ws.tx * 6.0, placedPts, 7.0, 4.0);
-      const fcW = buildFatherChristmas('Whitby Finale · Press [E]');
+      const fcW = buildFatherChristmas('Welcome to Whitby!');
       fcW.position.set(wSpot.x + 0.5, wSpot.y, wSpot.z + 0.5);
       this.root.add(fcW);
       this.fathers.push({ mesh: fcW, pos: new THREE.Vector3(wSpot.x + 0.5, wSpot.y, wSpot.z + 0.5), where: 'Whitby' });
@@ -504,14 +505,24 @@ export class ChristmasExpressController {
   // Departs smoothly to the next station ONLY when you are aboard and ready.
   stepTrain(dt, geo) {
     const g = this.game;
-    const stepDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
+    // Integrate slow frames in small steps. Stop immediately upon arrival.
+    if (dt > 0.05) {
+      const steps = Math.ceil(Math.min(dt, 0.2) / 0.05);
+      let state;
+      for (let i = 0; i < steps; i++) {
+        state = this.stepTrain(Math.min(dt, 0.2) / steps, geo);
+        if (state.mode === 'dwell') break;
+      }
+      return state;
+    }
+    const stepDt = Math.max(0.001, dt || 0.016);
     const riding = g.state === 'riding';
 
     // If waiting at a station and player is aboard, advance to the next stop on our Pickering -> Whitby route!
-    // If the player already stepped off at this station and climbed back aboard, ALWAYS depart (never trap them!).
+    // An uncollected parcel requires an explicit choice to forward the mail.
     if (this.trainMode === 'dwell' && riding) {
       const hereParcel = this.parcels.find(p => p.stIdx === this.stationIdx);
-      const needsStopHere = hereParcel && !this.found.has(hereParcel.id) && !this.steppedOffAt.has(this.stationIdx);
+      const needsStopHere = hereParcel && !this.found.has(hereParcel.id) && !this.departuresConfirmed.has(this.stationIdx);
       if (!needsStopHere && this.routeCursor < this.routeStops.length - 1) {
         this.routeCursor++;
         this.targetStationIdx = this.routeStops[this.routeCursor];
@@ -521,10 +532,9 @@ export class ChristmasExpressController {
         // Relaxed, atmospheric Victorian steam pace (~15–17 blocks/s) so passengers can soak up the snowy moors!
         this.legCruiseV = 16.0;
         this.trainMode = 'run';
-        this._arrivedNotice = -1;
-        const destName = this.stations[this.targetStationIdx]?.name || 'the next stop';
-        g.ui?.toast(`🚂 <b>All aboard for ${destName}!</b> Press <b>[1] Carriage · [2] Footplate · [3] Sky View</b> to soak up the snowy moors!`, 7000);
-        g.audio?.chime?.(587, 0.14);
+
+        if (this.routeCursor === 1) g.audio?.whistle?.(0.32);
+        else g.audio?.chime?.(587, 0.14);
       }
     }
 
@@ -537,18 +547,6 @@ export class ChristmasExpressController {
         this.trainV = 0;
         this.stationIdx = this.targetStationIdx;
         this.trainMode = 'dwell';
-        const stName = this.stations[this.stationIdx]?.name || 'the station';
-        const pr = this.parcels.find(p => p.stIdx === this.stationIdx && !this.found.has(p.id));
-        if (this._arrivedNotice !== this.stationIdx) {
-          this._arrivedNotice = this.stationIdx;
-          if (pr) {
-            g.ui?.toast(`🚉 <b>Arrived at ${stName}!</b> Press <b>[B]</b> or click <b>Step Off</b> to find the glowing golden parcel — <b>the train will wait for you!</b>`, 9000);
-          } else if (stName === 'Whitby') {
-            g.ui?.toast(`⚓ <b>Welcome to snowy Whitby by the sea!</b> Press <b>[B]</b> to step off and meet <b>Old Father Christmas</b> on the platform!`, 10000);
-          } else {
-            g.ui?.toast(`🚉 <b>Arrived at ${stName}!</b> The Christmas Express rests at the platform.`, 6000);
-          }
-        }
       } else {
         const cruise = this.legCruiseV || 16.0;
         const brakeV = Math.sqrt(rem * 5.2);
@@ -569,175 +567,121 @@ export class ChristmasExpressController {
     };
   }
 
-  // Called when player clicks "Depart to Next Stop" even if they want to keep riding past a stop
-  departNow() {
-    if (this.trainMode === 'run') return;
-    if (this.game.state !== 'riding') this.game.boardNearestTrain?.();
-    if (this.routeCursor < this.routeStops.length - 1) {
-      this.routeCursor++;
-      this.targetStationIdx = this.routeStops[this.routeCursor];
-      this.trainMode = 'run';
-      const destName = this.stations[this.targetStationIdx]?.name || 'the next stop';
-      this.game.ui?.toast(`🚂 Departing for <b>${destName}</b>!`, 5000);
-    }
-  }
-
   _mountHud() {
     if (typeof document === 'undefined') return;
+    const g = this.game;
     const wrap = document.createElement('div');
     wrap.id = 'xmas-express-hud';
-    wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:260;font-family:Georgia,serif;';
-
-    const bar = document.createElement('div');
-    bar.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:7px;align-items:center;background:rgba(16,22,36,0.92);border:2px solid rgba(230,189,90,0.78);border-radius:12px;padding:8px 12px;pointer-events:auto;backdrop-filter:blur(6px);color:#f7ecd2;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,0.45);max-width:96vw;';
-    const mkBtn = (html, fn, primary = false) => {
-      const b = document.createElement('button');
-      b.innerHTML = html;
-      b.style.cssText = primary
-        ? 'background:linear-gradient(180deg,#b8222a,#85141a);color:#fff8e6;border:2px solid #f0c860;border-radius:8px;padding:7px 14px;cursor:pointer;font:700 13px Georgia,serif;box-shadow:0 0 14px rgba(240,200,96,0.4);'
-        : 'background:rgba(142,26,34,0.85);color:#fff7e2;border:1px solid rgba(226,186,86,0.6);border-radius:6px;padding:6px 10px;cursor:pointer;font:600 12px Georgia,serif;';
-      b.addEventListener('click', fn);
-      return b;
+    wrap.hidden = true;
+    wrap.innerHTML = `
+      <div class="express-bar">
+        <span class="express-progress"></span>
+        <button class="express-hop"></button>
+        <button class="express-talk">Father Christmas</button>
+        <button class="express-skip"></button>
+        <button class="express-music" aria-label="Toggle carols"></button>
+      </div>
+      <div class="express-help"></div>
+      <div id="xmas-camera-dock" hidden>
+        <small></small>
+        <div><button data-view="seat"></button><button data-view="driver"></button><button data-view="overhead"></button></div>
+      </div>`;
+    const find = sel => wrap.querySelector(sel);
+    this.hudEl = wrap;
+    this.questPill = find('.express-progress');
+    this.hopBtn = find('.express-hop');
+    this.departBtn = find('.express-skip');
+    this.talkFatherBtn = find('.express-talk');
+    this.musicBtn = find('.express-music');
+    this.help = find('.express-help');
+    this.camDock = find('#xmas-camera-dock');
+    this.camBtns = [...wrap.querySelectorAll('[data-view]')];
+    this.camBtns.forEach(btn => btn.onclick = () => {
+      g.setRideView(btn.dataset.view);
+      this._syncButtons();
+    });
+    this.hopBtn.onclick = () => this._hop();
+    this.departBtn.onclick = () => this._skip();
+    this.talkFatherBtn.onclick = () => this.talkToFatherChristmas();
+    this.musicBtn.onclick = () => {
+      if (!g.audio.ctx || g.audio.ctx.state === 'suspended') this.carolsMuted = false;
+      else this.carolsMuted = !this.carolsMuted;
+      if (this.carolsMuted) g.carolBox?.stop();
+      else g.unlockChristmasAudio();
+      this._syncButtons();
     };
-
-    const g = this.game;
-    this.hopBtn = mkBtn('🚂 Board Christmas Train (FREE!) [B]', () => {
-      if (g.state === 'riding') {
-        if (this.trainMode === 'dwell' && this.trainV <= 0.1) {
-          this.steppedOffAt.add(this.stationIdx);
-          g.dismountTrain?.();
-        } else {
-          const dest = this.stations[this.targetStationIdx]?.name || 'the next station';
-          g.ui?.toast(`🚂 Hold tight! Wait until N.E.R. No. 1275 stops at <b>${dest}</b> before stepping off.`, 4000);
-        }
-      } else {
-        g.boardNearestTrain?.();
-      }
-      this._syncButtons();
-    }, true);
-    bar.appendChild(this.hopBtn);
-
-    this.departBtn = mkBtn('🚂 Continue to Next Stop', () => {
-      this.steppedOffAt.add(this.stationIdx);
-      if (g.state !== 'riding') g.boardNearestTrain?.();
-      this._syncButtons();
-    });
-    this.departBtn.style.display = 'none';
-    bar.appendChild(this.departBtn);
-
-    this.talkFatherBtn = mkBtn('🎄 Talk to Father Christmas [E]', () => this.talkToFatherChristmas(), true);
-    this.talkFatherBtn.style.background = 'linear-gradient(180deg,#1a6b36,#114a24)';
-    bar.appendChild(this.talkFatherBtn);
-
-    this.questPill = document.createElement('span');
-    this.questPill.style.cssText = 'padding:5px 10px;background:rgba(24,78,42,0.92);border:1px solid rgba(226,186,86,0.55);border-radius:6px;font-weight:700;cursor:pointer;';
-    this.questPill.textContent = '🎁 Parcels: 0 / 3 · At Pickering';
-    this.questPill.addEventListener('click', () => this.talkToFatherChristmas());
-    bar.appendChild(this.questPill);
-
-    const musicBtn = mkBtn('🎵 Carols: Soft', () => {
-      this.carolsMuted = !this.carolsMuted;
-      musicBtn.innerHTML = this.carolsMuted ? '🔇 Carols: Off' : '🎵 Carols: Soft';
-      if (this.carolsMuted && g.carolBox) g.carolBox.stop();
-    });
-    bar.appendChild(musicBtn);
-
-    // Prominent bottom-center Camera Switcher Dock — shown whenever aboard N.E.R. No. 1275!
-    const camDock = document.createElement('div');
-    camDock.id = 'xmas-camera-dock';
-    camDock.style.cssText = 'position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;background:rgba(14,20,34,0.92);border:2px solid rgba(240,200,96,0.88);border-radius:14px;padding:9px 14px 10px;pointer-events:auto;backdrop-filter:blur(6px);box-shadow:0 8px 28px rgba(0,0,0,0.55);max-width:96vw;';
-    const camLbl = document.createElement('div');
-    camLbl.style.cssText = 'font:700 11px Georgia,serif;letter-spacing:1.4px;text-transform:uppercase;color:#f5d57a;';
-    camLbl.textContent = '🎥 Switch Camera View — Press 1, 2, or 3 (Mouse to Look Around)';
-    camDock.appendChild(camLbl);
-    const camRow = document.createElement('div');
-    camRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center;';
-    this.camBtns = {};
-    for (const [viewKey, label] of [
-      ['seat',     '1 · 🪑 Cosy Carriage'],
-      ['driver',   '2 · 🚂 Engine Footplate'],
-      ['overhead', '3 · 🦅 Moorland Sky View'],
-    ]) {
-      const cb = document.createElement('button');
-      cb.textContent = label;
-      cb.style.cssText = 'background:rgba(28,38,58,0.9);color:#f7ecd2;border:2px solid rgba(226,186,86,0.55);border-radius:9px;padding:8px 15px;cursor:pointer;font:700 13px Georgia,serif;transition:all 0.15s ease;';
-      cb.addEventListener('click', () => {
-        if (g.state !== 'riding') g.boardNearestTrain?.();
-        g.setRideView?.(viewKey);
-        this._syncButtons();
-      });
-      camRow.appendChild(cb);
-      this.camBtns[viewKey] = cb;
-    }
-    camDock.appendChild(camRow);
-    wrap.appendChild(camDock);
-    this.camDock = camDock;
-
-    this._onKey = (e) => {
-      if (!this.active || e.repeat) return;
-      const tag = document.activeElement?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.code === 'Escape' && this.cardEl) {
-        e.preventDefault();
-        this.cardEl.remove(); this.cardEl = null;
-        if (g.state === 'paused') g.state = 'playing';
-        g.ui?.show?.(null);
-        if (!g.touch?.active) g.lockPointer?.();
+    this._onKey = e => {
+      if (!this.active || e.repeat || g.state === 'loading') return;
+      if (this.cardEl) {
+        if (e.code === 'Escape') this._closeCard();
         return;
       }
-      if (e.code === 'KeyB') {
-        e.preventDefault();
-        if (g.state === 'riding') {
-          if (this.trainMode === 'dwell' && this.trainV <= 0.1) this.steppedOffAt.add(this.stationIdx);
-          g.dismountTrain?.();
-        } else {
-          g.boardNearestTrain?.();
-        }
-        this._syncButtons();
-      } else if (e.code === 'KeyE') {
-        e.preventDefault();
-        this.talkToFatherChristmas();
-      }
+      if (e.code === 'KeyB') this._hop();
+      else if (e.code === 'KeyE') this.talkToFatherChristmas();
+      else return;
+      e.preventDefault();
     };
     window.addEventListener('keydown', this._onKey);
-
-    wrap.appendChild(bar);
     document.body.appendChild(wrap);
-    this.hudEl = wrap;
+  }
+
+  get atWhitby() {
+    return this.trainMode === 'dwell' && this.stations[this.stationIdx]?.name === 'Whitby';
+  }
+
+  get hereParcel() {
+    return this.parcels.find(pr => pr.stIdx === this.stationIdx && !this.found.has(pr.id));
+  }
+
+  _hop() {
+    if (this.trainMode !== 'dwell' || this.game.state === 'loading') return;
+    if (this.game.state === 'riding') this.game.dismountTrain();
+    else if (this.atWhitby) this.talkToFatherChristmas();
+    else if (this.hereParcel) this._skip();
+    else this.game.boardNearestTrain();
+    this._syncButtons();
+  }
+
+  _skip() {
+    if (!this.hereParcel || this.trainMode !== 'dwell') return;
+    const next = this.stations[this.routeStops[this.routeCursor + 1]].name;
+    this._card('Leave this parcel?', 'The stationmaster can forward it for you. You’ll still get a Christmas postcard in Whitby.',
+      'Stay here', 'Depart for ' + next, () => {
+        this.departuresConfirmed.add(this.stationIdx);
+        if (this.game.state !== 'riding') this.game.boardNearestTrain();
+      });
   }
 
   _syncButtons() {
     if (!this.hopBtn) return;
-    const riding = this.game.state === 'riding';
-    const stName = this.stations[this.stationIdx]?.name || 'Station';
-    const nextName = this.stations[this.targetStationIdx]?.name || stName;
-    const moving = this.trainMode === 'run' || this.trainV > 0.1;
-    let etaText = '';
-    if (moving) {
-      const destS = this.stationS[this.targetStationIdx] || this.trainS;
-      const rem = Math.max(0, destS - this.trainS);
-      const sec = Math.max(1, Math.ceil(rem / Math.max(6, this.trainV || this.legCruiseV || 22)));
-      etaText = ` · ~${sec}s`;
-    }
-    if (riding) {
-      this.hopBtn.innerHTML = moving
-        ? `🚂 Gliding to ${nextName}${etaText}`
-        : `🚉 Step Off at ${stName} [B]`;
-      this.hopBtn.disabled = moving;
-      this.hopBtn.style.opacity = moving ? '0.82' : '1';
-      this.hopBtn.style.cursor = moving ? 'default' : 'pointer';
-    } else {
-      this.hopBtn.innerHTML = `🚂 Board Train & Depart (FREE!) [B]`;
-      this.hopBtn.disabled = false;
-      this.hopBtn.style.opacity = '1';
-      this.hopBtn.style.cursor = 'pointer';
-    }
-    const statusLoc = moving ? `En route → ${nextName}${etaText}` : `Waiting at ${stName}`;
+    const g = this.game;
+    const touch = g.touch?.active;
+    const riding = g.state === 'riding';
+    const moving = this.trainMode === 'run';
+    const stName = this.stations[this.stationIdx]?.name;
+    const nextName = this.stations[this.targetStationIdx]?.name;
+    const label = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+    const hereP = this.hereParcel;
+    const p = g.player.pos;
+    const sp = !riding && g.world.gen.geo.samplePos(this.trainS);
+    const far = sp && Math.hypot(p.x - sp.x, p.z - sp.z) > 18;
+    const action = riding ? 'Step off' : this.atWhitby ? 'Meet Father Christmas'
+      : far ? 'Return to train' : 'Board train';
+    this.hopBtn.hidden = moving;
+    label(this.hopBtn, action + (touch ? '' : ' [B]'));
+    this.talkFatherBtn.hidden = riding || this.atWhitby || this.routeCursor !== 0;
+    label(this.talkFatherBtn, 'Father Christmas' + (touch ? '' : ' [E]'));
+    this.departBtn.hidden = !riding || moving || !hereP;
+    if (!this.departBtn.hidden) label(this.departBtn, 'Depart for ' + this.stations[this.routeStops[this.routeCursor + 1]].name);
+    const secs = Math.max(1, Math.ceil((this.stationS[this.targetStationIdx] - this.trainS) / this.legCruiseV));
+    const statusLoc = moving ? '→ ' + nextName + ' · ~' + secs + 's' : stName;
+    const music = this.carolsMuted || !g.audio.ctx || g.audio.ctx.state === 'suspended' ? 'Off'
+      : g.carolBox?.inst ? 'On' : 'Loading…';
+    label(this.musicBtn, '♫ ' + music);
+    this.musicBtn.setAttribute('aria-pressed', String(music !== 'Off'));
     // Live compass + distance guide when on foot at a station with an uncollected parcel!
     let parcelGuide = '';
-    const hereP = this.parcels.find(pr => pr.stIdx === this.stationIdx && !this.found.has(pr.id));
-    if (!riding && hereP && this.game.player?.pos) {
-      const p = this.game.player.pos;
+    if (!riding && hereP) {
       const dx = hereP.pos.x - p.x, dz = hereP.pos.z - p.z;
       const dist = Math.round(Math.hypot(dx, dz));
       const worldAng = Math.atan2(dx, dz);
@@ -750,95 +694,68 @@ export class ChristmasExpressController {
       const arrow = arrows[((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8];
       parcelGuide = ` · ${arrow} Parcel ${dist}m`;
     }
-    this.questPill.textContent = `🎁 Parcels: ${this.found.size} / ${this.parcels.length} · ${statusLoc}${parcelGuide}`;
-    if (this.departBtn) {
-      const canSkip = riding && !moving && hereP && this.routeCursor < this.routeStops.length - 1;
-      this.departBtn.style.display = canSkip ? 'inline-block' : 'none';
-      if (canSkip) {
-        const nextStopName = this.stations[this.routeStops[this.routeCursor + 1]]?.name || 'Next Stop';
-        this.departBtn.textContent = `🚂 Depart for ${nextStopName}`;
-      }
+    label(this.questPill, '🎁 ' + this.found.size + '/3 · ' + statusLoc + parcelGuide);
+    this.camDock.hidden = !riding;
+    const compact = touch || window.innerWidth < 700;
+    const views = compact ? ['Carriage', 'Engine', 'Sky'] : ['1 · Cosy Carriage', '2 · Engine Footplate', '3 · Moorland Sky View'];
+    this.camBtns.forEach((btn, i) => {
+      label(btn, views[i]);
+      btn.setAttribute('aria-pressed', String(btn.dataset.view === g.rideView));
+    });
+    const cameraHint = g.rideView === 'overhead' ? 'Sky view follows the train' :
+      touch ? 'Swipe to look around' : 'Drag to look around · Choose a view or press 1, 2, 3';
+    label(this.camDock.querySelector('small'), cameraHint);
+    let hint = '';
+    if (riding && !moving) hint = this.atWhitby ? 'Step off for your postcard' : 'Step off to find the parcel. The train will wait.';
+    if (!riding && !this.completed) {
+      if (this.routeCursor === 0) hint = touch ? 'Left stick to walk · Swipe on the right to look' :
+        'WASD to walk · Click to look around · Esc frees the cursor';
+      else if (this.atWhitby) hint = 'Meet Father Christmas for your postcard';
+      else if (hereP) hint = 'Walk to the golden beacon. The train will wait.';
+      else hint = 'Parcel collected! Board for ' + this.stations[this.routeStops[this.routeCursor + 1]].name;
     }
-    if (this.camDock) {
-      this.camDock.style.display = riding ? 'flex' : 'none';
-      const curView = this.game.rideView || 'seat';
-      for (const [k, btn] of Object.entries(this.camBtns || {})) {
-        const active = k === curView;
-        btn.style.background = active ? 'linear-gradient(180deg,#b8222a,#85141a)' : 'rgba(28,38,58,0.92)';
-        btn.style.borderColor = active ? '#ffe282' : 'rgba(226,186,86,0.45)';
-        btn.style.boxShadow = active ? '0 0 14px rgba(255,226,130,0.55)' : 'none';
-        btn.style.color = active ? '#fffdf4' : '#e6d7b8';
-      }
-    }
+    label(this.help, hint);
+    this.help.hidden = !hint;
+  }
+
+  _closeCard() {
+    this.cardEl?.remove();
+    this.cardEl = null;
+    this._syncButtons();
+  }
+
+  _card(title, body, close, action, onAction, gold = false) {
+    if (this.cardEl) return;
+    const card = document.createElement('dialog');
+    card.className = 'express-dialog' + (gold ? ' express-gold' : '');
+    card.innerHTML = `<small>North Eastern Railway · 1900</small><h2>${title}</h2>
+      <p>${body}</p><button class="express-close">${close}</button>
+      <button class="express-action">${action}</button>`;
+    card.querySelector('.express-close').onclick = () => this._closeCard();
+    card.querySelector('.express-action').onclick = () => { this._closeCard(); onAction(); };
+    card.oncancel = e => { e.preventDefault(); this._closeCard(); };
+    document.body.appendChild(card);
+    this.cardEl = card;
+    this.game.clearKeys();
+    document.exitPointerLock?.();
+    card.showModal();
   }
 
   talkToFatherChristmas() {
-    if (this.completed) { this._showPostcard(); return; }
-    if (this.found.size >= this.parcels.length) {
+    if (this.cardEl || this.game.state === 'loading') return;
+    if (this.atWhitby && this.game.state === 'playing') {
       this.completed = true;
-      this._showPostcard();
+      const gold = this.found.size === this.parcels.length;
+      const message = gold ? '<b>★ All three parcels delivered! ★</b><br>Every present is here in time for Christmas morning.'
+        : 'The stationmaster sent the remaining mail ahead. Every parcel reached Whitby in time for Christmas!';
+      this._card('Happy Christmas from Moorstead', message +
+        '<br><br>Thank you for riding No. 1275 across the snowy Yorkshire Moors.<br><br><em>Love from James (45) and Henry (9)</em>',
+        'Explore Whitby', 'Ride again', () => this.game.startChristmasExpress(), gold);
       return;
     }
-    if (this.cardEl || typeof document === 'undefined') return;
-    this.game.ui?.show?.(null);
-    const nextP = this.parcels.find(p => !this.found.has(p.id));
-    const card = document.createElement('div');
-    card.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;background:rgba(8,14,24,0.68);backdrop-filter:blur(4px);font-family:Georgia,serif;';
-    card.innerHTML = `
-      <div style="max-width:520px;margin:16px;padding:26px 28px;background:#fcf6e6;color:#231712;border:4px solid #185c30;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,0.65);text-align:center;">
-        <div style="font-size:13px;letter-spacing:2px;color:#185c30;font-weight:700;text-transform:uppercase;">🎄 Old Father Christmas · Moorstead Christmas Express</div>
-        <h3 style="margin:10px 0 8px;font-size:26px;color:#8e1820;">“Ho ho! A Merry Christmastide to thee!”</h3>
-        <p style="font-size:16px;line-height:1.55;margin:0 0 16px;">
-          “Welcome to the snowy Yorkshire Moors! Climb aboard <b>N.E.R. No. 1275</b> whenever you’re ready — <b>she’s free for every soul tonight and will NEVER leave without you!</b><br/><br/>
-          Three Yuletide Mail parcels slipped onto the snow along the line at <b>Levisham</b>, <b>Goathland</b>, and <b>Grosmont</b> — bring them all the way to me at snowy <b>Whitby</b> by the sea!
-          ${nextP ? `Your next parcel awaits at <b>${nextP.stName}</b> — look for the glowing golden lantern beacon!` : ''}”
-        </p>
-        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-          <button id="fc-board" style="background:#8e1820;color:#fff7e2;border:2px solid #d4a63a;border-radius:8px;padding:10px 20px;font:700 14px Georgia,serif;cursor:pointer;">🚂 Board Train & Depart (Free)</button>
-          <button id="fc-close" style="background:#185c30;color:#fff7e2;border:2px solid #d4a63a;border-radius:8px;padding:10px 18px;font:700 14px Georgia,serif;cursor:pointer;">Explore Platform</button>
-        </div>
-      </div>`;
-    document.body.appendChild(card);
-    this.cardEl = card;
-    document.exitPointerLock?.();
-    card.querySelector('#fc-close')?.addEventListener('click', () => {
-      card.remove(); this.cardEl = null;
-      if (this.game.state === 'paused') this.game.state = 'playing';
-      this.game.ui?.show?.(null);
-      if (!this.game.touch?.active) this.game.lockPointer?.();
-    });
-    card.querySelector('#fc-board')?.addEventListener('click', () => {
-      card.remove(); this.cardEl = null;
-      this.game.boardNearestTrain?.();
-      this._syncButtons();
-    });
-  }
-
-  _showPostcard() {
-    if (this.cardEl || typeof document === 'undefined') return;
-    this.game.ui?.show?.(null);
-    const card = document.createElement('div');
-    card.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;background:rgba(8,14,24,0.74);backdrop-filter:blur(4px);font-family:Georgia,serif;';
-    card.innerHTML = `
-      <div style="max-width:520px;margin:16px;padding:28px 30px;background:#fcf5e4;color:#231712;border:4px solid #8e1820;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,0.65);text-align:center;">
-        <div style="font-size:13px;letter-spacing:2px;color:#185c30;font-weight:700;text-transform:uppercase;">North Eastern Railway · c. 1900</div>
-        <h2 style="margin:10px 0 6px;font-size:30px;color:#185c30;">Happy Christmas from Moorstead</h2>
-        <div style="width:160px;height:2px;margin:10px auto 14px;background:linear-gradient(90deg,transparent,#c99a32,transparent);"></div>
-        <p style="font-size:16px;line-height:1.5;margin:0 0 14px;">
-          You rode <b>N.E.R. No. 1275</b> all the way across the snowy Yorkshire Moors from <b>Pickering</b> through <b>Levisham</b>, <b>Goathland</b>, and <b>Grosmont</b> to <b>Whitby</b> by the sea, delivering all three Yuletide Mail parcels to Old Father Christmas!
-        </p>
-        <p style="font-size:16px;font-style:italic;color:#6e3a20;margin:0 0 20px;">Love from James (45) and Henry (9)</p>
-        <button id="xmas-card-close" style="background:#8e1820;color:#fff7e2;border:2px solid #d4a63a;border-radius:8px;padding:9px 20px;font:700 14px Georgia,serif;cursor:pointer;">Keep Riding &amp; Exploring</button>
-      </div>`;
-    document.body.appendChild(card);
-    this.cardEl = card;
-    document.exitPointerLock?.();
-    card.querySelector('#xmas-card-close')?.addEventListener('click', () => {
-      card.remove(); this.cardEl = null;
-      if (this.game.state === 'paused') this.game.state = 'playing';
-      this.game.ui?.show?.(null);
-      if (!this.game.touch?.active) this.game.lockPointer?.();
-    });
+    if (this.game.state !== 'playing' || this.routeCursor !== 0) return;
+    this._card('Old Father Christmas', '“Three parcels slipped onto the snow at Levisham, Goathland and Grosmont. Look for a golden beacon at each stop. I’ll meet you in Whitby!”',
+      'Explore platform', 'Board train', () => this._hop());
   }
 
   update(dt) {
@@ -857,32 +774,21 @@ export class ChristmasExpressController {
       // a generated tree, station shed, or roof — and snap it cleanly onto open snow beside the platform!
       if (!pr._verifiedLoaded && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 42 && g.world?.gen?.geo) {
         const cx = Math.floor(pr.pos.x), cz = Math.floor(pr.pos.z);
-        const gy = g.world.gen.height(cx, cz);
-        let blocked = false;
-        for (let dy = 1; dy <= 5; dy++) {
-          if (g.world.getBlock(cx, gy + dy, cz) !== B.AIR) { blocked = true; break; }
-        }
-        if (blocked) {
-          const sp = g.world.gen.geo.samplePos(this.stationS[pr.stIdx]);
-          const open = this._findOpenSpot(sp.x - sp.tz * 6.5, sp.z + sp.tx * 6.5, [], 6.5, 4.0);
-          pr.pos.set(open.x + 0.5, open.y, open.z + 0.5);
-          pr.baseY = open.y;
-          pr.mesh.position.set(pr.pos.x, pr.baseY, pr.pos.z);
-        }
+        if (!g.world.isLoaded(cx, cz) || this._t < (pr.retryAt || 0)) continue;
+        const open = this._findOpenSpot(cx, cz, [], 6.5, 4.0, true);
+        if (!open) { pr.retryAt = this._t + 0.5; continue; }
+        pr.pos.set(open.x + 0.5, open.y, open.z + 0.5);
+        pr.baseY = open.y;
+        pr.mesh.position.copy(pr.pos);
         pr._verifiedLoaded = true;
       }
       pr.mesh.position.y = pr.baseY + Math.sin(this._t * 2.4 + pr.pos.x) * 0.14;
       pr.mesh.rotation.y += dt * 0.9;
-      if (g.state !== 'riding' && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 3.2 && Math.abs(p.y - pr.pos.y) < 4.0) {
+      if (pr._verifiedLoaded && this.stationIdx === pr.stIdx && g.state === 'playing' && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 3.2 && Math.abs(p.y - pr.pos.y) < 4.0) {
         this.found.add(pr.id);
         pr.mesh.visible = false;
         g.audio?.chime?.(784, 0.20);
-        if (this.found.size >= this.parcels.length) {
-          g.ui?.toast(`🔔 Found <b>${pr.label}</b> (3/3)! Climb back aboard <b>[B]</b> to ride on to snowy <b>Whitby</b> by the sea and meet Old Father Christmas!`, 9000);
-        } else {
-          const nextP = this.parcels.find(x => !this.found.has(x.id));
-          g.ui?.toast(`🎁 Found <b>${pr.label}</b> (${this.found.size}/3)! Climb back aboard <b>[B]</b> to ride on to <b>${nextP?.stName || 'the next stop'}</b>!`, 8000);
-        }
+        this._syncButtons();
       }
     }
 
@@ -903,10 +809,9 @@ export class ChristmasExpressController {
       fc.mesh.rotation.y = Math.atan2(p.x - fc.pos.x, p.z - fc.pos.z);
       const fm = fc.mesh.userData.fatherModel;
       if (fm && fm.arms && fm.arms[0]) fm.arms[0].rotation.x = -0.55 - Math.sin(this._t * 3.0) * 0.22;
-      if (!this.completed && this.found.size >= this.parcels.length &&
-          g.state !== 'riding' && Math.hypot(p.x - fc.pos.x, p.z - fc.pos.z) < 4.2) {
-        this.completed = true;
-        this._showPostcard();
+      if (!this.completed && this.atWhitby && fc.where === 'Whitby' &&
+          g.state === 'playing' && Math.hypot(p.x - fc.pos.x, p.z - fc.pos.z) < 4.2) {
+        this.talkToFatherChristmas();
       }
     }
   }

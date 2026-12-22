@@ -22,6 +22,11 @@
   ],
   "rewrites": [
     {
+      "source": "/",
+      "has": [{ "type": "query", "key": "christmas" }],
+      "destination": "/christmas.html"
+    },
+    {
       "source": "/freeplay",
       "destination": "/freeplay/index.html"
     },

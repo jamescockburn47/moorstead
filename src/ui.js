@@ -342,6 +342,26 @@ export class UI {
     return e;
   }
 
+  showChristmasLanding() {
+    const panel = document.createElement('main');
+    panel.className = 'express-ticket';
+    panel.innerHTML = `
+      <div class="express-art" aria-hidden="true"></div>
+      <div class="express-copy">
+        <small>Yorkshire · Christmas Eve 1900</small>
+        <h1>Moorstead<br>Christmas Express</h1>
+        <p>Ride the steam train from Pickering to Whitby. Find three lost parcels for Father Christmas, or just enjoy the snowy moors.</p>
+        <div class="express-start"></div>
+        <p>Free · About 5 minutes · No sign-up</p>
+        <em>Made by James (45) and Henry (9)</em>
+        <a href="/">Explore the full game</a>
+      </div>`;
+    this.btnChristmasExpress.textContent = 'Start the Christmas Express';
+    panel.querySelector('.express-start').append(this.btnChristmasExpress);
+    this.titleScreen.classList.add('express-landing');
+    this.titleScreen.replaceChildren(panel);
+  }
+
   buildDOM() {
     const body = document.body;
 
@@ -473,7 +493,7 @@ export class UI {
     this.el('h1', 'title', brandRow, 'Moorstead');
     const freeplayEntry = this.el('a', 'freeplay-entry', brandRow, 'Free Play &mdash; Henry &amp; James');
     freeplayEntry.href = '/freeplay';
-    this.el('div', 'title-credit', titleBrand, '&#x1F6E0;&#xFE0F; Co-developed &amp; playtested by <b>Henry (8)</b> &amp; <b>James (12)</b>');
+    this.el('div', 'title-credit', titleBrand, '&#x1F6E0;&#xFE0F; Co-developed &amp; playtested by <b>Henry (9)</b> &amp; <b>James (45)</b>');
 
     const titleLinks = this.el('div', 'title-links', this.titleScreen);
     this.whatsNewBtn = this.el('button', 'about-btn whatsnew-btn', titleLinks, '&#x2726; What&rsquo;s New');

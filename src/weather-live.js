@@ -68,7 +68,8 @@ async function fetchWeather() {
 // Kick off the polling loop. Safe to call once at startup; harmless at the title.
 export function startLiveWeather() {
   fetchWeather();
-  setInterval(fetchWeather, TTL);
+  const timer = setInterval(fetchWeather, TTL);
+  return () => clearInterval(timer);
 }
 
 // Latest mapped weather, or null if we've no live sample yet.

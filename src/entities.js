@@ -2746,7 +2746,7 @@ export class Entities {
             const msg = mob.type === 'barghest'
               ? '🐺 <b>Beware the Barghest!</b> Its red eyes circle out on the snowy moor — keep to the lantern-lit paths!'
               : '👁️ <b>Beware the Boggart!</b> Something stirs beyond the drystone walls in the dark snow…';
-            this.game.ui?.toast(msg, 7500);
+            this.game.ui?.toast(msg, 7500, 'folklore');
           }
         }
       } else if (t.hostile && distP < (t.boss ? 40 : 28) && !player.dead && !player.creative) {

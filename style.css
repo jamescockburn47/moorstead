@@ -1204,3 +1204,82 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 }
 .mc-base-btn:hover { background: linear-gradient(180deg, #743528, #50231a) !important; }
 .death-base-tip { color: #f2dca0; margin-bottom: 10px; max-width: 440px; text-align: center; }
+
+/* Christmas Express. The ticket replaces the ordinary title only for a direct visit. */
+#title-screen.express-landing {
+  display: flex; flex-direction: column; overflow: auto; align-items: center; justify-content: flex-start;
+  background: radial-gradient(ellipse at top, #214456, #081624 80%);
+  padding: max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
+}
+#title-screen.express-landing.hidden { display: none; }
+.express-ticket {
+  margin: auto; width: min(100%, 520px); flex: none; border: 1px solid #c4a368;
+  border-radius: 14px; overflow: hidden; text-align: center; color: #fff3d8;
+  background: #0e292b; box-shadow: 0 20px 65px #020a1355;
+}
+.express-art { background: url('/express.png') center/cover; aspect-ratio: 1200/630; }
+.express-copy { padding: 20px clamp(16px, 5vw, 44px); }
+.express-copy small, .express-dialog small { letter-spacing: 2px; text-transform: uppercase; font: bold 11px Georgia,serif; }
+.express-copy small { color: #f2ca84; }
+.express-copy h1 { font: 500 clamp(30px,5vh,43px)/1.04 Georgia,serif; margin: 10px auto; }
+.express-copy p { font: 16px/1.4 Georgia,serif; margin: 12px auto; }
+.express-copy p:last-of-type { font-size: 14px; color: #f5d699; }
+.express-copy a { display:block; color:#cbdedf; margin: 14px auto 0; font-size:14px; }
+#title-screen .express-start button.mc { font:bold 17px Georgia,serif; text-transform:none; letter-spacing:0; padding:14px 6px; border-radius:7px; }
+@media (max-height: 680px) {
+  .express-art { height: 24vh; width: 100%; background-position: 50% 68%; }
+  .express-copy { padding-block: 12px; }
+}
+@media (orientation:landscape) and (max-height:500px) {
+  .express-ticket { display:grid; grid-template-columns: 40% 60%; width:min(100%,800px); }
+  .express-art {height:100%; aspect-ratio:auto; background-position: 30% center;}
+  .express-copy { padding-inline:12px; }
+  .express-copy p,.express-copy h1,.express-copy a { margin:6px auto; }
+}
+.christmas-game #hud > :not(#toasts),
+.christmas-game .touch-hud > :not(.touch-zone):not([data-touch="jump"]),
+.christmas-game #toasts > :not(.toast-folklore):not(.update-toast) { display:none !important; }
+.christmas-game #toasts { top: 30%; left: 12px; width: min(80vw,300px); pointer-events:none; }
+#xmas-express-hud { position:fixed; inset:0; z-index:260; pointer-events:none; color:#fff4d6; font: bold 15px Georgia,serif; }
+.express-bar, #xmas-camera-dock, .express-help {
+  border:1px solid #d7b673;
+  background:#0c2029ed; border-radius:12px; text-align:center; padding:6px; width:max-content;
+  max-width:calc(100% - 18px - env(safe-area-inset-right) - env(safe-area-inset-left));
+}
+.express-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:6px; }
+.express-progress { padding: 0 6px; }
+.express-help { font-weight:400; padding:7px 12px; }
+#xmas-camera-dock { position:absolute; left:50%; transform:translateX(-50%); bottom:max(12px,env(safe-area-inset-bottom)); }
+#xmas-camera-dock small { display:block; margin:0 0 6px; font-weight:400; }
+#xmas-camera-dock > div { display:flex; gap:5px; }
+#xmas-express-hud [hidden] { display:none; }
+#xmas-express-hud button, .express-dialog button {
+  pointer-events:auto; cursor:pointer; border:1px solid #ba995f; border-radius:7px; min-height:44px;
+  padding:6px 13px; font:bold 15px Georgia,serif; color:#fff8e6; background:#175043; touch-action:manipulation;
+}
+#xmas-express-hud .express-hop, #xmas-camera-dock button[aria-pressed=true], .express-dialog .express-action { background:#98202a; border-color:#ffda86; }
+#xmas-express-hud .express-music, #xmas-express-hud .express-skip { background:#1b3240; }
+#xmas-express-hud button:hover, .express-dialog button:hover { filter:brightness(1.24); }
+.express-dialog {
+  width:min(92vw,470px); max-height:88dvh; overflow:auto; padding:clamp(16px,4vw,32px);
+  background:#fff5dd; color:#25312c; border:4px double #8c2933; border-radius:14px;
+  text-align:center; font:17px/1.5 Georgia,serif; margin:auto;
+}
+.express-dialog::backdrop { background:#00121fc4; }
+.express-dialog h2 { margin:10px 0; line-height:1.1; color:#124e3d; }
+.express-dialog button { margin:4px; }
+.express-dialog.express-gold { background:linear-gradient(120deg,#fbe6a8,#fffae8,#f9dd8a); border-color:#a37319; }
+@media (max-width: 760px), (pointer:coarse) {
+  #xmas-express-hud { font-size:14px; }
+  #xmas-express-hud button { font-size:14px; padding:4px 9px; }
+  .express-bar { gap:4px; padding:5px; }
+}
+@media (max-width: 610px) {
+  .express-progress { flex-basis:100%; padding:3px 0; }
+  #xmas-express-hud button { font-size:13px; padding-inline:7px; }
+}
+
+/* Keep help below the actual bar even with wrapped labels or a narrow screen. */
+#xmas-express-hud { display:flex; flex-direction:column; align-items:center; gap:6px; padding-top:max(9px,env(safe-area-inset-top)); }
+#xmas-express-hud[hidden] { display:none; }
+.christmas-game .touch-hud:has(.touch-move[hidden]) .touch-look { width:100%; height:100%; }

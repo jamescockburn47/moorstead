@@ -1,3 +1,4 @@
+import { expressArt } from './scripts/express-art.mjs';
 import { defineConfig } from 'vite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -95,7 +96,18 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(APP_VERSION),
   },
-  plugins: [emitVersionJson(), emitServiceWorker()],
+  plugins: [emitVersionJson(), emitServiceWorker(), {
+    name: 'express-poster',
+    configureServer(server) {
+      server.middlewares.use('/express.png', (_, res) => {
+        res.setHeader('Content-Type', 'image/png');
+        res.end(expressArt());
+      });
+    },
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'express.png', source: expressArt() });
+    },
+  }],
   server: {
     // honour an assigned port (preview harness sets PORT); default stays 5173
     port: Number(process.env.PORT) || 5173,
@@ -118,6 +130,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        christmas: fileURLToPath(new URL('./christmas.html', import.meta.url)),
         freeplay: fileURLToPath(new URL('./freeplay/index.html', import.meta.url)),
       },
       output: {
