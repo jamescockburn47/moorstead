@@ -1429,7 +1429,7 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   background:linear-gradient(110deg,#efdab2,#fff5db 44%,#f6e6bf);
   color:#202629; font:18px/1.32 Georgia,serif;
 }
-.tour-art svg { display:block; width:100%; box-shadow:0 0 0 1px #876548; }
+.tour-art svg, .tour-art img { display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:cover; border:2px solid #b5893d; border-radius:3px; box-shadow:0 3px 12px #09131d55; box-sizing:border-box; }
 .tour-story small { display:block; font:bold 11px/1.18 Georgia,serif; letter-spacing:1px; text-transform:uppercase; color:#873623; }
 .tour-story strong { display:block; font-size:25px; color:#183b3d; margin:5px 0; line-height:1.05; }
 .tour-nav { display:grid; gap:9px; }
@@ -1467,16 +1467,16 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 .m-level { display:flex; justify-content:center; gap:4px; margin:0 0 7px; }
 .merrills .m-level button, .draughts .m-level button { flex:1; max-width:100px; font-size:14px; min-height:34px; margin:0; padding:4px; border-color:#9f773d; color:#174637; background:#faefd5; }
 .merrills .m-level button[aria-pressed=true], .draughts .m-level button[aria-pressed=true] { color:#fff7e6; background:#154c40; box-shadow:inset 0 0 0 2px #efcd85; }
-.express-dialog.draughts { display:grid; grid-template-columns:235px minmax(240px,360px); gap:16px; max-width:650px; align-items:center; }
-.d-board { display:grid; grid-template-columns:repeat(8,1fr); aspect-ratio:1; width:100%; border:4px solid #5c381c; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px #07121966; }
-.d-sq { position:relative; display:flex; align-items:center; justify-content:center; padding:0; margin:0; border:none; border-radius:0; min-height:0; }
-.d-sq.light { background:#f2e1be; }
-.d-sq.dark { background:#2b4736; cursor:pointer; }
-.d-sq.dark.movable { box-shadow:inset 0 0 0 2px #f0c860; }
-.d-sq.dark.selected { background:#456c4c; box-shadow:inset 0 0 0 3px #ffe285; }
-.d-sq.dark.target { background:#597f4a; }
-.d-sq.dark.target::after { content:''; width:34%; height:34%; border-radius:50%; background:#ffe485cc; }
-.d-piece { display:flex; align-items:center; justify-content:center; width:74%; height:74%; border-radius:50%; font:bold 15px/1 Georgia,serif; font-style:normal; box-shadow:0 2px 4px #0007, inset 0 2px 2px #fff5; }
+.express-dialog.draughts { display:grid; grid-template-columns:minmax(185px,225px) minmax(0,1fr); gap:14px; width:min(94vw,680px); max-width:680px; max-height:94dvh; padding:14px; box-sizing:border-box; align-items:center; }
+.d-board { display:grid; grid-template-columns:repeat(8,1fr); grid-template-rows:repeat(8,1fr); aspect-ratio:1; width:min(100%,76dvh); margin:0 auto; border:4px solid #5c381c; border-radius:4px; overflow:hidden; box-shadow:0 6px 20px #07121966; box-sizing:border-box; }
+.draughts .d-board .d-sq { position:relative; display:flex; align-items:center; justify-content:center; width:100%; height:100%; min-width:0; min-height:0; padding:0; margin:0; border:0; border-radius:0; box-sizing:border-box; }
+.draughts .d-board .d-sq.light { background:#f2e1be; }
+.draughts .d-board .d-sq.dark { background:#2b4736; cursor:pointer; }
+.draughts .d-board .d-sq.dark.movable { box-shadow:inset 0 0 0 2px #f0c860; }
+.draughts .d-board .d-sq.dark.selected { background:#456c4c; box-shadow:inset 0 0 0 3px #ffe285; }
+.draughts .d-board .d-sq.dark.target { background:#597f4a; }
+.draughts .d-board .d-sq.dark.target::after { content:''; width:34%; height:34%; border-radius:50%; background:#ffe485cc; }
+.d-piece { display:flex; align-items:center; justify-content:center; width:76%; height:76%; border-radius:50%; font:bold 14px/1 Georgia,serif; font-style:normal; box-shadow:0 2px 4px #0007, inset 0 2px 2px #fff5; }
 .d-piece.p0 { background:radial-gradient(circle at 35% 30%, #d43838, #7d1518); color:#ffe999; border:2px solid #f0b060; }
 .d-piece.p1 { background:radial-gradient(circle at 35% 30%, #2a6b48, #123320); color:#ffe999; border:2px solid #a8d4a0; }
 .express-dialog.activity-chooser { max-width:660px; width:min(660px,94vw); text-align:center; padding:14px 18px; }

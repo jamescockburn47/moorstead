@@ -633,7 +633,7 @@ export class ChristmasExpressController {
       <div class="activity-grid">
         <button data-act="tour">
           <b>🖼️ Guided Victorian Scenery &amp; Stories</b>
-          <span>12 illustrated Yorkshire Christmas tales with automatic scenic camera views.</span>
+          <span>20 illustrated classic Victorian Christmas facts &amp; tales with automatic scenic camera views.</span>
         </button>
         <button data-act="merrills">
           <b>♟️ ${hasMerrills ? 'Resume' : 'Play'} Nine Men’s Merrills</b>
@@ -741,8 +741,9 @@ export class ChristmasExpressController {
     }
     if (riding && !moving) hint = this.atWhitby ? 'Step off for your postcard' : 'Step off to find the parcel. The train will wait.';
     if (!riding && !this.completed) {
-      if (this.routeCursor === 0) hint = touch ? 'Left stick to walk · Swipe on the right to look' :
-        'WASD to walk · Click to look around · Esc frees the cursor';
+      if (this.routeCursor === 0) hint = touch
+        ? '🎁 Quest: Board the train · Step off at each village to explore & find 3 lost presents · Santa awaits at Whitby with a special gift!'
+        : '🎁 Quest: Board [B] · Step off at each stop to explore & collect 3 presents · Santa awaits at Whitby with a special gift!';
       else if (this.atWhitby) hint = 'Father Christmas has a gift for you! '+(touch ? 'Tap the present.' : 'Press E to open it.');
       else if (hereP) hint = 'Look for the golden light. The train will wait.';
       else hint = 'Parcel collected! Board for ' + this.stations[this.routeStops[this.routeCursor + 1]].name;

@@ -350,8 +350,8 @@ export class UI {
       <div class="express-copy">
         <small>Yorkshire · Christmas Eve 1900</small>
         <h1>Moorstead<br>Christmas Express</h1>
-        <p>Three parcels have fallen from the Christmas mail van! Follow the golden lights at each stop and bring all three to Father Christmas in <b>Whitby</b> for a gold postcard.</p>
-        <p>Step off anywhere we stop and explore a voxel recreation of the whole North York Moors. The train will wait. After dark, watch for the red eyes of Barghests and Boggarts. They’ll keep their distance.</p>
+        <p><b>🎁 Your Christmas Quest:</b> Board <b>N.E.R. No. 1275</b> at Pickering, step off at <b>Levisham, Goathland &amp; Grosmont</b> to explore each snowy village, and recover the <b>3 lost Christmas presents</b> (follow the golden beacons — the train always waits!).</p>
+        <p><b>🎅 Special Gift at Whitby:</b> Collect the presents and <b>Santa (Old Father Christmas)</b> will be waiting for you at Whitby’s snowy grotto with a special gift &amp; gold postcard! On the train, choose <b>20 illustrated Victorian Christmas facts</b>, <b>Merrills</b>, or <b>English Draughts</b>.</p>
         <div class="express-start"></div>
         <p>Free · About 5 minutes · No sign-up</p>
         <em>Made by James (45) and Henry (9)</em>

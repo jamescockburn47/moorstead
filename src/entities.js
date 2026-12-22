@@ -575,24 +575,17 @@ function makeBoggart() {
     arms.push(arm);
   }
 
-  const legs = [];
-  for (const sx of [-0.14, 0.14]) {
-    const leg = new THREE.Group();
-    leg.position.set(sx, 0.56, 0);
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.04, 0.54, 5), matShroud);
-    shin.position.set(0, -0.27, 0); leg.add(shin);
-    g.add(leg);
-    legs.push(leg);
-  }
-
+  // ZERO scuttling legs — a true moorland Boggart glides/hovers silently just above the snow
+  // in a sweeping tattered dark peat shroud!
   const mistWisps = [];
-  for (let i = 0; i < 3; i++) {
-    const w = new THREE.Mesh(new THREE.SphereGeometry(0.22 + i * 0.05, 6, 5), matMist);
-    w.position.set((i - 1) * 0.26, 0.24 + i * 0.12, -0.12);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const w = new THREE.Mesh(new THREE.SphereGeometry(0.24 + (i % 2) * 0.08, 6, 5), matMist);
+    w.position.set(Math.cos(a) * 0.30, 0.18 + (i % 3) * 0.12, Math.sin(a) * 0.28);
     g.add(w);
     mistWisps.push(w);
   }
-  return { group: g, legs: legs.concat(arms), arms, body, head, mistWisps, _restSink: 0.35 };
+  return { group: g, legs: [], arms, body, head, mistWisps, _restSink: 0.25 };
 }
 
 // A small night bat — the Count's flutter of summons (Slice 2). A dark body with two
@@ -2901,28 +2894,35 @@ export class Entities {
       if (mob.resting && mob.state !== 'idle' && mob.state !== 'wander') mob.resting = false;
 
       if (mob.state === 'prowl') {
-        // Creepy horror-like distant stalking: lurk mostly at 25-38 blocks out in the snowy gloom,
-        // alternating between eerie stalking and abrupt dead-still freezes staring straight at you!
+        // Creepy gothic horror stalking: stand ground and stare dead-still with glowing eyes,
+        // slowly gliding/circling sideways in the snowy gloom — NEVER comically running away!
+        // If the player walks right up within 10 blocks, it silently dissolves into mist and
+        // reappears out on the distant snowy ridge.
         mob._prowlPhase = (mob._prowlPhase || Math.random() * 6) + dt;
         const inv = distP || 1;
         const rx = dx / inv, rz = dz / inv; // toward player
-        const tx = -rz, tz = rx;            // tangent circle around player
-        if (distP < 22) {
-          // Silently melt back into the snow/darkness if the player approaches too close
-          wishX = -rx * 0.95 + tx * 0.25;
-          wishZ = -rz * 0.95 + tz * 0.25;
-          speed = t.speed * 0.85;
-        } else if ((mob._prowlPhase % 5.4) < 2.1) {
-          // Freeze dead-still staring right at the player with glowing eyes!
+        const tx = -rz, tz = rx;            // tangent sideways glide
+        if (distP < 10) {
+          // Vanish into dark mist and rematerialize silently out in the snowy distance
+          const ang = Math.atan2(mob.pos.z - player.pos.z, mob.pos.x - player.pos.x) + (Math.random() - 0.5) * 1.4;
+          const r = 26 + Math.random() * 10;
+          const nx = player.pos.x + Math.cos(ang) * r, nz = player.pos.z + Math.sin(ang) * r;
+          const ny = this.world.gen.height(Math.floor(nx), Math.floor(nz)) + 1;
+          mob.pos.set(nx, ny, nz);
+          mob._renderY = ny;
+          wishX = 0; wishZ = 0; speed = 0;
+          mob.yaw = Math.atan2(player.pos.x - nx, player.pos.z - nz);
+        } else if ((mob._prowlPhase % 6.2) < 3.4 || distP < 18) {
+          // Stand completely motionless staring straight at the player!
           wishX = 0; wishZ = 0; speed = 0;
           mob.yaw = Math.atan2(dx, dz);
         } else {
-          // Unsettling sideways stalk / dart along the ridge
-          const dir = Math.sin(mob._prowlPhase * 0.35) >= 0 ? 1 : -1;
-          const radial = distP > 38 ? 0.55 : 0.0;
-          wishX = tx * dir * 0.82 + rx * radial;
-          wishZ = tz * dir * 0.82 + rz * radial;
-          speed = t.speed * 0.72;
+          // Slow, ominous lateral glide along the ridge (keeping eyes turned toward you)
+          const dir = Math.sin(mob._prowlPhase * 0.28) >= 0 ? 1 : -1;
+          const radial = distP > 36 ? 0.45 : 0.0;
+          wishX = tx * dir * 0.65 + rx * radial;
+          wishZ = tz * dir * 0.65 + rz * radial;
+          speed = t.speed * (mob.type === 'boggart' ? 0.36 : 0.52);
         }
       } else if (mob.state === 'follow') {
         if (!mob.naturalLamb && !mob.owner && !(t.follower && distP < 26)) mob.state = 'idle';
@@ -3160,22 +3160,31 @@ export class Entities {
         const graze = sp < 0.25 ? Math.max(0, Math.sin(mob._animT * 0.55)) * 0.24 : 0;
         mob.model.head.rotation.x += (graze - mob.model.head.rotation.x) * (1 - Math.exp(-4 * dt));
       }
-      // Creepy horror-like animations for Boggarts & Barghests: twitchy crooked head-tilt, hunched sway & drifting shadow mist!
+      // Creepy horror-like animations for Boggarts & Barghests: silent hovering shroud, slow reaching claws, twitchy crooked head-tilt & drifting shadow mist!
       if (mob.type === 'boggart' || mob.type === 'barghest' || mob.type === 'greatbarghest') {
         const tm = mob._animT || 0;
         if (mob.model.head) {
-          const twitch = Math.sin(tm * 1.9 + mob.walkPhase) > 0.78 ? Math.sin(tm * 17) * 0.34 : Math.sin(tm * 0.9) * 0.18;
+          const twitch = Math.sin(tm * 1.4 + mob.walkPhase) > 0.84 ? Math.sin(tm * 15) * 0.28 : Math.sin(tm * 0.7) * 0.16;
           mob.model.head.rotation.z = twitch;
-          if (mob.type === 'boggart') mob.model.head.rotation.x = 0.16 + Math.sin(tm * 1.4) * 0.08;
+          if (mob.type === 'boggart') mob.model.head.rotation.x = 0.18 + Math.sin(tm * 1.1) * 0.07;
         }
-        if (mob.type === 'boggart' && mob.model.body) {
-          mob.model.body.rotation.z = Math.sin(tm * 1.7) * 0.09;
-          mob.model.body.position.y = 0.92 + Math.sin(tm * 2.4) * 0.04;
+        if (mob.type === 'boggart') {
+          if (mob.model.body) {
+            mob.model.body.rotation.z = Math.sin(tm * 1.1) * 0.06;
+            mob.model.body.position.y = 0.98 + Math.sin(tm * 1.8) * 0.08; // eerie silent hover above the snow!
+          }
+          if (mob.model.arms) {
+            // Long spindly clawed arms slowly rise & reach eerily forward instead of scuttling!
+            mob.model.arms.forEach((a, i) => {
+              a.rotation.x = -0.35 - Math.sin(tm * 1.2 + i * 1.4) * 0.18;
+              a.rotation.z = (i === 0 ? -0.08 : 0.08) + Math.sin(tm * 0.9 + i) * 0.05;
+            });
+          }
         }
         if (mob.model.mistWisps) {
           for (let wi = 0; wi < mob.model.mistWisps.length; wi++) {
             const w = mob.model.mistWisps[wi];
-            w.position.y = 0.32 + wi * 0.14 + Math.sin(tm * 2.1 + wi * 1.7) * 0.12;
+            w.position.y = 0.26 + wi * 0.12 + Math.sin(tm * 1.7 + wi * 1.5) * 0.14;
           }
         }
       }

@@ -147,10 +147,10 @@ try {
   // Consciously choose the Guided Victorian Scenery & Stories tour from the carriage chooser!
   await chooser.locator('[data-act="tour"]').tap();
   await stories.waitFor({ state: 'visible' });
-  assert.match(await stories.innerText(), /Horses Before Steam/);
+  assert.match(await stories.innerText(), /Prince Albert & the Christmas Tree/);
   await capture('dickens43');
   await page.getByRole('button', { name: 'Next story' }).tap();
-  assert.match(await stories.innerText(), /The Ghost Story That Saved Christmas/);
+  assert.match(await stories.innerText(), /Mistletoe & the Victorian Kissing Bough/);
   await page.getByRole('button', { name: 'Previous story' }).tap();
   assert.equal(await tour(), 'overhead');
   assert.equal(await tour(), 'driver');
@@ -159,6 +159,13 @@ try {
   await page.locator('.express-activity').tap();
   await chooser.locator('[data-act="draughts"]').tap();
   await page.locator('dialog.draughts').waitFor();
+  await capture('draughts46');
+  await page.evaluate(() => {
+    const dlg = document.querySelector('dialog.draughts');
+    const brd = dlg.querySelector('.d-board');
+    const dr = dlg.getBoundingClientRect(), br = brd.getBoundingClientRect();
+    if (br.right > dr.right + 1 || br.right > innerWidth + 1 || br.left < 0) throw Error('Draughts board cut off at side');
+  });
   await page.locator('dialog.draughts .d-sq.movable').first().tap();
   await page.locator('dialog.draughts .d-sq.target').first().tap();
   await page.locator('dialog.draughts .express-close').tap();
@@ -226,15 +233,15 @@ try {
       if(Math.abs(rect.x+rect.width/2-innerWidth/2)>3 || Math.abs(rect.y+rect.height/2-innerHeight/2)>6) throw Error('Off-centre story');
       if(!game.audio.railPassenger) throw Error('Animal audio not gated on train');
       const items=[];
-      for (let i=0;i<3;i++) {
-        if (!el.querySelector('svg') || !el.querySelector('span').innerText) throw Error('Missing story');
+      for (let i=0;i<5;i++) {
+        if (!el.querySelector('img') || !el.querySelector('span').innerText) throw Error('Missing story');
         items.push(el.querySelector('strong').innerText);
         el.querySelector('[aria-label="Next story"]').click();
       }
       return items;
     });
     slides.forEach(title=>seen.add(title));
-    assert.equal(seen.size,leg*3);
+    assert.equal(seen.size,leg*5);
     await capture('leg42-'+leg);
     const state = await page.evaluate(() => {
       const c = game.christmasExpress, geo = game.world.gen.geo;
