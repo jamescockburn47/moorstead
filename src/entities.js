@@ -2735,7 +2735,8 @@ export class Entities {
       }
 
       // a bull turns on thee if tha crowds it; eases off when tha gives ground
-      if (t.aggroRadius && !player.dead && !player.creative) {
+      // (never aggressive during the public Christmas Express special!)
+      if (t.aggroRadius && !player.dead && !player.creative && !this.world.christmasSafeMode) {
         if (distP < t.aggroRadius) mob.state = 'chase';
         else if (mob.state === 'chase' && distP > t.aggroRadius + 9) mob.state = 'idle';
       }
@@ -2791,19 +2792,23 @@ export class Entities {
         const inv = distP || 1;
         wishX = -dx / inv; wishZ = -dz / inv; speed = t.fleeSpeed;
       } else if (mob.state === 'chase') {
-        const inv = distP || 1;
-        wishX = dx / inv; wishZ = dz / inv; speed = t.speed;
-        if (distP < t.attackRange && mob.attackCd <= 0 && Math.abs(player.pos.y - mob.pos.y) < 2.6) {
-          mob.attackCd = 1.1;
-          const cause = mob.type === 'dracula' ? 'Count Dracula got thee'
-            : t.boss ? 'T\u2019 Great Barghest got thee'
-            : mob.type === 'barghest' ? 'A barghest got thee'
-            : mob.type === 'boggart' ? 'A boggart did for thee'
-            : (t.attackCause || 'summat got thee');
-          player.damage(t.dmg, cause);
-          if (audio) { audio.hurt(); audio.mobAttack(mob.type, mob.pos); }
+        if (this.world.christmasSafeMode) {
+          mob.state = 'idle';
+        } else {
+          const inv = distP || 1;
+          wishX = dx / inv; wishZ = dz / inv; speed = t.speed;
+          if (distP < t.attackRange && mob.attackCd <= 0 && Math.abs(player.pos.y - mob.pos.y) < 2.6) {
+            mob.attackCd = 1.1;
+            const cause = mob.type === 'dracula' ? 'Count Dracula got thee'
+              : t.boss ? 'T\u2019 Great Barghest got thee'
+              : mob.type === 'barghest' ? 'A barghest got thee'
+              : mob.type === 'boggart' ? 'A boggart did for thee'
+              : (t.attackCause || 'summat got thee');
+            player.damage(t.dmg, cause);
+            if (audio) { audio.hurt(); audio.mobAttack(mob.type, mob.pos); }
+          }
+          if (distP > (t.boss ? 60 : 34) || player.dead || player.creative) mob.state = 'idle';
         }
-        if (distP > (t.boss ? 60 : 34) || player.dead || player.creative) mob.state = 'idle';
       } else if (mob.state === 'herd' && mob.herdTarget) {
         const tx = mob.herdTarget.x - mob.pos.x, tz = mob.herdTarget.z - mob.pos.z, td = Math.hypot(tx, tz);
         if (td > 0.6) { wishX = tx / td; wishZ = tz / td; speed = t.speed * 0.85; }

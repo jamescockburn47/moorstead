@@ -1,29 +1,27 @@
 # Christmas on the way to Whitby
 
-The twelve scenes are original illustrations, drawn in the browser. They interpret historical accounts. The figures, rooms, landscapes and arrangements of objects are imagined. The train makes no requests to any of the sources below.
+The twelve scenes are original procedural SVG storybook plates, drawn in the browser with zero external image assets. They interpret historical Victorian & North York Moors accounts. The train makes no network requests to any of the sources below.
 
-## Pickering to Levisham · Who would shelter the children?
+## Pickering to Levisham · Ghosts, Steam & the Birth of Victorian Christmas
 
-1. **Dickens changes his weapon** — The [University of London exhibition guide](https://www.london.ac.uk/sites/default/files/shl/childhood-in-dickensian-london-exhibition-guide.pdf#page=5) connects the parliamentary reports, the abandoned pamphlet and Dickens’s comparison with a sledgehammer.
-2. **Two children under the robe** — [A Christmas Carol, Stave Three](https://www.gutenberg.org/files/46/46-h/46-h.htm). The question about prisons is the spirit quoting Scrooge.
-3. **Who paid for the pudding?** — The [Open University’s extract from the Morning Chronicle](https://www.open.edu/openlearn/history-the-arts/history/social-economic-history/victorian-christmas-christmas-day-the-workhouse) records the Kingston Union’s menu and subscription on Christmas Day 1840. This is one workhouse’s decision.
+1. **Horses Before Steam (1836)** — The Whitby & Pickering Railway opened in 1836 as a horse-drawn line through Newton Dale, with a water-balanced counterweight incline at Goathland (Beck Hole).
+2. **The Ghost Story That Saved Christmas (1843)** — Parliamentary reports on child labour led Charles Dickens to abandon a planned pamphlet and strike “a sledge-hammer blow” with *A Christmas Carol*, written in six weeks in late 1843.
+3. **Snapdragon & Blue Brandy Flames (c. 1890)** — Traditional Victorian Christmas Eve parlour game of snatching raisins from a darkened dish of flaming brandy.
 
-## Levisham to Goathland · What went from house to house?
+## Levisham to Goathland · Moorland Folklore, Strange Posts & Midwinter Magic
 
-4. **The people outside the party** — The [V&A’s account of Henry Cole’s card](https://www.vam.ac.uk/articles/the-first-christmas-card/) explains the contrast between the coloured centre and the charity scenes and gives the retail price.
-5. **Five eggs in a tin** — The [Postal Museum’s Victorian Christmas parcels](https://www.postalmuseum.org/blog/victorian-christmas-parcels/) covers the 1883 service launch and a later report of breakages. The year labels the launch.
-6. **A knock after dark** — [York Museums Trust on wassailing](https://www.yorkmuseumstrust.org.uk/blog/wassailing/) describes the Yorkshire box tradition. It predated Victoria and declined during the nineteenth century.
+4. **Turkeys, Lobsters & Sixpence Post (1883)** — The Postal Museum’s records of the 1883 Parcel Post launch, including live lobsters, tagged turkeys, and the famous smashed tin of butter, five eggs, and cream.
+5. **The Vessel Cup Singers** — Yorkshire Christmastide door-to-door wassailing tradition carrying a holly-decked wooden box (“vessel box”) with figures of the Virgin Mary and Christ child.
+6. **The Yule Log & the Half-Burnt Brand** — Traditional North Yorkshire hearth custom of lighting the new Yule log from the saved charred brand of the previous year and keeping a piece for protection against lightning.
 
-## Goathland to Grosmont · The Queen’s Christmas
+## Goathland to Grosmont · Candlelit Trees, Ghostly Parlours & Whitby’s Black Gold
 
-7. **How a picture made a tradition** — [English Heritage on Victorian Christmas](https://www.english-heritage.org.uk/christmas/victorian-christmas-traditions/) describes early royal trees and the influence of a print of Victoria and Albert.
-8. **Downstairs with the Queen** — [English Heritage on Christmas at Osborne](https://www.english-heritage.org.uk/christmas/victorian-christmas-traditions/) records the Christmas Eve gifts to the household.
-9. **A fortune in black** — [Whitby Museum on jet](https://whitbymuseum.org.uk/jet-ooh-ooh-ooh/) describes its origin and popularity during royal mourning. [English Heritage](https://www.english-heritage.org.uk/christmas/victorian-christmas-traditions/) describes the traditions Victoria continued at Osborne.
+7. **One Picture Lit a Million Parlours (1848)** — The *Illustrated London News* engraving of Queen Victoria and Prince Albert’s candlelit tree at Windsor popularised the Christmas tree across Britain.
+8. **When Christmas Was for Ghost Stories** — The Victorian tradition of winter fireside ghost tales, including Yorkshire folklore of the spectral black hound Barghest.
+9. **Fossilised Forests Turned to Black Gold (After 1861)** — Whitby jet, fossilised Jurassic driftwood polished to a mirror finish, became the height of royal mourning jewellery after Prince Albert’s death.
 
-## Grosmont to Whitby · Two winters on the coast
+## Grosmont to Whitby · The Sea, the Abbey & the Greatest Rescue on the Moors
 
-The final chapter leaves Christmas itself to tell two connected local winter stories.
-
-10. **The man in the cork jacket** — [RNLI history of the February 1861 disaster](https://rnli.org/about-us/our-history/timeline/1861-whitby-lifeboat-disaster) identifies Henry Freeman and the cork lifejacket.
-11. **A lifeboat on the moors** — The [Whitby station record for 19 January 1881](https://rnli.org/find-my-nearest/lifeboat-stations/whitby-lifeboat-station/station-history-whitby) gives the route, distance, horses and people.
-12. **Six oars snapped** — The [RNLI account of Freeman’s second launch](https://rnli.org/news-and-media/2024/may/29/dogwood-productions-premier-new-musical-facing-the-waves-in-whitby) describes the broken oars, change of crew and rescue.
+10. **The Only Man in a Cork Jacket (9 February 1861)** — RNLI history of the Whitby lifeboat disaster in which twelve crewmen drowned and Henry Freeman alone survived wearing the new cork lifejacket.
+11. **The Lifeboat That Crossed the Snowy Moors (1881)** — Whitby station record of 19 January 1881: two hundred men and eighteen horses hauling the lifeboat six miles through snowdrifts to Robin Hood’s Bay for the brig *Visitor*.
+12. **Six Snapped Oars, Every Soul Saved (19 January 1881)** — RNLI account of Henry Freeman’s command, the six broken oars on the first launch, and the second launch that brought the entire crew of the *Visitor* safely ashore.

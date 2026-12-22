@@ -89,6 +89,12 @@ try {
     }
     if (c.fathers.length !== 1 || c.fathers[0].where !== 'Whitby' || c.fathers[0].mesh.visible)
       throw Error('Father Christmas should only appear at Whitby');
+    // Bulls must never turn aggressive or attack players outside the train in Christmas Express!
+    const bull = game.entities.spawnMob('bull', game.player.pos.x + 1.5, game.player.pos.z);
+    if (bull) {
+      game.entities.update(0.1, game.player, game.sky, game.audio);
+      if (bull.state === 'chase') throw Error('Bull chased player during Christmas Express');
+    }
   });
   for (const [width,height] of [[320,640],[390,844],[844,390]]) {
     await page.setViewportSize({width,height});
@@ -140,10 +146,10 @@ try {
     return game.rideView;
   });
   await tourButton.tap();
-  assert.match(await stories.innerText(), /Dickens changes his weapon/);
+  assert.match(await stories.innerText(), /Horses Before Steam/);
   await capture('dickens43');
   await page.getByRole('button',{name:'Next story'}).tap();
-  assert.match(await stories.innerText(), /Two children under the robe/);
+  assert.match(await stories.innerText(), /The Ghost Story That Saved Christmas/);
   await page.getByRole('button',{name:'Previous story'}).tap();
   assert.equal(await tour(),'overhead');
   assert.equal(await tour(),'driver');
