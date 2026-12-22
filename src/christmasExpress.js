@@ -522,8 +522,9 @@ export class ChristmasExpressController {
   departNow() {
     if (this.trainMode === 'run') return;
     if (this.game.state !== 'riding') this.game.boardNearestTrain?.();
-    if (this.stationIdx < this.stationS.length - 1) {
-      this.targetStationIdx = this.stationIdx + 1;
+    if (this.routeCursor < this.routeStops.length - 1) {
+      this.routeCursor++;
+      this.targetStationIdx = this.routeStops[this.routeCursor];
       this.trainMode = 'run';
       const destName = this.stations[this.targetStationIdx]?.name || 'the next stop';
       this.game.ui?.toast(`🚂 Departing for <b>${destName}</b>!`, 5000);
@@ -550,8 +551,15 @@ export class ChristmasExpressController {
 
     const g = this.game;
     this.hopBtn = mkBtn('🚂 Board Christmas Train (FREE!) [B]', () => {
-      if (g.state === 'riding') g.dismountTrain?.();
-      else g.boardNearestTrain?.();
+      if (g.state === 'riding') {
+        if (this.trainMode === 'dwell' && this.trainV <= 0.1) g.dismountTrain?.();
+        else {
+          const dest = this.stations[this.targetStationIdx]?.name || 'the next station';
+          g.ui?.toast(`🚂 Hold tight! Wait until N.E.R. No. 1275 stops at <b>${dest}</b> before stepping off.`, 4000);
+        }
+      } else {
+        g.boardNearestTrain?.();
+      }
       this._syncButtons();
     }, true);
     bar.appendChild(this.hopBtn);
@@ -581,7 +589,16 @@ export class ChristmasExpressController {
       if (!this.active || e.repeat) return;
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.code === 'Escape' && this.cardEl) {
+        e.preventDefault();
+        this.cardEl.remove(); this.cardEl = null;
+        if (g.state === 'paused') g.state = 'playing';
+        g.ui?.show?.(null);
+        if (!g.touch?.active) g.lockPointer?.();
+        return;
+      }
       if (e.code === 'KeyB') {
+        e.preventDefault();
         if (g.state === 'riding') g.dismountTrain?.();
         else g.boardNearestTrain?.();
         this._syncButtons();
@@ -603,11 +620,18 @@ export class ChristmasExpressController {
     const stName = this.stations[this.stationIdx]?.name || 'Station';
     const nextName = this.stations[this.targetStationIdx]?.name || stName;
     if (riding) {
-      this.hopBtn.innerHTML = this.trainMode === 'run'
-        ? `🚂 Gliding to ${nextName}…`
+      const moving = this.trainMode === 'run' || this.trainV > 0.1;
+      this.hopBtn.innerHTML = moving
+        ? `🚂 Gliding to ${nextName}… (Wait for Station)`
         : `🚉 Step Off at ${stName} [B]`;
+      this.hopBtn.disabled = moving;
+      this.hopBtn.style.opacity = moving ? '0.78' : '1';
+      this.hopBtn.style.cursor = moving ? 'default' : 'pointer';
     } else {
       this.hopBtn.innerHTML = `🚂 Board Train & Depart (FREE!) [B]`;
+      this.hopBtn.disabled = false;
+      this.hopBtn.style.opacity = '1';
+      this.hopBtn.style.cursor = 'pointer';
     }
     const statusLoc = this.trainMode === 'run' ? `En route → ${nextName}` : `Waiting at ${stName}`;
     this.questPill.textContent = `🎁 Parcels: ${this.found.size} / ${this.parcels.length} · ${statusLoc}`;
@@ -621,7 +645,7 @@ export class ChristmasExpressController {
       return;
     }
     if (this.cardEl || typeof document === 'undefined') return;
-    document.exitPointerLock?.();
+    this.game.ui?.show?.(null);
     const nextP = this.parcels.find(p => !this.found.has(p.id));
     const card = document.createElement('div');
     card.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;background:rgba(8,14,24,0.68);backdrop-filter:blur(4px);font-family:Georgia,serif;';
@@ -641,7 +665,13 @@ export class ChristmasExpressController {
       </div>`;
     document.body.appendChild(card);
     this.cardEl = card;
-    card.querySelector('#fc-close')?.addEventListener('click', () => { card.remove(); this.cardEl = null; });
+    document.exitPointerLock?.();
+    card.querySelector('#fc-close')?.addEventListener('click', () => {
+      card.remove(); this.cardEl = null;
+      if (this.game.state === 'paused') this.game.state = 'playing';
+      this.game.ui?.show?.(null);
+      if (!this.game.touch?.active) this.game.lockPointer?.();
+    });
     card.querySelector('#fc-board')?.addEventListener('click', () => {
       card.remove(); this.cardEl = null;
       this.game.boardNearestTrain?.();
@@ -651,7 +681,7 @@ export class ChristmasExpressController {
 
   _showPostcard() {
     if (this.cardEl || typeof document === 'undefined') return;
-    document.exitPointerLock?.();
+    this.game.ui?.show?.(null);
     const card = document.createElement('div');
     card.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;background:rgba(8,14,24,0.74);backdrop-filter:blur(4px);font-family:Georgia,serif;';
     card.innerHTML = `
@@ -667,7 +697,13 @@ export class ChristmasExpressController {
       </div>`;
     document.body.appendChild(card);
     this.cardEl = card;
-    card.querySelector('#xmas-card-close')?.addEventListener('click', () => { card.remove(); this.cardEl = null; });
+    document.exitPointerLock?.();
+    card.querySelector('#xmas-card-close')?.addEventListener('click', () => {
+      card.remove(); this.cardEl = null;
+      if (this.game.state === 'paused') this.game.state = 'playing';
+      this.game.ui?.show?.(null);
+      if (!this.game.touch?.active) this.game.lockPointer?.();
+    });
   }
 
   update(dt) {

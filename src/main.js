@@ -1610,6 +1610,7 @@ class Game {
         if (e.code === 'KeyE') this.openInventory();
         if (e.code === 'KeyB') {
           e.preventDefault();
+          if (this.christmasExpress?.active) return; // handled by ChristmasExpressController (board/disembark at stations)
           this.plantBaseFlagHere();
           return;
         }
@@ -1709,7 +1710,12 @@ class Game {
           else if (e.code === 'Digit2') this.setLongshipView('prow');
           else if (e.code === 'Digit3') this.setLongshipView('chase');
         } else {
-          if (e.code === 'Escape' && this.ride) this.wardenLeaveTrain();   // any rider can step off, not just a warden
+          if (e.code === 'Escape' && this.ride) {
+            // In Christmas Express, never eject the rider mid-journey on Escape —
+            // Escape simply releases pointer lock so they can click HUD controls,
+            // and clicking the carriage re-locks look-around mode cleanly.
+            if (!this.christmasExpress?.active) this.wardenLeaveTrain();
+          }
           else if (e.code === 'Digit1') this.setRideView('seat');
           else if (e.code === 'Digit2') this.setRideView('driver');
           else if (e.code === 'Digit3') this.setRideView('overhead');
@@ -1761,6 +1767,7 @@ class Game {
 
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement !== canvas && this.state === 'playing' && !this.touch?.active) {
+        if (this.christmasExpress?.active && this.christmasExpress.cardEl) return;
         this.pause();
       }
     });
@@ -3526,20 +3533,38 @@ class Game {
 
   boardNearestTrain() {
     if (!this.train) return;
-    if (this.christmasExpress?.active) this.seatOffset = [0.55, -0.85]; // always use reserved empty seat!
+    if (this.christmasExpress?.active) {
+      this.seatOffset = [0.55, -0.85]; // always use reserved empty seat!
+      if (this.christmasExpress.cardEl) {
+        this.christmasExpress.cardEl.remove();
+        this.christmasExpress.cardEl = null;
+      }
+    }
     this.ride = { bt: null };
     this.rideView = 'seat';
     this.rideYawSet = false;
     this.rideSmoothYaw = undefined;
     this.state = 'riding';
+    this.ui.show(null);
+    this.ui.hideRideViewMenu?.();
+    if (!this.touch?.active) this.lockPointer();
     if (this.train.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — switch between Seat, Footplate &amp; Moor Drone top-center!', 4500);
+    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — press <b>1 / 2 / 3</b> for Seat, Footplate &amp; Moor Drone!', 4500);
   }
 
   dismountTrain() {
     if (this.state !== 'riding') return;
+    if (this.christmasExpress?.active) {
+      if (this.christmasExpress.trainMode !== 'dwell' || this.christmasExpress.trainV > 0.1) {
+        const dest = this.christmasExpress.stations[this.christmasExpress.targetStationIdx]?.name || 'the next station';
+        this.ui.toast(`🚂 Hold tight! Wait until N.E.R. No. 1275 stops at <b>${dest}</b> before stepping off.`, 4000);
+        return;
+      }
+    }
     this.ride = null;
     this.state = 'playing';
+    this.ui.show(null);
+    this.ui.hideRideViewMenu?.();
     const geo = this.world?.gen?.geo;
     if (geo && this.christmasExpress?.active) {
       const sp = geo.samplePos(this.christmasExpress.trainS);
@@ -3549,6 +3574,7 @@ class Game {
       const stName = this.christmasExpress.stations[this.christmasExpress.stationIdx]?.name || 'the platform';
       this.ui.toast(`🚉 Stepped onto snowy <b>${stName} Platform</b> — the train will wait for you! Press <b>[B]</b> to re-board.`, 6000);
     }
+    if (!this.touch?.active) this.lockPointer();
   }
 
   // ---------------- t' shared moor ----------------
@@ -5535,7 +5561,13 @@ class Game {
         const geo = this.world.gen.geo;
         if (geo.isMuseumBoard(hit.x, hit.z)) { this.openMuseum(); return; }
         const st = geo.nearStation(hit.x, hit.z, 8);
-        if (st) { this.openStation(st); return; }
+        if (st) {
+          if (this.christmasExpress?.active) {
+            this.ui.toast('🎄 <b>Moorstead Christmas Express</b> is 100% FREE — press <b>[B]</b> anytime to board!', 4500);
+            return;
+          }
+          this.openStation(st); return;
+        }
         // D6: a board INSIDE a parlour is t' inn notes board, not t' parish
         // board — the only way to reach a parlour board's coordinate at all is
         // to be standing in that same parlour (it's mounted on the interior
