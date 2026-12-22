@@ -5025,6 +5025,9 @@ class Game {
     if (this.state === 'riding' && this.christmasExpress?.active && !automatic)
       this.christmasExpress.autoViews = false;
     if (this.state !== 'riding' || this.rideView === v) return;
+    // Re-entering the chase view must start over the current carriage.
+    // Its previous position can be hundreds of blocks behind after a full tour.
+    this._rideChasePos = null;
     this.rideView = v;
     this.rideYawSet = false;
     this.ui.setRideViewMenu(v);
@@ -6509,7 +6512,12 @@ class Game {
       if (this.mount) this.updateMount(); // carry the pony along under the rider
 
       // streaming (time-budgeted during live play so walking across the moors stays silky smooth)
-      this.world.update(this.player.pos.x, this.player.pos.z, { budgetMs: 6.5, genBudget: 1, meshBudget: 2 });
+      // A train camera depends on its meshed coach. Keep streaming around
+      // the scheduled position even when a slow frame outruns the mesh.
+      const ridden = this.state === 'riding' && this.ride
+        ? (this.ride.bt ? this.ride.bt.state : this.trainState) : null;
+      const focus = ridden || this.player.pos;
+      this.world.update(focus.x, focus.z, { budgetMs: 6.5, genBudget: 1, meshBudget: 2 });
       this._updateSeaRing(dt); // keep the open sea reaching the horizon, fogged honestly (Moors only)
 
       // entities (sync 3D audio listener before mob vocalizations fire!)
@@ -7591,6 +7599,9 @@ class Game {
     }
     // sat in a carriage: never draw a body thi eye is inside (see trainSeats.js)
     const seated = this.state === 'riding' && this.ride && this.rideView === 'seat' && !this._photoCam;
+    const railCoach = this.state === 'riding' && this.ride && !this._photoCam
+      ? (this.ride.bt?.train || this.train)?.carriage?.group : null;
+    this.sky?.setRailView(railCoach, seated);
     const inside = seated ? bodiesAtEye(this.camera.position, this.entities.mobs) : null;
     if (inside) for (const g of inside) g.visible = false;
     this.renderFrame(dt);

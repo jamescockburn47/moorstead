@@ -1417,3 +1417,56 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   .m-instructions { font-size:13px; }
   .m-instructions .m-return { min-height:36px; padding-block:3px; }
 }
+
+/* The illustrated railway guide leaves the moving scene and camera controls live. */
+#xmas-express-hud .express-tour { background:#145446; color:#fff8dc; border-color:#ebc778; }
+#xmas-express-hud .express-tour[aria-pressed=true] { background:#ffe3a4; color:#183730; }
+#express-stories {
+  display:grid; grid-template-columns:96px 1fr 36px; gap:12px; align-items:center;
+  width:min(510px,calc(100vw - 20px)); padding:9px; box-sizing:border-box;
+  border:3px double #ad7836; border-radius:8px; box-shadow:0 3px 14px #0005;
+  background:linear-gradient(110deg,#fbe8be,#fff6df 44%,#f6e6bf);
+  color:#272c27; font:16px/1.25 Georgia,serif;
+}
+.tour-art svg { display:block; width:100%; border-radius:3px; }
+.tour-story small { display:block; font:bold 11px/1.1 Georgia,serif; letter-spacing:1.3px; text-transform:uppercase; color:#923527; }
+.tour-story strong { display:block; font-size:20px; color:#10493f; margin:3px 0; line-height:1.1; }
+.tour-nav { display:grid; gap:5px; }
+#xmas-express-hud .tour-nav button { font:26px/1 Georgia,serif; padding:0; min-height:39px; }
+@media (min-width:970px) and (min-height:520px) {
+  #express-stories { align-self:flex-start; margin:6px 0 0 max(16px,env(safe-area-inset-left)); width:420px; grid-template-columns:86px 1fr 36px; }
+}
+@media (max-width:560px), (max-height:480px) {
+  #express-stories { grid-template-columns:72px 1fr 34px; gap:7px; padding:6px; font-size:14px; line-height:1.18; }
+  .tour-story strong { font-size:17px; }
+  .tour-story small { font-size:10px; }
+}
+@media (max-width:360px) {
+  #express-stories { grid-template-columns:54px 1fr 32px; font-size:13px; }
+  #xmas-express-hud .express-bar:has(.express-tour:not([hidden])) button { padding-inline:4px; }
+}
+@media (max-height:420px) and (min-width:540px) {
+  #express-stories { width:min(675px,95vw); font-size:13px; grid-template-columns:65px 1fr 34px; }
+  .tour-story small { margin-right:8px; display:inline; }
+  .tour-story strong { display:inline; }
+  .tour-story span { display:block; margin-top:3px; }
+  #xmas-express-hud .tour-nav button { min-height:32px; }
+  #xmas-express-hud:has(.express-tour:not([hidden])) .express-progress { flex-basis:auto; }
+}
+@media (max-height:360px) {
+  #xmas-express-hud:has(#express-stories:not([hidden])) #xmas-camera-dock small { display:none; }
+  #xmas-express-hud:has(#express-stories:not([hidden])) #xmas-camera-dock { bottom:max(4px,env(safe-area-inset-bottom)); padding:3px; }
+}
+.m-level { display:flex; justify-content:center; gap:4px; margin:0 0 7px; }
+.merrills .m-level button { flex:1; max-width:100px; font-size:14px; min-height:34px; margin:0; padding:4px; border-color:#9f773d; color:#174637; background:#faefd5; }
+.merrills .m-level button[aria-pressed=true] { color:#fff7e6; background:#154c40; box-shadow:inset 0 0 0 2px #efcd85; }
+@media (max-height:360px), (max-width:360px) {
+  .merrills .m-level button { min-height:30px; }
+  .m-level { margin-bottom:3px; }
+}
+@media (max-width:360px) and (max-height:590px) {
+  .merrills .m-board { width:min(100%,44dvh); }
+}
+@media (max-height:360px) and (orientation:landscape) {
+  .merrills small { letter-spacing:.5px; }
+}

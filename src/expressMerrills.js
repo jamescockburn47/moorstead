@@ -77,6 +77,9 @@ export function openMerrills(c) {
   el.setAttribute('aria-label','Christmas Merrills');
   el.innerHTML = `<section>
     <small></small><h2>Christmas Merrills</h2>
+    <div class="m-level" role="group" aria-label="Merrills difficulty">
+      <button>Easy</button><button>Medium</button><button>Hard</button>
+    </div>
     <div class="m-score">${sides.map((_,i)=>`<div class="side${i}"><b>${i ? '✦ Mrs Whitmore' : '♥ You'}</b>${
       ['To place','On board','Taken'].map(t=>`<span><i></i>${t}</span>`).join('')}</div>`).join('')}</div>
     <p role="status"></p>
@@ -131,6 +134,14 @@ export function openMerrills(c) {
   get('.m-return').onclick = () => explain(false);
   let timer;
   c.match ??= newMatch();
+  c.merrillsLevel ??= 2;
+  const levels = [...el.querySelectorAll('.m-level button')];
+  function chooseLevel(level) {
+    c.merrillsLevel = level;
+    levels.forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===level)));
+  }
+  levels.forEach((b,i)=>{ b.onclick=()=>chooseLevel(i+1); });
+  chooseLevel(c.merrillsLevel);
   again.onclick = () => { c.match = newMatch(); render(); };
   close.onclick = () => c._closeCard();
   el.oncancel = e => { e.preventDefault(); c._closeCard(); };
@@ -180,7 +191,7 @@ export function openMerrills(c) {
       b.setAttribute('aria-label', rings[Math.floor(i/8)]+' '+points[i%8]+', '+(sides[side] || 'empty')+
         (mark ? capture ? ', can be taken' : ', can move here' : ''));
     });
-    if (thinking) timer = setTimeout(()=>advance(playMove(c.match, bestMove(c.match.state,2,Date.now()))),480);
+    if (thinking) timer = setTimeout(()=>advance(playMove(c.match, bestMove(c.match.state,c.merrillsLevel,Date.now()))),480);
   }
   document.exitPointerLock?.();
   c.game.clearKeys();

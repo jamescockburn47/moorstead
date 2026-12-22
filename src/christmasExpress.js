@@ -1,3 +1,4 @@
+import { mountTour } from './expressTour.js';
 // src/christmasExpress.js — Public "Moorstead Christmas Express" Solo Adventure (c.1900 Yorkshire Moors).
 // Transient solo experience, with no multiplayer or village brain dependency.
 //   • Start on snowy Pickering Platform beside the waiting N.E.R. No. 1275.
@@ -169,14 +170,20 @@ export function dressLiveChristmasCarriage(g) {
 
   // Three seated Victorian passengers across the table (player's seat at +0.55, -0.85 stays 100% clear!)
   const seated = [
-    { id: 'james',  role: 'farmer',    x:  0.60, z:  0.86, yaw: Math.PI - 0.2, legCol: 0x3b352c },
-    { id: 'glinda', role: 'villager',  x: -0.60, z:  0.86, yaw: Math.PI + 0.2, legCol: 0x4e3c4c },
+    { id: 'Mrs Whitmore', role: 'herbwife', x: 0.60, z: 0.86, yaw: Math.PI - 0.08, legCol: 0x4e3c4c },
+    { id: 'james', role: 'farmer', x: -0.60, z: 0.86, yaw: Math.PI + 0.2, legCol: 0x3b352c },
     { id: 'bess',   role: 'herbalist', x: -0.60, z:  3.00, yaw: Math.PI + 0.15, legCol: 0x2e4538 },
   ];
   for (const cs of seated) {
     const spec = outfitSpecFor(cs.role, cs.id);
     spec.scale = Math.min(0.84, Math.max(0.76, (spec.scale || 1) * 0.80));
+    if (cs.id === 'Mrs Whitmore') {
+      spec.hair = 0xe2dfd7;
+      spec.jacket = 0xc7a19b;
+      spec.extras = [{kind:'shawl',color:0x9b2540},{kind:'skirt',color:cs.legCol},{kind:'bonnet',color:0x55344f}];
+    }
     const model = makeVillager(lookFromSpec(spec));
+    model.group.name = cs.id;
     // The shared rig stores both arms after the two legs.
     for (const leg of model.legs.slice(0,2)) leg.visible = false;
     for (const arm of model.legs.slice(2)) {
@@ -511,10 +518,12 @@ export class ChristmasExpressController {
         <button class="express-ticket-btn">Your ticket</button>
         <button class="express-skip"></button>
         <button class="express-play"></button>
+        <button class="express-tour" aria-controls="express-stories" hidden></button>
         <button class="express-music" aria-label="Toggle carols"></button>
         <button class="express-settings" aria-label="Journey settings">⚙</button>
       </div>
       <div class="express-help"></div>
+      <aside id="express-stories" aria-label="Victorian Christmas on the moors" hidden></aside>
       <div id="xmas-camera-dock" hidden>
         <small></small>
         <div><button class="express-auto" aria-label="Automatic camera changes">Auto</button><button data-view="seat"></button><button data-view="driver"></button><button data-view="overhead"></button></div>
@@ -530,6 +539,7 @@ export class ChristmasExpressController {
     this.playBtn = find('.express-play');
     this.playBtn.onclick = () => openMerrills(this);
     this.help = find('.express-help');
+    this.syncTour = mountTour(this,find('#express-stories'),find('.express-tour'));
     this.camDock = find('#xmas-camera-dock');
     this.autoBtn = find('.express-auto');
     this.autoBtn.onclick = () => {
@@ -657,14 +667,16 @@ export class ChristmasExpressController {
       label(btn, views[i]);
       btn.setAttribute('aria-pressed', String(btn.dataset.view === g.rideView));
     });
-    const cameraHint = this.autoViews && moving ? 'Auto tour · Choose a view to keep it' :
+    const touring = this.syncTour();
+    const cameraHint = this.autoViews && moving ? 'Auto camera · Choose a view to keep it' :
       g.rideView === 'overhead' ? 'Sky view follows the train' :
       touch ? 'Swipe to look around' : 'Drag to look around · Choose a view or press 1, 2, 3';
     label(this.camDock.querySelector('small'), cameraHint);
     let hint = '';
-    if (riding && moving && this.legElapsed < 13 && !this.cardEl) {
-      if (!this.match) hint = 'Pass the time with Mrs Whitmore. Play Merrills and make three in a row!';
-      else if (this.match.state.winner === null) hint = 'Mrs Whitmore kept your place. Resume Merrills whenever you like.';
+    if (riding && moving && !touring && this.legElapsed < 14 && !this.cardEl) {
+      hint = this.match?.state.winner === null
+        ? 'Resume Merrills with Mrs Whitmore or take the illustrated Christmas tour.'
+        : 'Play Merrills with Mrs Whitmore or take a guided tour of a Victorian Christmas on the moors.';
     }
     if (riding && !moving) hint = this.atWhitby ? 'Step off for your postcard' : 'Step off to find the parcel. The train will wait.';
     if (!riding && !this.completed) {

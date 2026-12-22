@@ -328,7 +328,7 @@ function buildCarriage() {
   const W = 2.4, L = 7.2, HALF = W / 2;
 
   // glazing: crystal-clear low-tint panes so the snowy Yorkshire moors shine through unobstructed!
-  const glassMat = new THREE.MeshLambertMaterial({ color: GLASS, transparent: true, opacity: 0.06, side: THREE.DoubleSide });
+  const glassMat = new THREE.MeshLambertMaterial({ color: GLASS, transparent: true, depthWrite: false, opacity: 0.06, side: THREE.DoubleSide });
   const pane = (w, h, d, x, y, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glassMat);
     m.position.set(x, y, z); m.name = 'window'; m.userData.glass = true; g.add(m); return m;

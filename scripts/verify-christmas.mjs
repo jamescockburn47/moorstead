@@ -13,6 +13,9 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, serviceWorkers: 'block' });
   const errors = [];
+  page.on('console', msg => {
+    if (msg.type()==='error' && /Shader Error|VALIDATE_STATUS/.test(msg.text())) errors.push(msg.text());
+  });
   page.on('pageerror', e => { errors.push(e.message); console.error(e); });
   page.on('websocket', ws => errors.push(ws.url()));
   await page.route('**/*', route => {
@@ -107,6 +110,8 @@ try {
     await page.waitForFunction(() => game.train.carriage.group.parent && game.rideView==='seat' && game.rideYawSet);
     await page.evaluate(() => {
       const car = game.train.carriage.group;
+      const opponent=car.getObjectByName('Mrs Whitmore');
+      if (!opponent || opponent.position.x!==.6 || opponent.position.z!==.86) throw Error('Missing Merrills opponent');
       const eye = car.worldToLocal(game.camera.position.clone());
       for (const {mob} of game.trainFolk) {
         const passenger = car.worldToLocal(car.position.clone().copy(mob.pos));
@@ -122,7 +127,11 @@ try {
   await assertSeat();
   const trim = await page.evaluate(()=>game.train.carriage.group.children.filter(o=>o.name==='Christmas trim').length);
   assert.ok(trim>0 && trim<=14);
-  await capture('seated41');
+  await capture('choice42');
+  const stories=page.locator('#express-stories');
+  const tourButton=page.locator('.express-tour');
+  assert.equal(await tourButton.innerText(),'Guided tour');
+  assert.ok(await stories.isHidden());
   assert.match(await page.locator('.express-help').innerText(), /Play Merrills/);
   const tour = () => page.evaluate(() => {
     const c=game.christmasExpress;
@@ -130,6 +139,12 @@ try {
     c.update(.01);
     return game.rideView;
   });
+  await tourButton.tap();
+  assert.match(await stories.innerText(), /Murder on a Christmas card/);
+  await capture('frog42');
+  await page.getByRole('button',{name:'Next story'}).tap();
+  assert.match(await stories.innerText(), /Henry Cole/);
+  await page.getByRole('button',{name:'Previous story'}).tap();
   assert.equal(await tour(),'overhead');
   assert.equal(await tour(),'driver');
   assert.equal(await tour(),'seat');
@@ -137,7 +152,15 @@ try {
   const point = i => page.locator('[data-point="'+i+'"]').tap();
   const match = () => page.evaluate(() => game.christmasExpress.match);
   await play();
+  assert.ok(await stories.isHidden());
   assert.equal(await tour(),'seat');
+  const level = page.locator('.m-level [aria-pressed="true"]');
+  assert.equal(await level.textContent(),'Medium');
+  await page.getByRole('button',{name:'Easy',exact:true}).tap();
+  assert.equal(await level.textContent(),'Easy');
+  await page.getByRole('button',{name:'Hard',exact:true}).tap();
+  assert.equal(await level.textContent(),'Hard');
+  await capture('difficulty42');
   await page.locator('.m-guide').tap();
   await capture('rules41');
   assert.match(await page.locator('.m-instructions').innerText(),/nine/);
@@ -149,17 +172,47 @@ try {
   assert.equal(savedMatch.state.turn,0);
   await page.keyboard.press('Escape');
   await page.locator('.merrills').waitFor({state:'detached'});
+  assert.ok(await stories.isVisible());
+
+  assert.deepEqual(await match(),savedMatch);
   await page.keyboard.press('b');
   await page.keyboard.press('Escape');
+  // Simulate a previous sky view far behind the current coach.
+  await page.evaluate(()=>{ game._rideChasePos={x:0,y:0,z:0}; });
   await page.locator('[data-view=overhead]').tap();
+  assert.ok(await page.evaluate(()=>!game._rideChasePos ||
+    Math.hypot(game._rideChasePos.x-game.trainState.x,game._rideChasePos.z-game.trainState.z)<45));
   assert.equal(await page.evaluate(() => game.rideView), 'overhead');
   assert.equal(await tour(),'overhead');
   await page.locator('.express-auto').tap();
   assert.equal(await tour(),'driver');
+  await page.waitForFunction(()=>game.rideView==='driver' && game.rideYawSet);
   await page.locator('[data-view=seat]').tap();
+  console.log('Seat selection',await page.evaluate(()=>[game.rideView,game.state,game.christmasExpress.autoViews, game.christmasExpress.legElapsed]));
   await assertSeat();
+  await page.waitForFunction(()=>game.sky._precipShared.uRailView.value===2 && game.sky.snowAmount>0);
+  assert.ok(await page.evaluate(()=>{
+    const sky=game.sky;
+    const local=game.camera.position.clone().applyMatrix4(sky._precipShared.uWorldToCoach.value);
+    return sky.snow.position.distanceTo(game.camera.position)<.01 && Math.abs(local.x)<1.2 && Math.abs(local.z)<3.6;
+  }));
   // Advance the real train controller without waiting for every rendered frame.
+  const seen = new Set();
   for (let leg = 1; leg <= 4; leg++) {
+    await stories.waitFor({state:'visible'});
+    const slides = await page.evaluate(() => {
+      const el=document.querySelector('#express-stories');
+      const items=[];
+      for (let i=0;i<3;i++) {
+        if (!el.querySelector('svg') || !el.querySelector('span').innerText) throw Error('Missing story');
+        items.push(el.querySelector('strong').innerText);
+        el.querySelector('[aria-label="Next story"]').click();
+      }
+      return items;
+    });
+    slides.forEach(title=>seen.add(title));
+    assert.equal(seen.size,leg*3);
+    await capture('leg42-'+leg);
     const state = await page.evaluate(() => {
       const c = game.christmasExpress, geo = game.world.gen.geo;
       if (game.state !== 'riding') throw Error('Lost the train');
@@ -176,6 +229,8 @@ try {
     });
     assert.equal(await lighting(),2);
     assert.equal(await page.evaluate(()=>game.christmasExpress.parcels.some(p=>p.mesh.userData.sign.visible)),false);
+    assert.ok(await stories.isHidden());
+    assert.ok(await tourButton.isHidden());
     console.log('Arrived', state);
     assert.deepEqual(state.slice(0,2), [leg, 'dwell']);
     if (leg === 1) {
@@ -200,6 +255,7 @@ try {
     await capture('parcel41-'+leg);
     if (leg === 1) {
       await play();
+      assert.equal(await level.textContent(),'Hard');
       assert.deepEqual(await match(),savedMatch);
       await point(savedMatch.state.board.indexOf(null));
       await reply(2);
@@ -219,6 +275,7 @@ try {
       await page.waitForFunction(() => game.christmasExpress.trainMode === 'run');
       await assertSeat();
       await play();
+      assert.equal(await level.textContent(),'Hard');
       assert.deepEqual(await match(),savedMatch);
       assert.deepEqual(savedMatch.state.placed,[2,2]);
       await page.locator('.express-close').tap();

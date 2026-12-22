@@ -48,6 +48,7 @@ let panes = 0;
 car.traverse(o => {
   if (!o.isMesh) return;
   const m = Array.isArray(o.material) ? o.material[0] : o.material;
+  if (o.userData.glass && m.depthWrite) bad('glass masks snowfall behind the pane');
   if (m && m.transparent && m.opacity < 0.5) panes++;
 });
 if (panes < 6) bad(`only ${panes} transparent panes found — windows not glazed`);

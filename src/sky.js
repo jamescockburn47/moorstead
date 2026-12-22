@@ -441,6 +441,8 @@ attribute float aSeed;
 uniform float uFall, uCycle, uSwayAmp, uSwayW, uSwayT, uDensity, uSquall, uSquallPh;
 uniform vec2 uWindP, uSquallDir;
 uniform vec3 uSpanP;
+uniform float uRailView;
+uniform mat4 uWorldToCoach;
 varying float vAlpha;
 `;
 const PRECIP_VERT_MOVE = `
@@ -461,6 +463,15 @@ vec3 transformed = vec3( position );
   transformed.xz += uWindP * (spanY * 0.5 - fy);
   transformed.x += uSwayAmp * sin(uSwayT * 0.7 + ph);
   transformed.xz += uSwayW * vec2(sin(uSwayT * 2.1 + ph * 3.0), sin(uSwayT * 1.4 + ph * 5.0));
+  // Wrap against the world grid. The train overtakes nearby flakes at its
+  // actual speed on either heading, without dragging the storm along.
+  if (uRailView > 0.5) {
+    transformed.xz = mod(transformed.xz - modelMatrix[3].xz + 0.5 * spanXZ, spanXZ) - 0.5 * spanXZ;
+    if (uRailView > 1.5) {
+      vec3 coach = abs((uWorldToCoach * modelMatrix * vec4(transformed, 1.0)).xyz);
+      if (coach.x < 1.45 && coach.z < 3.85 && coach.y < 3.25) transformed.y += 1.0e6;
+    }
+  }
   // world-space squall band translatin' wi' t' shared clock: alpha thins an' thickens
   // in ~140-block bands, so tha watches a shower sweep up t' dale afore it arrives
   vec4 wpP = modelMatrix * vec4(transformed, 1.0);
@@ -917,6 +928,8 @@ export class Sky {
     // vertex shader (PRECIP_VERT_MOVE); update() writes a handful o' uniforms.
     // Shared squall/sway/gust uniforms: ONE {value} object drives both materials.
     this._precipShared = {
+      uRailView: { value: 0 },
+      uWorldToCoach: { value: new THREE.Matrix4() },
       uSwayT: { value: 0 },
       uSquall: { value: 0 },                       // 0 = uniform precip = today's look
       uSquallDir: { value: new THREE.Vector2(1, 0) },
@@ -998,6 +1011,24 @@ export class Sky {
   }
 
   // returns a weather-change message when t' weather turns, else null
+  setRailView(coach, seated) {
+    const inside = coach && seated;
+    this._precipShared.uRailView.value = inside ? 2 : coach ? 1 : 0;
+    // Ride cameras can move by several blocks after the weather tick.
+    if (coach && this.camera) {
+      this.snow.position.copy(this.camera.position);
+      this.rain.position.copy(this.camera.position);
+      this.rain.position.y -= 8;
+    }
+    if (inside) {
+      coach.updateWorldMatrix(true, false);
+      this._precipShared.uWorldToCoach.value.copy(coach.matrixWorld).invert();
+    }
+    // Concentrate existing points outside the windows without extra draw calls.
+    this._snowU.uSpanP.value.z = inside ? 36 : 80;
+    this.snow.material.size = inside ? 0.30 : 0.5;
+  }
+
   update(dt, playerPos, season = null, covered = false) {
     let msg = null;
     const prevNight = this.isNight();
