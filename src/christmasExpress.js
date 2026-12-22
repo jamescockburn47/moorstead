@@ -7,7 +7,7 @@
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
 import * as THREE from 'three';
-import { B } from './defs.js';
+import { isSolid, isLiquid } from './defs.js';
 import { makeVillager, lookFromSpec, outfitSpecFor } from './entities.js';
 
 export const CHRISTMAS_GREETINGS = [
@@ -423,7 +423,8 @@ export class ChristmasExpressController {
         const hy = gen.height(x + dx, z + dz);
         if (Math.abs(hy - sy) > 2) return false;
         for (let dy = 1; dy <= 5; dy++) {
-          if (world.getBlock(x + dx, hy + dy, z + dz) !== B.AIR) return false;
+          const block = world.getBlock(x + dx, hy + dy, z + dz);
+          if (isSolid(block) || isLiquid(block)) return false;
         }
       }
       return true;
@@ -775,7 +776,17 @@ export class ChristmasExpressController {
       if (!pr._verifiedLoaded && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 42 && g.world?.gen?.geo) {
         const cx = Math.floor(pr.pos.x), cz = Math.floor(pr.pos.z);
         if (!g.world.isLoaded(cx, cz) || this._t < (pr.retryAt || 0)) continue;
-        const open = this._findOpenSpot(cx, cz, [], 6.5, 4.0, true);
+        // A walkable platform may have grass and be inside the town building buffer.
+        // Keep a clear original spot. Only apply the wider search to a blocked parcel.
+        const world = g.world;
+        const ground = world.gen.height(cx, cz);
+        let clear = isSolid(world.getBlock(cx, ground, cz));
+        for (let dy = 1; dy <= 5 && clear; dy++) {
+          const block = world.getBlock(cx, ground + dy, cz);
+          clear = !isSolid(block) && !isLiquid(block);
+        }
+        const open = clear ? { x: cx, y: ground + 1, z: cz }
+          : this._findOpenSpot(cx, cz, [], 6.5, 4.0, true);
         if (!open) { pr.retryAt = this._t + 0.5; continue; }
         pr.pos.set(open.x + 0.5, open.y, open.z + 0.5);
         pr.baseY = open.y;

@@ -18,14 +18,15 @@
       "has": [{ "type": "host", "value": "www.moorcraft.app" }],
       "destination": "https://www.moorstead.app/$1",
       "permanent": true
+    },
+    {
+      "source": "/",
+      "has": [{ "type": "query", "key": "christmas", "value": ".*" }],
+      "destination": "/christmas.html",
+      "permanent": false
     }
   ],
   "rewrites": [
-    {
-      "source": "/",
-      "has": [{ "type": "query", "key": "christmas" }],
-      "destination": "/christmas.html"
-    },
     {
       "source": "/freeplay",
       "destination": "/freeplay/index.html"

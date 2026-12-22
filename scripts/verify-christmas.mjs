@@ -59,6 +59,7 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('[data-view=overhead]').tap();
   assert.equal(await page.evaluate(() => game.rideView), 'overhead');
+  await page.locator('[data-view=seat]').tap();
   // Advance the real train controller without waiting for every rendered frame.
   for (let leg = 1; leg <= 4; leg++) {
     const state = await page.evaluate(() => {
@@ -75,8 +76,7 @@ try {
     assert.deepEqual(state.slice(0,2), [leg, 'dwell']);
     if (leg === 1) {
       await page.locator('.express-skip').tap();
-      await page.locator('.express-action').tap();
-      continue;
+      await page.locator('.express-close').tap();
     }
     await page.keyboard.press('b');
     if (leg === 4) break;
@@ -97,9 +97,9 @@ try {
   }
   await page.keyboard.press('e');
   await page.locator('.express-dialog').waitFor();
-  assert.equal(await page.evaluate(() => game.christmasExpress.found.size),2);
-  assert.match(await page.locator('dialog').innerText(), /stationmaster/);
-  for (const count of [0,3]) {
+  assert.equal(await page.evaluate(() => game.christmasExpress.found.size),3);
+  assert.match(await page.locator('dialog').innerText(), /All three parcels/);
+  for (const count of [0,2,3]) {
     await page.evaluate(n => {
       const c = game.christmasExpress;
       c._closeCard();
