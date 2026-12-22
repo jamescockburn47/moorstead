@@ -1060,8 +1060,8 @@ class Game {
     // NOT re-derived per-frame, since a room never changes without a fresh startWorld.
     this.player.childrensWorld = this.netActive && isChildrensWorld(this.netRoom);
     this.entities = new Entities(this.scene, this.world);
-    if (this.world.gen.geo.realWorld && !isChristmasRoom(this.netRoom)) {
-      this.rosterClient = new RosterClient(this);   // skip roster polling in public Christmas Express (scales to 1,000+ users!)
+    if (this.world.gen.geo.realWorld && !this._launchingChristmas && !isChristmasRoom(this.netRoom)) {
+      this.rosterClient = new RosterClient(this);   // skip roster polling in public Christmas Express (scales to 100,000+ users!)
       this.rosterClient.start();
     }
     // Whenever a block changes, invalidate the roster surface-height cache for that column
@@ -2277,6 +2277,7 @@ class Game {
   }
 
   openInventory() {
+    if (this.christmasExpress && this.christmasExpress.active) return; // never interrupt Christmas Express with crafting/inventory!
     this.state = 'inv';
     this.mouseDown = [false, false, false];
     this.clearKeys();
@@ -3486,14 +3487,18 @@ class Game {
     this.ui.toast('Tha wakes warmed an’ rested.', 5000);
   }
 
-  // ---------------- Public "Moorstead Christmas Express" (Open to All, Kid-Safe & Sharded) ----------------
+  // ---------------- Public "Moorstead Christmas Express" (Solo, Player-Paced, 100% Free & Cozy) ----------------
   async startChristmasExpress() {
     const session = pickChristmasSession();
-    this.netActive = true;
-    this.netRoom = session.room;
-    this.seasonOverride = 0.875; // lock deep snowy Victorian Christmastide — suspends normal weather!
+    this.netActive = false; // Pure solo client-side mode: 100% controlled train schedule & zero server load!
+    this.netRoom = null;
+    this._launchingChristmas = true;
+    this.seasonOverride = 0.875; // Lock deep snowy Victorian Christmastide — suspends normal weather!
     this.startWorld(seedForEra(ERA_1900), null, new Map());
+    this._launchingChristmas = false;
     this.player.name = session.name;
+    this.player.god = true;
+    this.player.health = 20; this.player.hunger = 20; this.player.temperature = 20; this.player.wetness = 0; this.player.fatigue = 0;
     this.sky.time = 0.77;
     this.sky.forceClear = false;
     this.season = { ...seasonStateAtPhase(0.875), yearPhase: 0.875, snowiness: 1.0, snow: 1.0, name: 'Winter' };
@@ -3502,33 +3507,32 @@ class Game {
     setSnowLevel(1.0);
     setLampGlow(1.0);
     retintAtlasForSeason(this.season);
-    // Start near snowy Goathland so the parish church, sculpted Christmas tree & train are right there
-    const geo = this.world.gen.geo;
-    const v = (geo.villages || []).find(x => x.name === 'Goathland') || geo.villages?.[0];
-    if (v) {
-      const sy = this.world.gen.height(v.x, v.z) + 1;
-      this.spawn = { x: v.x + 0.5, y: sy, z: v.z + 0.5, village: v.name };
-      this.player.pos = { ...this.spawn };
-    }
+
     this.christmasExpress = new ChristmasExpressController(this, session);
-    // Prime train position & meshes immediately so boarding puts the visitor straight inside the decorated carriage!
-    this.updateTrain(0.016);
+    // Start on foot on snowy Pickering Platform right beside Old Father Christmas & the waiting train!
+    if (this.christmasExpress.startSpawn) {
+      const sp = this.christmasExpress.startSpawn;
+      this.spawn = { x: sp.x, y: sp.y, z: sp.z, village: 'Pickering' };
+      this.player.pos = { x: sp.x, y: sp.y, z: sp.z };
+      this.player.yaw = sp.yaw;
+      this.player.pitch = -0.05;
+    }
+    this.seatOffset = [0.55, -0.85]; // Reserved empty seat facing Mr. Aldridge & Mrs. Whitmore — never sit inside anyone!
+    this.updateTrainWorld(0.016);
     if (this.train?.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    this.boardNearestTrain();
-    this.ui.toast(`🎄 <b>Welcome aboard the Moorstead Christmas Express, ${escHtml(session.name)}!</b> Tickets are <b>FREE</b> tonight — press <b>[B]</b> anytime to step off at Goathland or re-board!`, 10000);
-    // Connect quietly to the sharded public room (gracefully degrades to solo if relay is busy)
-    this.connectNet().catch(() => {});
+    this.ui.toast(`🎄 <b>Welcome to snowy Pickering!</b> Speak with <b>Old Father Christmas [E]</b>, then press <b>[B]</b> to board <b>N.E.R. No. 1275</b> — she won’t leave without you!`, 10000);
   }
 
   boardNearestTrain() {
     if (!this.train) return;
+    if (this.christmasExpress?.active) this.seatOffset = [0.55, -0.85]; // always use reserved empty seat!
     this.ride = { bt: null };
     this.rideView = 'seat';
     this.rideYawSet = false;
     this.rideSmoothYaw = undefined;
     this.state = 'riding';
     if (this.train.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — switch between Seat, Footplate &amp; Moor Drone top-right!', 4500);
+    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — switch between Seat, Footplate &amp; Moor Drone top-center!', 4500);
   }
 
   dismountTrain() {
@@ -3536,14 +3540,14 @@ class Game {
     this.ride = null;
     this.state = 'playing';
     const geo = this.world?.gen?.geo;
-    const v = (geo?.villages || []).find(x => x.name === 'Goathland') || geo?.villages?.[0];
-    if (v && this.christmasExpress) {
-      const st = (geo._lines || []).flatMap(l => l.stops || []).find(s => s.name === 'Goathland');
-      const sx = st ? Math.round(st.x) : v.x, sz = st ? Math.round(st.z) : v.z;
+    if (geo && this.christmasExpress?.active) {
+      const sp = geo.samplePos(this.christmasExpress.trainS);
+      const sx = Math.round(sp.x - sp.tz * 4.2), sz = Math.round(sp.z + sp.tx * 4.2);
       const sy = this.world.gen.height(sx, sz) + 1;
-      this.player.pos = { x: sx + 0.5, y: sy + 0.5, z: sz + 0.5 };
+      this.player.pos = { x: sx + 0.5, y: sy + 0.4, z: sz + 0.5 };
+      const stName = this.christmasExpress.stations[this.christmasExpress.stationIdx]?.name || 'the platform';
+      this.ui.toast(`🚉 Stepped onto snowy <b>${stName} Platform</b> — the train will wait for you! Press <b>[B]</b> to re-board.`, 6000);
     }
-    this.ui.toast('🚉 Stepped onto snowy <b>Goathland Platform</b> — look for the golden lantern beacons!', 5000);
   }
 
   // ---------------- t' shared moor ----------------
@@ -4683,7 +4687,7 @@ class Game {
     const driving = this.state === 'driving' && this.drive;
     const s = driving
       ? { s: this.drive.s, mode: Math.abs(this.drive.v) > 0.08 ? 'run' : 'dwell', dir: 0, speed: Math.abs(this.drive.v) }
-      : this.trainSchedule();
+      : (this.christmasExpress?.active ? this.christmasExpress.stepTrain(dt, geo) : this.trainSchedule());
     const fwd = driving ? 1 : (s.dir === 0 ? 1 : -1);
     // T' loco leads smokebox-first BOTH ways. At a terminus she FLIPS in place at the
     // platform during the dwell — turns clean about an' sets off the other way — rather
@@ -6495,12 +6499,15 @@ class Game {
         }
         this.footprints.update(dt, fpNow, walkers, this.snowAccum);
       } else if (this.footprints) this.footprints.clear();
-      // Suspend normal live weather during Christmas Express: guarantee deep snowy ground & twilight snowfall!
+      // Suspend normal live weather & cold/health drain during Christmas Express!
       if (this.christmasExpress && this.christmasExpress.active) {
         this.snowAccum = 1.0;
         this.sky.time = 0.77;
         this.sky.forceClear = false;
         setLampGlow(1.0);
+        this.player.god = true;
+        this.player.health = 20; this.player.hunger = 20; this.player.temperature = 20;
+        this.player.wetness = 0; this.player.fatigue = 0;
       } else {
         this.snowAccum = stepAccumulation(this.snowAccum, season, dt);
       }
