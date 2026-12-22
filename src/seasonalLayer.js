@@ -1,3 +1,4 @@
+import { refreshDetails } from './facadeDetails.js';
 // seasonalLayer.js — seasonal scene-layer host. Owns the lifecycle (flicker +
 // robin-hop animation, the move/state-change rebuild gate, teardown), renders
 // snowmen across the whole cold season (their own deepSnow/wintry gate), and
@@ -43,6 +44,7 @@ export class SeasonalLayer {
     this.scene = scene;
     this.world = world;
     this.objects = [];
+    this.panes = new Set();
     this.center = null;
     this.key = null;
     this.timer = 0;
@@ -94,8 +96,9 @@ export class SeasonalLayer {
         Math.abs(cx - this.center[0]) < REBUILD_MOVE &&
         Math.abs(cz - this.center[1]) < REBUILD_MOVE &&
         key === this.key &&
-        this._builtOnce) return;
+        this._builtOnce) return refreshDetails(this.world, this.objects, playerPos);
     this.build(cx, cz, season, snowAccum);
+    refreshDetails(this.world, this.objects, playerPos);
     this.center = [cx, cz];
     this.key = key;
     this._builtOnce = true;
@@ -183,7 +186,7 @@ export class SeasonalLayer {
       cz,
       season,
       snowAccum,
-      objects: this.objects,
+      objects: this.objects, panes: this.panes,
       lit: this._lit,
       robins: this._robins,
       fx: this._fx,        // per-frame callbacks — run in update(), cleared on rebuild
@@ -369,6 +372,7 @@ export class SeasonalLayer {
   }
 
   clear() {
+    this.panes.clear();
     for (const o of this.objects) {
       this.scene.remove(o);
       // Groups that own a lifecycle (e.g. the bonfire's hero Fire — ember/smoke

@@ -3,6 +3,8 @@
 // coupling rods, a rounded boiler an' a carmine NYMR-style carriage.
 // Local +z = direction of travel for every part.
 import * as THREE from 'three';
+import { disposeModel } from './disposeModel.js';
+import { finish } from './coachFinishes.js';
 import { COACH_BACK } from './trainSeats.js';
 
 const BLACK = 0x16161a, IRON = 0x2a2a30, BRASS = 0xb8923a, RED = 0x7a1f1f,
@@ -14,6 +16,17 @@ const WOOD = 0x9c6a32, WOODDK = 0x6e4622, MOQUETTE = 0x5a2a2c, MOQDK = 0x44201f,
 
 function box(w, h, d, color, group, x, y, z) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color }));
+  if (color === WOOD || color === WOODDK || color === ENDDOOR) m.material.map = finish('ash');
+  if (color === MOQUETTE || color === CARPET) m.material.map = finish('wool');
+  if (m.material.map) {
+    // Physical repeat length, independent of the size or orientation of a panel.
+    const { uv, normal } = m.geometry.attributes;
+    for (let i=0; i<uv.count; i++) {
+      const a = normal.getX(i) ? d : w, b = normal.getY(i) ? d : h;
+      const u = uv.getX(i)*a, v = uv.getY(i)*b;
+      uv.setXY(i, a>b ? u : v, a>b ? v : u);
+    }
+  }
   m.position.set(x, y, z);
   group.add(m);
   return m;
@@ -531,4 +544,9 @@ export function buildTrain() {
     loco, tender, carriage,
     coaches: [carriage, carriage2], // indexed by a seat's `coach` (trainSeats.js)
   };
+}
+
+export function disposeTrain(train) {
+  const shared = new Set([_brassMat, _ironSheenMat, _lampGlowMat, _fireboxMat, _nerMat, _nerPlate]);
+  for (const part of train.parts) disposeModel(part.group, shared);
 }

@@ -54,6 +54,22 @@ try {
   await page.locator('.express-start button').tap();
   const ready = () => page.waitForFunction(() => game.state === 'playing', null, { timeout: 60000 });
   await ready();
+  const capture = async name => {
+    if (process.env.EXPRESS_SHOTS) await page.screenshot({path:process.env.EXPRESS_SHOTS+'/'+name+'.jpg'});
+  };
+  const lighting = () => page.evaluate(() => {
+    let n=0;
+    game.christmasExpress.root.traverseVisible(o => { if (o.isPointLight) n++; });
+    return n;
+  });
+  assert.equal(await lighting(),2);
+  await capture('pickering40');
+  await page.locator('.express-settings').tap();
+  await capture('settings40');
+  await page.getByRole('button',{name:'Mute all sounds',exact:true}).tap();
+  assert.ok(await page.evaluate(()=>game.audio.muted));
+  await page.getByRole('button',{name:'Unmute all sounds'}).tap();
+  await page.locator('.express-close').tap();
   await page.evaluate(async () => {
     game.pingTimer = game.autosaveTimer = 0;
     await game.saveNow();
@@ -104,6 +120,9 @@ try {
     });
   };
   await assertSeat();
+  const trim = await page.evaluate(()=>game.train.carriage.group.children.filter(o=>o.name==='Christmas trim').length);
+  assert.ok(trim>0 && trim<=14);
+  await capture('seated40');
   const play = () => page.locator('.express-play').tap();
   const point = i => page.locator('[data-point="'+i+'"]').tap();
   const match = () => page.evaluate(() => game.christmasExpress.match);
@@ -133,6 +152,8 @@ try {
       c.update(.016);
       return [c.routeCursor,c.trainMode,c.stations[c.stationIdx].name];
     });
+    assert.equal(await lighting(),2);
+    assert.equal(await page.evaluate(()=>game.christmasExpress.parcels.some(p=>p.mesh.userData.sign.visible)),false);
     console.log('Arrived', state);
     assert.deepEqual(state.slice(0,2), [leg, 'dwell']);
     if (leg === 1) {
@@ -147,7 +168,9 @@ try {
       const pr = c.parcels.find(x=>x.stIdx === c.stationIdx);
       return pr._verifiedLoaded;
     }, null, {timeout: 90000});
+    assert.match(await page.locator('.express-hop').innerText(),/Leave without parcel/);
     if (leg === 1) {
+      await capture('levisham40');
       await play();
       assert.deepEqual(await match(),savedMatch);
       await point(savedMatch.state.board.indexOf(null));
@@ -175,12 +198,15 @@ try {
   }
   await page.waitForFunction(()=>game.christmasExpress.grotto.root.visible);
   assert.equal(await page.locator('dialog').count(),0);
+  assert.equal(await lighting(),2);
+  await capture('grotto40');
   await page.locator('.express-hop').tap();
   assert.equal(await page.locator('.whitby-postcard p a').getAttribute('href'),'/');
   await page.locator('.express-dialog').waitFor();
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size),3);
   assert.match(await page.locator('dialog').innerText(), /All three parcels/);
   assert.ok(await page.evaluate(() => game.christmasExpress.fathers[0].mesh.visible));
+  await page.evaluate(()=>Object.defineProperty(navigator,'share',{configurable:true,value:async data=>{ window.shared = data; }}));
   for (const count of [0,2,3]) {
     await page.evaluate(n => {
       const c = game.christmasExpress;
@@ -196,9 +222,13 @@ try {
     const share = new URL(await page.locator('.postcard-share a').last().getAttribute('href'));
     assert.equal(share.origin+share.pathname,'https://www.linkedin.com/sharing/share-offsite/');
     assert.equal(share.searchParams.get('url'),link);
+    await page.locator('.whitby-postcard img').evaluate(img=>img.decode());
+    assert.equal(await page.locator('.whitby-postcard img').getAttribute('src'),'/'+stem+'.png');
+    await page.getByRole('button',{name:'Share…'}).tap();
+    assert.equal(await page.evaluate(()=>window.shared.url),link);
     if (count===2) {
       await page.evaluate(()=>Object.defineProperty(navigator, 'clipboard', {value:undefined, configurable:true}));
-      await page.locator('.postcard-share button').tap();
+      await page.getByRole('button',{name:'Copy link'}).tap();
       assert.equal(await page.locator('.postcard-share input:visible').inputValue(),link);
     } else {
       const pending = page.waitForEvent('download');
@@ -208,8 +238,16 @@ try {
       assert.equal(download.suggestedFilename(),count===3?'Moorstead-Whitby-Gold.png':'Moorstead-Whitby.png');
     }
   }
+  await page.evaluate(() => {
+    window.released = new Set();
+    const c = game.christmasExpress;
+    for (const [key,item] of Object.entries({trim:game.train.carriage.group.getObjectByName('Christmas trim').geometry,
+        sign:c.parcels[0].mesh.userData.sign.material.map, sky:game.sky.snow.geometry}))
+      item.addEventListener('dispose',()=>window.released.add(key));
+  });
   await page.locator('.express-action').tap();
   await ready();
+  assert.equal(await page.evaluate(()=>window.released.size),3);
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size), 0);
   assert.equal(await match(), null);
   await play();

@@ -57,7 +57,10 @@ export function startUpdateCheck(game) {
   const state = { running: RUNNING, notified: false, forcing: false, checking: false };
   game._updateCheck = state;
 
-  const reload = () => { try { location.reload(); } catch { /* nowt to do */ } };
+  const inTrip = () => game.christmasExpress?.active || (game.christmasMode && game.state === 'loading');
+  const reload = () => {
+    if (inTrip()) { state.pending = true; return; }
+    try { location.reload(); } catch { /* nowt to do */ } };
 
   const onForce = () => {
     if (state.forcing) return;
@@ -90,6 +93,7 @@ export function startUpdateCheck(game) {
       if (!res.ok) return; // 404 on the dev server (no version.json emitted) — stay silent
       const info = await res.json();
       const tier = decideUpdate(state.running, info);
+      if (inTrip() && tier !== 'none') { state.pending = true; return; }
       if (tier === 'force') onForce();
       else if (tier === 'notify') onNotify();
     } catch { /* network blip / offline / bad JSON — silent, try again next tick */ }

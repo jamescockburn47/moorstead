@@ -22,6 +22,7 @@ global.document = {
     const ctx2d = {
       clearRect: () => {},
       fillRect:  () => {},
+      createRadialGradient: () => ({ addColorStop() {} }),
       drawImage: () => {},
       fillStyle: '',
     };

@@ -7,6 +7,8 @@
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { disposeModel } from './disposeModel.js';
 import { postcardPath, postcardUrl } from './postcardLinks.js';
 import { makeGrotto } from './whitbyGrotto.js';
 import { openMerrills } from './expressMerrills.js';
@@ -40,6 +42,8 @@ export function dressLiveChristmasCarriage(g) {
   if (!g || g.userData._christmasDressed) return;
   g.userData._christmasDressed = true;
 
+  const coach = g;
+  g = new THREE.Group();
   const matPine   = new THREE.MeshLambertMaterial({ color: 0x1c4a2b });
   const matPineLt = new THREE.MeshLambertMaterial({ color: 0x2a663d });
   const matBerry  = new THREE.MeshPhongMaterial({ color: 0xc81e24, specular: 0xffb8b8, shininess: 85 });
@@ -143,6 +147,25 @@ export function dressLiveChristmasCarriage(g) {
     }
   }
 
+  // Only bake the fixed decorations. Convert the octahedron and indexed
+  // primitives to the same format, in coach coordinates, before merging.
+  const batches = new Map();
+  g.updateMatrixWorld(true);
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    geo.applyMatrix4(o.matrixWorld);
+    if (!batches.has(o.material)) batches.set(o.material, []);
+    batches.get(o.material).push(geo);
+  });
+  for (const [material, pieces] of batches) {
+    const mesh = new THREE.Mesh(mergeGeometries(pieces), material);
+    mesh.name = 'Christmas trim';
+    coach.add(mesh);
+    pieces.forEach(piece => piece.dispose());
+  }
+  g = coach;
+
   // Three seated Victorian passengers across the table (player's seat at +0.55, -0.85 stays 100% clear!)
   const seated = [
     { id: 'james',  role: 'farmer',    x:  0.60, z:  0.86, yaw: Math.PI - 0.2, legCol: 0x3b352c },
@@ -169,6 +192,7 @@ export function dressLiveChristmasCarriage(g) {
       const boot = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.095, 0.20), matBoot);
       boot.position.set(lx, 0.11, 0.34); seatLegs.add(boot);
     }
+    model.group.traverse(o => { o.userData.sharedRig = true; });
     model.group.add(seatLegs);
     model.group.position.set(cs.x, 1.15, cs.z);
     model.group.rotation.y = cs.yaw;
@@ -230,10 +254,9 @@ function buildMailParcel(colorHex, ribbonHex, label) {
     new THREE.MeshBasicMaterial({ color: 0xfff8cc, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
   );
   core.position.y = 11.2; g.add(core);
-  const glow = new THREE.PointLight(0xffd268, 2.6, 16, 1.3);
-  glow.position.y = 1.2; g.add(glow);
+
   const sign = makeParcelSign(label);
-  if (sign) g.add(sign);
+  if (sign) { sign.visible = false; g.userData.sign = sign; g.add(sign); }
   return g;
 }
 
@@ -331,15 +354,19 @@ export class ChristmasExpressController {
     if (!geo) return;
     const stList = this.stations;
     const placedPts = [];
+    // Keep exactly two lights in the render list. Hidden props retain their
+    // local light transforms so the moving lantern still follows the arm.
+    this.lamps = [new THREE.PointLight(0xffd39a, 9, 13, 1.35), new THREE.PointLight(0xffd268, 0, 16, 1.3)];
+    this.root.add(...this.lamps);
 
     // Face the waiting locomotive from the open approach to the platform.
     if (stList[this.stationIdx]) {
       const p = geo.samplePos(this.trainS);
       const spot = this._findOpenSpot(p.x + p.tx*14 + p.tz*6, p.z + p.tz*14 - p.tx*6, placedPts, 3.8, 3.5);
       // The lamp spill keeps the black boiler and brasswork legible at night.
-      const glow = new THREE.PointLight(0xffd39a, 9, 13, 1.35);
+      const glow = this.lamps[0];
       glow.position.set(p.x + p.tx*10 + p.tz*4, spot.y+3.2, p.z + p.tz*10 - p.tx*4);
-      this.root.add(glow);
+
       this.startSpawn = {
         x: spot.x + .5, y: spot.y + .2, z: spot.z + .5,
         yaw: Math.atan2(spot.x - p.x - p.tx*10, spot.z - p.z - p.tz*10),
@@ -381,6 +408,10 @@ export class ChristmasExpressController {
       cabin.position.copy(pos);
       cabin.rotation.y = Math.atan2(-ws.tx,-ws.tz);
       this.root.add(mesh,cabin);
+      this.finaleLights = [cabin.getObjectByProperty('isPointLight', true), mesh.userData.greeting.light];
+      this.root.traverse(o => {
+        if (o.isPointLight && !this.lamps.includes(o)) o.visible = false;
+      });
       this.fathers.push({mesh,pos,where:'Whitby'});
       this.grottoBounds = {parts:[{group:cabin,halfWidth:2.04,height:3.45,length:2.4}]};
     }
@@ -468,6 +499,7 @@ export class ChristmasExpressController {
         <button class="express-skip"></button>
         <button class="express-play"></button>
         <button class="express-music" aria-label="Toggle carols"></button>
+        <button class="express-settings" aria-label="Journey settings">⚙</button>
       </div>
       <div class="express-help"></div>
       <div id="xmas-camera-dock" hidden>
@@ -480,6 +512,7 @@ export class ChristmasExpressController {
     this.hopBtn = find('.express-hop');
     this.departBtn = find('.express-skip');
     this.ticketBtn = find('.express-ticket-btn');
+    find('.express-settings').onclick = () => this.showSettings();
     this.musicBtn = find('.express-music');
     this.playBtn = find('.express-play');
     this.playBtn.onclick = () => openMerrills(this);
@@ -494,6 +527,7 @@ export class ChristmasExpressController {
     this.departBtn.onclick = () => this._skip();
     this.ticketBtn.onclick = () => this.showTicket();
     this.musicBtn.onclick = () => {
+      if (g.audio.muted) { this.showSettings(); return; }
       if (!g.audio.ctx || g.audio.ctx.state === 'suspended') this.carolsMuted = false;
       else this.carolsMuted = !this.carolsMuted;
       if (this.carolsMuted) g.carolBox?.stop();
@@ -566,7 +600,7 @@ export class ChristmasExpressController {
     const sp = !riding && g.world.gen.geo.samplePos(this.trainS);
     const far = sp && Math.hypot(p.x - sp.x, p.z - sp.z) > 18;
     const action = riding ? 'Step off' : this.atWhitby ? (this.completed ? 'Postcard' : 'Open gift')
-      : far ? 'Return to train' : 'Board train';
+      : hereP ? 'Leave without parcel' : far ? 'Return to train' : 'Board train';
     this.hopBtn.hidden = moving;
     label(this.hopBtn, action + (touch ? '' : !riding && this.atWhitby ? ' [E]' : ' [B]'));
     this.ticketBtn.hidden = riding || this.atWhitby || this.routeCursor !== 0;
@@ -574,8 +608,9 @@ export class ChristmasExpressController {
     this.departBtn.hidden = !riding || moving || !hereP;
     if (!this.departBtn.hidden) label(this.departBtn, 'Depart for ' + this.stations[this.routeStops[this.routeCursor + 1]].name);
     const secs = Math.max(1, Math.ceil((this.stationS[this.targetStationIdx] - this.trainS) / this.legCruiseV));
-    const statusLoc = moving ? '→ ' + nextName + ' · ~' + secs + 's' : stName;
-    const music = this.carolsMuted || !g.audio.ctx || g.audio.ctx.state === 'suspended' ? 'Off'
+    const statusLoc = moving ? (secs <= 3 ? 'Arriving at ' + nextName
+      : '→ ' + nextName + ' · ~' + (secs + 2) + 's') : stName;
+    const music = g.audio.muted || this.carolsMuted || !g.audio.ctx || g.audio.ctx.state === 'suspended' ? 'Off'
       : g.carolBox?.inst ? 'On' : 'Loading…';
     label(this.musicBtn, '♫ ' + music);
     this.musicBtn.setAttribute('aria-pressed', String(music !== 'Off'));
@@ -618,6 +653,28 @@ export class ChristmasExpressController {
     this.help.hidden = !hint;
   }
 
+  showSettings() {
+    if (this.cardEl) return;
+    const game = this.game;
+    this._card('Journey settings', 'Leaving for the title screen ends this journey.',
+      'Back to journey', 'End journey & exit', () => location.assign('/'));
+    const panel = document.createElement('div');
+    const sound = document.createElement('button'), graphics = document.createElement('button');
+    const sync = () => {
+      sound.textContent = game.audio.muted ? 'Unmute all sounds' : 'Mute all sounds';
+      graphics.textContent = game.ui.btnGfx.textContent;
+    };
+    sound.onclick = () => {
+      game.audio.setMuted(!game.audio.muted);
+      if (!game.audio.muted) game.unlockChristmasAudio();
+      sync();
+    };
+    graphics.onclick = () => { game.ui.btnGfx.click(); sync(); };
+    panel.append(sound, graphics);
+    this.cardEl.querySelector('p').before(panel);
+    sync();
+  }
+
   _closeCard() {
     this.closeMatch?.();
     this.closeMatch = null;
@@ -654,7 +711,10 @@ export class ChristmasExpressController {
       this._card('Happy Christmas from Moorstead', message +
         '<br><em>Love from James (45) and Henry (9)</em>' +
         '<a href="/" target="_blank" rel="noopener">Come back and play the full game for free in your browser ↗</a>',
-        'Explore Whitby', 'Ride again', () => this.game.startChristmasExpress(), gold);
+        'Explore Whitby', 'Ride again', () => {
+          if (this.game._updateCheck?.pending) location.assign('/?christmas');
+          else this.game.startChristmasExpress();
+        }, gold);
       this.cardEl.querySelector('.express-close').focus();
       this.cardEl.classList.add('whitby-postcard');
       const url = postcardUrl(gold);
@@ -675,7 +735,21 @@ export class ChristmasExpressController {
           field.select();
         }
       };
-      this.cardEl.querySelector('.express-close').before(share);
+      const preview = document.createElement('figure');
+      preview.innerHTML = `<img src="${postcardPath(gold)}.png" alt="Whitby Christmas postcard">
+        <figcaption>On a phone, press and hold the postcard to save it.</figcaption>`;
+      if (navigator.share) {
+        const native = document.createElement('button');
+        native.textContent = 'Share…';
+        native.onclick = async () => {
+          try { await navigator.share({ title: 'Happy Christmas from Moorstead', url }); }
+          catch (e) {
+            if (e.name !== 'AbortError') native.textContent = 'Sharing unavailable · use Copy link';
+          }
+        };
+        share.append(native);
+      }
+      this.cardEl.querySelector('.express-close').before(preview, share);
       this.cardEl.querySelector('small').textContent = 'Whitby · Christmas Eve 1900';
       return;
     }
@@ -699,6 +773,8 @@ export class ChristmasExpressController {
     this._syncButtons();
 
     for (const pr of this.parcels) {
+      if (pr.mesh.userData.sign) pr.mesh.userData.sign.visible =
+        g.state === 'playing' && pr === this.hereParcel && this.trainMode === 'dwell';
       if (this.found.has(pr.id)) continue;
       // Once this parcel's station chunks actually stream in, re-verify it isn't buried inside
       // a generated tree, station shed, or roof — and snap it cleanly onto open snow beside the platform!
@@ -754,6 +830,23 @@ export class ChristmasExpressController {
       lamp.rotation.z = -.22;
       light.intensity = 1.46 + .06 * Math.sin(this._t * 5);
     }
+    if (this.grotto?.root.visible) {
+      this.finaleLights.forEach((source, i) => {
+        const lamp = this.lamps[i];
+        source.getWorldPosition(lamp.position);
+        lamp.color.copy(source.color);
+        lamp.intensity = source.intensity + (i === 0 ? .8 : 0);
+        lamp.distance = source.distance;
+        lamp.decay = source.decay;
+      });
+    } else if (this.lamps) {
+      const parcel = this.trainMode === 'run'
+        ? this.parcels.find(pr => pr.stIdx === this.targetStationIdx) : this.hereParcel;
+      const lamp = this.lamps[1];
+      if (this.routeCursor > 0) this.lamps[0].intensity = 0;
+      lamp.intensity = parcel ? 2.6 : 0;
+      if (parcel) { lamp.position.copy(parcel.mesh.position); lamp.position.y += 1.2; }
+    }
   }
 
   dispose() {
@@ -761,7 +854,7 @@ export class ChristmasExpressController {
     this.active = false;
     if (this.game?.world) this.game.world.christmasSafeMode = false;
     if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
-    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    if (this.root) disposeModel(this.root);
     if (this.hudEl) { this.hudEl.remove(); this.hudEl = null; }
     if (this.cardEl) { this.cardEl.remove(); this.cardEl = null; }
   }

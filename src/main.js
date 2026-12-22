@@ -38,7 +38,7 @@ import { Net } from './multiplayer.js';
 import { initTelemetry } from './telemetry.js';
 import { escHtml } from './escape.js';
 import { collideTrain } from './trainCollision.js';
-import { buildTrain, partOnTrack } from './train.js';
+import { buildTrain, disposeTrain, partOnTrack } from './train.js';
 import { Rails } from './rails.js';
 import { RoadLayer } from './roads.js';
 import { HorizonSkirt } from './horizon.js';
@@ -1223,12 +1223,12 @@ class Game {
     this.longshipRide = null;
     this._shipYaw = null; this._shipCamPos = null; this._shipLookAt = null;
     if (this.train) {
-      for (const part of this.train.parts) if (part.group.parent) this.scene.remove(part.group);
+      disposeTrain(this.train);
       this.train = null;
     }
     if (this.branchTrains) {
       for (const bt of this.branchTrains) {
-        if (bt.train) for (const part of bt.train.parts) if (part.group.parent) this.scene.remove(part.group);
+        if (bt.train) disposeTrain(bt.train);
       }
       this.branchTrains = null;
     }
@@ -1268,12 +1268,7 @@ class Game {
     for (const c of this.world.chunks.values()) {
       if (c.meshes) for (const m of c.meshes) { this.scene.remove(m); m.geometry.dispose(); }
     }
-    // remove sky objects
-    for (const o of [this.sky.sun, this.sky.sun.target, this.sky.ambient, this.sky.hemi, this.sky.stars,
-      this.sky.clouds, this.sky.rain, this.sky.sunSprite, this.sky.moonSprite, this.sky.snow]) {
-      if (o) this.scene.remove(o);
-    }
-    if (this.sky.snow) { this.sky.snow.geometry.dispose(); this.sky.snow.material.map?.dispose(); this.sky.snow.material.dispose(); }
+    this.sky.dispose();
     this.scene.fog = null;
   }
 
@@ -6610,7 +6605,7 @@ class Game {
       if (this.murmuration) this.murmuration.update(dt, season);
       if (this.summerAir) this.summerAir.update(dt, this.player.pos, season, this.sky, this.gfxQuality === 'fine');
       if (this.harbourLight) this.harbourLight.update(dt, this.camera, this.sky);
-      if (this.hearthLayer) this.hearthLayer.update(dt, this.player.pos, this.sky);
+      if (this.hearthLayer) this.hearthLayer.update(dt, this.player.pos, this.sky, this.seasonalLayer?.panes);
       if (this.innDecor) this.innDecor.update(dt, this.player.pos, this.sky, season);
       // ONE global flame tick: drives the shared flame material's uTime, every
       // hero fire's embers/smoke, an' the pulsing bonfire light — so torches
@@ -7274,7 +7269,7 @@ class Game {
     // Lazy-init once AudioEngine has a ctx (a user gesture has occurred), so it
     // shares the same gesture-gated context as the rest of the audio.
     if (this.audio.ctx && !this.carolBox) {
-      this.carolBox = new CarolBox(this.audio.ctx);
+      this.carolBox = new CarolBox(this.audio.ctx, this.audio.output);
     }
     if (this.carolBox && this.world) {
       const geo = this.world.gen && this.world.gen.geo;
@@ -7291,7 +7286,7 @@ class Game {
       // (the in-game day) makes the rotation order shared across clients + daily.
       const xmasActive = !!(this.christmasExpress && this.christmasExpress.active);
       const audible = xmasActive
-        ? !this.christmasExpress.carolsMuted
+        ? !this.audio.muted && !this.christmasExpress.carolsMuted
         : (this.era !== ERA_VIKING && yuletide(this.season) && nearestVillageDist < 60);
       const carolDist = xmasActive ? Math.min(nearestVillageDist, 26) : nearestVillageDist;
       this.carolBox.setActive(audible, carolDist, this.sky.day);

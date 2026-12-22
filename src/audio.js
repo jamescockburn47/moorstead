@@ -26,7 +26,10 @@ export class AudioEngine {
     this.ctx = new (window.AudioContext || window.webkitAudioContext)();
     this.master = this.ctx.createGain();
     this.master.gain.value = 0.5;
-    this.master.connect(this.ctx.destination);
+    this.output = this.ctx.createGain();
+    this.output.gain.value = this.muted ? 0 : 1;
+    this.master.connect(this.output);
+    this.output.connect(this.ctx.destination);
 
     // looping noise buffer for wind and rain
     const len = this.ctx.sampleRate * 2;
@@ -120,7 +123,7 @@ export class AudioEngine {
 
   setMuted(m) {
     this.muted = m;
-    if (this.master) this.master.gain.value = m ? 0 : 0.5;
+    if (this.output) this.output.gain.value = m ? 0 : 1;
   }
 
   // call each frame

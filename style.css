@@ -1379,3 +1379,6 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   .merrills p,.merrills .m-rules { margin:3px auto; font-size:13px; }
   .merrills section button { padding:4px 7px; font-size:13px; margin:2px; }
 }
+.whitby-postcard figure { margin:8px auto; font-size:13px; }
+.whitby-postcard figure img { width:100%; height:min(21dvh,180px); object-fit:contain; -webkit-touch-callout:default; user-select:auto; }
+#xmas-express-hud .express-settings { min-width:38px; font:20px sans-serif; padding:4px; }

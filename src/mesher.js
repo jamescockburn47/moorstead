@@ -209,7 +209,12 @@ function addSnow(mat, key = 'terrain-snow', glint = false) {
         // winter heather & bracken stems stay natural rather than solid chalk-white cutouts.
         + '  float isSolidTop = step(0.01, vWet);\n'
         + '  vec3 snowCol = mix(vec3(0.96, 0.98, 1.0), vec3(0.78, 0.85, 1.0), 1.0 - clamp(dot(vColor.rgb, vec3(0.33)), 0.0, 1.0));\n'
-        + '  diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snow * mix(0.42, 1.25, isSolidTop), 0.0, 1.0));\n'
+        + '  if (snow > 0.0) {\n'
+        + '    float bank = csNoise(vec2(vSnowWX, vSnowWZ) * 0.78);\n'
+        + '    snowCol *= mix(vec3(0.84,0.9,0.98),vec3(1.04),bank);\n'
+        + '    float frost = mix(0.10,0.48,smoothstep(0.12,0.76,fract(vSnowY)));\n'
+        + '    diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, clamp(snow * mix(frost, 1.25, isSolidTop), 0.0, 0.90));\n'
+        + '  }\n'
         // [14](c) frost sparkle: daylight twinkle on t' snow tops via t' SHARED sparkle-cell
         // helper. Fires only where t' snow wash is active (× snow), Fine-only (uSparkle 0 Plain).
         // scale 22 (sub-texel points, not 1/6-block tiles) + strength 0.18 + fast phase:

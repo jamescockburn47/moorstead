@@ -1,3 +1,5 @@
+import { anchorDetail } from '../facadeDetails.js';
+import { litWindowTexture } from '../sash.js';
 // festivals/christmas.js — the Christmas (Christmastide) dressing for the moor.
 // Moved verbatim from the old festiveLayer.build(): one decorated fir per
 // village (with carol singers), door wreaths, candlelit window glow, holly
@@ -175,8 +177,9 @@ export function buildChristmas(ctx) {
       if (b.type !== 'farmhouse') {
         const doorX = midX + 0.5;
         const doorZ = b.z0;
-        const doorY = gen.height(midX, doorZ) + 2; // head height above ground
+        const doorY = (b.g ?? gen.height(midX, doorZ)) + 2; // head height above ground
         addBillboard(scene, objects, TILE.WREATH, doorX, doorY, doorZ - 0.15, 0);
+        anchorDetail(objects.at(-1), midX, doorY + 1, doorZ, false);
         if (fine) addEaveIcicles(scene, objects, b, gen.height(midX, doorZ) + 4.05);
       }
 
@@ -184,7 +187,7 @@ export function buildChristmas(ctx) {
       // Mirror the worldgen window rule from stampBuildingColumn:
       //   perimeter cells, not corner, not doorway, (x+z)%3===0 → B.WINDOW at g+2
       // Each qualifying cell gets a warm quad facing outward from the wall.
-      const g = gen.height(midX, Math.floor((b.z0 + b.z1) / 2));
+      const g = b.g ?? gen.height(midX, Math.floor((b.z0 + b.z1) / 2));
       const glowY = g + 2.5; // centred on the window block (g+2, height 1)
       for (let wx = b.x0; wx <= b.x1; wx++) {
         for (let wz = b.z0; wz <= b.z1; wz++) {
@@ -222,7 +225,10 @@ export function buildChristmas(ctx) {
             glowZ = wz + 0.5;
             yaw   = -Math.PI / 2;
           }
-          addWindowGlow(scene, objects, glowX, glowY, glowZ, yaw, fine ? FINE_PANE : undefined);
+          addWindowGlow(scene, objects, glowX, glowY, glowZ, yaw, { ...(fine ? FINE_PANE : {}), map: litWindowTexture() });
+          const pane = objects.at(-1);
+          anchorDetail(pane, wx, g+2, wz);
+          ctx.panes?.add(pane.userData.wall.key);
         }
       }
 
@@ -398,8 +404,12 @@ function deckChapel(scene, objects, b, midX, gen) {
 function addParlourTree(scene, objects, lit, b, groundY, fine = false) {
   // Position: just inside the south wall (z = b.z0 + 0.6) at window height (groundY + 2)
   // Centred on the building's x (the main front window bay).
-  const midX = (b.x0 + b.x1) / 2 + 0.5;
-  const treeZ = b.z0 + 0.6;
+  const door = Math.floor((b.x0+b.x1)/2);
+  let wx = b.x0+1;
+  while (wx < b.x1 && (wx === door || (wx+b.z0)%3 !== 0)) wx++;
+  if (wx >= b.x1) return;
+  const midX = wx + .5;
+  const treeZ = b.z0 + 1.32;
   const treeY = groundY + 2;   // window-sill height — sits on the table, in the window
 
   const treeGroup = new THREE.Group();
@@ -440,9 +450,7 @@ function addParlourTree(scene, objects, lit, b, groundY, fine = false) {
   objects.push(treeGroup);
   treeGroup.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
 
-  // Warm glow quad just outside the south wall — reads as light spilling out
-  // through the window from the lit parlour tree.
-  addWindowGlow(scene, objects, midX, treeY + 0.4, b.z0 - 0.05, 0, fine ? FINE_PANE : undefined);
+  anchorDetail(treeGroup, wx, treeY, b.z0);
 }
 
 // Build a rich Victorian child caroller figure Group, feet at y=0, height ≈1.15.

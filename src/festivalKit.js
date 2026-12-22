@@ -99,7 +99,8 @@ export function addBillboard(scene, objects, tile, x, y, z, yaw) {
 // post-ACES) without touching the Plain look: { color, opacity }.
 export function addWindowGlow(scene, objects, x, y, z, yaw, opts = {}) {
   const mat = new THREE.MeshBasicMaterial({
-    color: opts.color != null ? opts.color : 0xffce6b,
+    map: opts.map || null,
+    color: opts.map ? 0xffffff : opts.color != null ? opts.color : 0xffce6b,
     transparent: true,
     opacity: opts.opacity != null ? opts.opacity : 0.82,
     depthWrite: false,

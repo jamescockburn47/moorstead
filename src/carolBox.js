@@ -28,7 +28,8 @@ const FADE = 0.18;                // master-gain ramp, seconds — no clicks
 const VOL_SCALE = 0.36;           // gentle, atmospheric headroom — warm & never overwhelming
 
 export class CarolBox {
-  constructor(audioCtx) {
+  constructor(audioCtx, output) {
+    this.output = output;
     this.ctx = audioCtx;
     this.inst = null;             // the loaded organ (cached once loaded)
     this._loading = null;         // in-flight load promise (so we load once)
@@ -67,7 +68,7 @@ export class CarolBox {
     this._lp.connect(this._dry).connect(tailTarget);
     this._lp.connect(this._conv).connect(this._wet).connect(tailTarget);
     if (this._comp) this._comp.connect(this.master);
-    this.master.connect(ac.destination);
+    this.master.connect(this.output || ac.destination);
   }
 
   // Stereo synthetic impulse response: early stone-nave reflections + warm

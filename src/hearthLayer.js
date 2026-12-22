@@ -1,3 +1,5 @@
+import { litWindowTexture } from './sash.js';
+import { anchorDetail, refreshDetails } from './facadeDetails.js';
 // hearthLayer.js — [5] Hearthlight: lit cottage windows after dark. Windowed-
 // overlay layer mirroring SeasonalLayer's lifecycle (src/seasonalLayer.js:41-102):
 // same r=48 window, ~0.4s throttled rebuild, keyed teardown/rebuild. Independent
@@ -91,32 +93,6 @@ function paneGeometry() {
 // the steady (Plain, or Fine-not-yet-built) look.
 // Procedural 4-pane Victorian sash window texture for Plain tier (warm radial candle
 // glow framed by dark-timber mullions). Headless-safe (falls back to flat colour).
-let _litTex = null;
-function litWindowTexture() {
-  if (_litTex) return _litTex;
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 16; c.height = 16;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  const g = ctx.createRadialGradient(8, 10, 1, 8, 8, 10);
-  g.addColorStop(0, '#ffe49e');
-  g.addColorStop(0.55, '#d9933c');
-  g.addColorStop(1, '#8c4e18');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 16, 16);
-  // outer sash frame + cross mullions
-  ctx.fillStyle = '#24180e';
-  ctx.fillRect(0, 0, 16, 2); ctx.fillRect(0, 14, 16, 2);
-  ctx.fillRect(0, 0, 2, 16); ctx.fillRect(14, 0, 2, 16);
-  ctx.fillRect(7, 0, 2, 16); ctx.fillRect(0, 7, 16, 2);
-  _litTex = new THREE.CanvasTexture(c);
-  _litTex.magFilter = THREE.NearestFilter;
-  _litTex.minFilter = THREE.NearestFilter;
-  _litTex.colorSpace = THREE.SRGBColorSpace;
-  return _litTex;
-}
-
 let _litMat = null;
 function litMaterial() {
   if (!_litMat) {
@@ -195,8 +171,8 @@ function makeFlickerMaterial(color, opacity, seed) {
 // { x, y, z, yaw }, walked in a fixed perimeter order so the SAME panes are
 // picked every time (deterministic subset, not first-N-found order-dependent).
 function facadePanes(gen, b) {
-  const midX = Math.round((b.x0 + b.x1) / 2);
-  const g = gen.height(midX, Math.floor((b.z0 + b.z1) / 2));
+  const midX = Math.floor((b.x0 + b.x1) / 2);
+  const g = b.g ?? gen.height(midX, Math.floor((b.z0 + b.z1) / 2));
   const glowY = g + 2.5; // centred on the window block (g+2, height 1)
   const out = [];
   for (let wx = b.x0; wx <= b.x1 && out.length < PANES_PER_DWELLING; wx++) {
@@ -214,7 +190,7 @@ function facadePanes(gen, b) {
       else if (wz === b.z1) { x = wx + 0.5; z = wz + 1.05; yaw = Math.PI; }
       else if (wx === b.x0) { x = wx - 0.05; z = wz + 0.5; yaw = Math.PI / 2; }
       else { x = wx + 1.05; z = wz + 0.5; yaw = -Math.PI / 2; }
-      out.push({ x, y: glowY, z, yaw });
+      out.push({ x, y: glowY, z, yaw, wx, wz });
     }
   }
   return out;
@@ -238,7 +214,7 @@ export class HearthLayer {
     this._yearPhase = 0.125; // [SOLAR] refreshed each update() from sky.yearPhase
   }
 
-  update(dt, playerPos, sky) {
+  update(dt, playerPos, sky, covered) {
     this._t += dt;
     this.timer -= dt;
     if (this.timer > 0) return;
@@ -260,8 +236,9 @@ export class HearthLayer {
         Math.abs(cx - this.center[0]) < REBUILD_MOVE &&
         Math.abs(cz - this.center[1]) < REBUILD_MOVE &&
         key === this.key &&
-        this._builtOnce) return;
+        this._builtOnce) return refreshDetails(this.world, this.objects, playerPos, covered);
     this.build(cx, cz, evening, hour);
+    refreshDetails(this.world, this.objects, playerPos, covered);
     this.center = [cx, cz];
     this.key = key;
     this._builtOnce = true;
@@ -335,6 +312,7 @@ export class HearthLayer {
       mesh = new THREE.Mesh(geo, litMaterial());
       mesh.userData.sharedMaterial = true; // clear() must NOT dispose the cache
     }
+    anchorDetail(mesh, p.wx, Math.floor(p.y), p.wz);
     mesh.rotation.y = p.yaw;
     mesh.position.set(p.x, p.y, p.z);
     mesh.frustumCulled = false;

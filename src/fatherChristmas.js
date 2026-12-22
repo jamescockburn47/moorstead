@@ -26,7 +26,9 @@ function piece(name, draw) {
     cache.set(name, mergeGeometries(bits));
     bits.forEach(g => g.dispose());
   }
-  return new THREE.Mesh(cache.get(name),fabric);
+  const mesh = new THREE.Mesh(cache.get(name),fabric);
+  mesh.userData.sharedRig = true;
+  return mesh;
 }
 
 function portrait({ oval, box, coat }) {

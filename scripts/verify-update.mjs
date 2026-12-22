@@ -5,7 +5,7 @@
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { cmp, decideUpdate } from '../src/update-check.js';
+import { cmp, decideUpdate, startUpdateCheck } from '../src/update-check.js';
 
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const eq = (a, b, m) => { assert.strictEqual(a, b, m); n++; };
@@ -53,5 +53,26 @@ ok(typeof pkg.version === 'string' && /^\d+\.\d+/.test(pkg.version), 'package.js
 ok(typeof pkg.minClientVersion === 'string' && /^\d+\.\d+/.test(pkg.minClientVersion), 'package.json has "minClientVersion"');
 // The dev's safety rail: min must never exceed version, or every client force-reloads on deploy.
 ok(cmp(pkg.minClientVersion, pkg.version) <= 0, 'minClientVersion <= version (Force stays off until raised deliberately)');
+
+// Simulate a breaking deploy during a trip, including boarding during the
+// two-second grace period of an update already in progress.
+const saved = { fetch, setInterval, setTimeout };
+try {
+  const callbacks = new Map();
+  globalThis.setInterval = () => 0;
+  globalThis.setTimeout = (fn,ms) => callbacks.set(ms,fn);
+  globalThis.fetch = async () => ({ok:true,json:async()=>({version:'2',min:'2'})});
+  for (const active of [true,false]) {
+    const game = { christmasExpress:{active} };
+    const state = startUpdateCheck(game);
+    await callbacks.get(8000)();
+    eq(state.forcing,!active,'only force updates outside an active trip');
+    if (!active) {
+      game.christmasExpress.active = true;
+      callbacks.get(2000)();
+    }
+    ok(state.pending,'save the update for replay');
+  }
+} finally { Object.assign(globalThis,saved); }
 
 console.log(`verify-update: ${n} assertions OK`);

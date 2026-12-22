@@ -1136,8 +1136,8 @@ export class Sky {
         const snowF = (season && season.snowiness > 0.1) ? Math.min(1, season.snowiness) : 0;
         this.hemi.color.copy(HEMI_SKY_NIGHT).lerp(HEMI_SKY_DAY, dayness).lerp(HEMI_SKY_GOLD, gGold * 0.55);
         if (this._auroraS > 0.05) this.hemi.color.lerp(HEMI_AURORA, Math.min(0.65, this._auroraS * 0.55));
-        this.hemi.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayness).lerp(HEMI_GND_SNOW, snowF * dayness * 0.75);
-        this.hemi.intensity = (0.14 + dayness * 0.24 + this._auroraS * 0.16) * (1 - this.dread * 0.35);
+        this.hemi.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayness).lerp(HEMI_GND_SNOW, snowF * (0.16 + dayness * 0.59));
+        this.hemi.intensity = (0.14 + snowF * (1 - dayness) * 0.09 + dayness * 0.24 + this._auroraS * 0.16) * (1 - this.dread * 0.35);
       }
     } else {
       if (this.hemi) this.hemi.intensity = 0;

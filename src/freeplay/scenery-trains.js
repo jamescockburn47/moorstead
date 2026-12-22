@@ -1,6 +1,6 @@
 // Free Play trains — delegates schedule & wheel/rod kinematics to centralized src/trainSim.js.
 import { collideTrain } from '../trainCollision.js';
-import { buildTrain } from '../train.js';
+import { buildTrain, disposeTrain } from '../train.js';
 import { trainScheduleAt, poseTrainRake, TRAIN_RAKE_LENGTH } from '../trainSim.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { trackSupported } from './scenery-support.js';
@@ -60,17 +60,9 @@ export class FreeplayTrains {
   hide(route) { for (const part of route.train?.parts || []) part.group.visible = false; }
 
   dispose() {
-    const geometries = new Set(), materials = new Set();
-    for (const route of this.routes) for (const part of route.train?.parts || []) {
-      part.group.removeFromParent();
-      part.group.traverse(object => {
-        if (object.geometry) geometries.add(object.geometry);
-        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-          if (material) materials.add(material);
-        }
-      });
+    for (const route of this.routes) {
+      if (route.train) disposeTrain(route.train);
+      route.train = null;
     }
-    geometries.forEach(g => g.dispose());
-    materials.forEach(m => m.dispose());
   }
 }

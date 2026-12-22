@@ -1,6 +1,6 @@
 // Sky owns these objects and their materials/textures. Sprite quad geometry is
 // shared internally by Three.js with every other Sprite and must stay alive.
-const ROOTS = ['sun', 'ambient', 'sunSprite', 'moonSprite', 'stars', 'dome', 'rain', 'snow'];
+const ROOTS = ['sun', 'hemi', 'ambient', 'sunSprite', 'moonSprite', 'stars', 'dome', 'rain', 'snow'];
 
 export function disposeSky(sky) {
   if (sky._disposed) return;
