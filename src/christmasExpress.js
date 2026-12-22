@@ -181,57 +181,127 @@ export function dressLiveChristmasCarriage(g) {
   }
 }
 
-// Procedural Old Father Christmas (traditional c.1900 Victorian holly-green & crimson fur-trimmed robe,
-// snowy white beard, holly wreath crown & warm glowing brass storm lantern).
+// Authentic, jolly Victorian Father Christmas built on Moorstead's real makeVillager rig
+// (proper sculpted head, twinkling eyes, rosy cheeks, warm smile, snowy beard & moustache,
+// fur-trimmed crimson/holly-green Victorian cloak, fur-trimmed cap with holly sprig,
+// glowing brass storm lantern, toy sack & clear floating "Press [E] or Click to Talk" banner!).
+function makeFatherSign() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = 140;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 640, 140);
+  ctx.fillStyle = 'rgba(252, 245, 226, 0.96)';
+  ctx.strokeStyle = '#8e1820';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.roundRect(14, 14, 612, 112, 22);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#d4a63a';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(24, 24, 592, 92);
+  ctx.fillStyle = '#8e1820';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('🎅 Old Father Christmas', 320, 64);
+  ctx.fillStyle = '#1d4a2b';
+  ctx.font = 'bold 26px Georgia, serif';
+  ctx.fillText('Press [E] or Click Button to Talk', 320, 102);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sp.scale.set(2.3, 0.50, 1);
+  sp.position.set(0, 2.55, 0);
+  sp.renderOrder = 30;
+  return sp;
+}
+
 function buildFatherChristmas() {
-  const g = new THREE.Group();
-  const matCloak  = new THREE.MeshLambertMaterial({ color: 0x1e5c34 }); // traditional Victorian Yuletide green
-  const matTrim   = new THREE.MeshLambertMaterial({ color: 0xf4f0e8 }); // snowy fur trim
-  const matBelt   = new THREE.MeshLambertMaterial({ color: 0x2a1d14 });
-  const matBrass  = new THREE.MeshPhongMaterial({ color: 0xe0b23c, specular: 0xfff2c0, shininess: 85 });
-  const matSkin   = new THREE.MeshLambertMaterial({ color: 0xe4b898 });
-  const matBeard  = new THREE.MeshLambertMaterial({ color: 0xf6f6f2 });
-  const matHolly  = new THREE.MeshLambertMaterial({ color: 0x1c522c });
-  const matBerry  = new THREE.MeshLambertMaterial({ color: 0xc82026 });
-  const matFlame  = new THREE.MeshBasicMaterial({ color: 0xffe492 });
+  // Use Moorstead's real sculpted villager rig so he has a genuine friendly face, eyes & warm smile!
+  const spec = outfitSpecFor('villager', 'father-christmas');
+  spec.scale = 1.12;
+  spec.width = 1.18;
+  spec.skin = 0xf2c2a2;
+  spec.hair = 0xf6f6f2;
+  spec.jumper = 0x9e1b22; // rich Victorian crimson velvet coat
+  spec.skirt = 0x1e4d2e;  // deep Yuletide green lower coat / trousers
+  spec.hat = null;
+  spec.cap = null;
+  spec.shawl = null;
+  const model = makeVillager(lookFromSpec(spec));
+  const g = model.group;
 
-  // Flowing fur-trimmed cloak
-  const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.46, 1.28, 10), matCloak);
-  robe.position.y = 0.64; g.add(robe);
-  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.47, 0.49, 0.14, 10), matTrim);
-  hem.position.y = 0.07; g.add(hem);
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.14, 10), matTrim);
-  collar.position.y = 1.26; g.add(collar);
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.36, 0.10, 10), matBelt);
-  belt.position.y = 0.84; g.add(belt);
+  const matCrimson = new THREE.MeshLambertMaterial({ color: 0x9e1b22 });
+  const matTrim    = new THREE.MeshLambertMaterial({ color: 0xf7f4ec }); // fluffy white ermine fur
+  const matBelt    = new THREE.MeshLambertMaterial({ color: 0x261a12 });
+  const matBrass   = new THREE.MeshPhongMaterial({ color: 0xe6b83e, specular: 0xfff4c4, shininess: 90 });
+  const matBeard   = new THREE.MeshLambertMaterial({ color: 0xfafaf6 });
+  const matCheek   = new THREE.MeshLambertMaterial({ color: 0xe07878 });
+  const matHolly   = new THREE.MeshLambertMaterial({ color: 0x1c522c });
+  const matBerry   = new THREE.MeshLambertMaterial({ color: 0xc82026 });
+  const matFlame   = new THREE.MeshBasicMaterial({ color: 0xffe492 });
+  const matSack    = new THREE.MeshLambertMaterial({ color: 0x7c5836 });
+
+  // Fur-trimmed Victorian coat hem, vertical front fur strip, wide leather belt & gold buckle
+  const furCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.12, 10), matTrim);
+  furCollar.position.set(0, 1.32, 0); g.add(furCollar);
+  const furStrip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.66, 0.06), matTrim);
+  furStrip.position.set(0, 0.96, 0.21); g.add(furStrip);
+  const furHem = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.11, 0.44), matTrim);
+  furHem.position.set(0, 0.60, 0); g.add(furHem);
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.10, 0.44), matBelt);
+  belt.position.set(0, 0.86, 0); g.add(belt);
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), matBrass);
-  buckle.position.set(0, 0.84, 0.35); g.add(buckle);
+  buckle.position.set(0, 0.86, 0.23); g.add(buckle);
 
-  // Rosy head, full snowy Victorian beard & holly wreath crown
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), matSkin);
-  head.position.y = 1.48; g.add(head);
-  const beard = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.38, 8), matBeard);
-  beard.rotation.x = Math.PI; beard.position.set(0, 1.26, 0.12); g.add(beard);
-  for (let k = 0; k < 10; k++) {
-    const a = (k / 10) * Math.PI * 2;
-    const lf = new THREE.Mesh(new THREE.SphereGeometry(0.055, 5, 4), matHolly);
-    lf.position.set(Math.cos(a) * 0.21, 1.63, Math.sin(a) * 0.21); g.add(lf);
-    if (k % 2 === 0) {
-      const br = new THREE.Mesh(new THREE.SphereGeometry(0.025, 4, 4), matBerry);
-      br.position.set(Math.cos(a) * 0.23, 1.65, Math.sin(a) * 0.23); g.add(br);
-    }
+  // Rosy cheeks + full, jolly snowy white beard & curved moustache positioned cleanly BELOW eyes!
+  for (const sx of [-1, 1]) {
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.048, 7, 5), matCheek);
+    cheek.position.set(sx * 0.12, 1.56, 0.21); g.add(cheek);
+    const stache = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.07), matBeard);
+    stache.position.set(sx * 0.07, 1.51, 0.23); stache.rotation.z = sx * -0.18; g.add(stache);
   }
+  const beardMain = new THREE.Mesh(new THREE.ConeGeometry(0.20, 0.36, 9), matBeard);
+  beardMain.rotation.x = Math.PI; beardMain.position.set(0, 1.32, 0.17); g.add(beardMain);
+  const beardTop = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.14), matBeard);
+  beardTop.position.set(0, 1.44, 0.18); g.add(beardTop);
 
-  // Raised arm holding a glowing brass storm lantern
-  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.52, 7), matCloak);
-  arm.position.set(0.36, 1.18, 0.16); arm.rotation.x = -0.8; arm.rotation.z = -0.25; g.add(arm);
-  const lan = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.22, 6), matFlame);
-  lan.position.set(0.42, 1.05, 0.42); g.add(lan);
+  // Traditional Victorian fur-trimmed crimson Father Christmas cap with holly sprig & fluffy pom-pom
+  const hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.27, 0.10, 12), matTrim);
+  hatBrim.position.set(0, 1.78, 0); g.add(hatBrim);
+  const hatCone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.46, 10), matCrimson);
+  hatCone.position.set(0, 2.02, -0.04); hatCone.rotation.x = -0.24; g.add(hatCone);
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), matTrim);
+  pom.position.set(0, 2.22, -0.14); g.add(pom);
+  // Holly & crimson berries tucked into the fur brim
+  for (const sx of [-1, 1]) {
+    const lf = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.04), matHolly);
+    lf.position.set(0.18 + sx * 0.04, 1.82, 0.19); lf.rotation.z = sx * 0.35; g.add(lf);
+  }
+  const b1 = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 4), matBerry);
+  b1.position.set(0.18, 1.82, 0.22); g.add(b1);
+
+  // Glowing Victorian brass storm lantern held warmly in his right hand
+  if (model.arms && model.arms[1]) {
+    model.arms[1].rotation.x = -0.75;
+  }
+  const lan = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.24, 6), matFlame);
+  lan.position.set(0.42, 1.02, 0.36); g.add(lan);
   const lanCap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.08, 6), matBrass);
-  lanCap.position.set(0.42, 1.19, 0.42); g.add(lanCap);
-  const light = new THREE.PointLight(0xffc668, 2.4, 12, 1.4);
-  light.position.set(0.42, 1.1, 0.45); g.add(light);
+  lanCap.position.set(0.42, 1.18, 0.36); g.add(lanCap);
+  const light = new THREE.PointLight(0xffc668, 2.8, 14, 1.35);
+  light.position.set(0.42, 1.12, 0.42); g.add(light);
 
+  // Bulging Victorian burlap toy sack resting beside his boots
+  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.32, 9, 7), matSack);
+  sack.scale.set(1.0, 1.15, 0.9); sack.position.set(-0.56, 0.32, 0.05); g.add(sack);
+
+  // Crisp floating banner above his head so every visitor knows immediately how to talk to him!
+  const sign = makeFatherSign();
+  if (sign) g.add(sign);
+
+  g.userData.fatherModel = model;
   return g;
 }
 
@@ -311,40 +381,65 @@ export class ChristmasExpressController {
     wrap.id = 'xmas-express-hud';
     wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:260;font-family:Georgia,serif;';
 
-    // Top-right compact Christmas Express toolbar
+    // Prominent, unmistakable top-center Free Boarding / Father Christmas banner
     const bar = document.createElement('div');
-    bar.style.cssText = 'position:absolute;top:14px;right:14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:rgba(16,22,36,0.84);border:1px solid rgba(216,185,90,0.55);border-radius:10px;padding:8px 10px;pointer-events:auto;backdrop-filter:blur(6px);color:#f7ecd2;font-size:13px;';
-    const mkBtn = (html, fn) => {
+    bar.style.cssText = 'position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:7px;align-items:center;background:rgba(16,22,36,0.90);border:2px solid rgba(230,189,90,0.75);border-radius:12px;padding:8px 12px;pointer-events:auto;backdrop-filter:blur(6px);color:#f7ecd2;font-size:13px;box-shadow:0 6px 24px rgba(0,0,0,0.45);max-width:96vw;';
+    const mkBtn = (html, fn, primary = false) => {
       const b = document.createElement('button');
       b.innerHTML = html;
-      b.style.cssText = 'background:rgba(142,26,34,0.85);color:#fff7e2;border:1px solid rgba(226,186,86,0.6);border-radius:6px;padding:5px 9px;cursor:pointer;font:600 12px Georgia,serif;';
+      b.style.cssText = primary
+        ? 'background:linear-gradient(180deg,#b8222a,#85141a);color:#fff8e6;border:2px solid #f0c860;border-radius:8px;padding:7px 14px;cursor:pointer;font:700 13px Georgia,serif;box-shadow:0 0 14px rgba(240,200,96,0.4);'
+        : 'background:rgba(142,26,34,0.85);color:#fff7e2;border:1px solid rgba(226,186,86,0.6);border-radius:6px;padding:6px 10px;cursor:pointer;font:600 12px Georgia,serif;';
       b.addEventListener('click', fn);
       return b;
     };
 
     const g = this.game;
-    this.questPill = document.createElement('span');
-    this.questPill.style.cssText = 'padding:4px 8px;background:rgba(28,74,43,0.88);border:1px solid rgba(226,186,86,0.5);border-radius:6px;font-weight:700;cursor:pointer;';
-    this.questPill.textContent = '🎁 Yuletide Mail: 0 / 3';
-    this.questPill.title = 'Click for Father Christmas’s hint';
-    this.questPill.addEventListener('click', () => this._showHint());
-    bar.appendChild(this.questPill);
-
-    bar.appendChild(mkBtn('🪑 Seat', () => { if (g.state === 'riding') g.setRideView('seat'); else g.boardNearestTrain?.(); }));
-    bar.appendChild(mkBtn('🚂 Footplate', () => { if (g.state === 'riding') g.setRideView('driver'); }));
-    bar.appendChild(mkBtn('🦅 Moor Drone', () => { if (g.state === 'riding') g.setRideView('overhead'); }));
-    this.hopBtn = mkBtn('🚉 Hop Off / Board', () => {
+    // Giant, unmistakable Free Train Boarding toggle!
+    this.hopBtn = mkBtn('🚉 Step Off at Goathland', () => {
       if (g.state === 'riding') g.dismountTrain?.();
       else g.boardNearestTrain?.();
-    });
+      this._syncButtons();
+    }, true);
     bar.appendChild(this.hopBtn);
+
+    this.talkFatherBtn = mkBtn('🎅 Talk to Father Christmas [E]', () => this.talkToFatherChristmas(), true);
+    this.talkFatherBtn.style.background = 'linear-gradient(180deg,#1f6638,#144726)';
+    bar.appendChild(this.talkFatherBtn);
+
+    this.questPill = document.createElement('span');
+    this.questPill.style.cssText = 'padding:5px 9px;background:rgba(28,74,43,0.9);border:1px solid rgba(226,186,86,0.55);border-radius:6px;font-weight:700;cursor:pointer;';
+    this.questPill.textContent = '🎁 Yuletide Mail: 0 / 3';
+    this.questPill.title = 'Click for Father Christmas’s hint';
+    this.questPill.addEventListener('click', () => this.talkToFatherChristmas());
+    bar.appendChild(this.questPill);
+
+    bar.appendChild(mkBtn('🪑 Seat', () => { if (g.state !== 'riding') g.boardNearestTrain?.(); g.setRideView?.('seat'); this._syncButtons(); }));
+    bar.appendChild(mkBtn('🚂 Footplate', () => { if (g.state !== 'riding') g.boardNearestTrain?.(); g.setRideView?.('driver'); this._syncButtons(); }));
+    bar.appendChild(mkBtn('🦅 Moor Drone', () => { if (g.state !== 'riding') g.boardNearestTrain?.(); g.setRideView?.('overhead'); this._syncButtons(); }));
 
     const musicBtn = mkBtn('🎵 Carols: Soft', () => {
       this.carolsMuted = !this.carolsMuted;
       musicBtn.innerHTML = this.carolsMuted ? '🔇 Carols: Off' : '🎵 Carols: Soft';
-      if (this.carolsMuted && g.carols) g.carols.stop();
+      if (this.carolsMuted && g.carolBox) g.carolBox.stop();
     });
     bar.appendChild(musicBtn);
+
+    // Key shortcuts: [B] to board/step off train free, [E] to talk to Father Christmas!
+    this._onKey = (e) => {
+      if (!this.active || e.repeat) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (e.code === 'KeyB') {
+        if (g.state === 'riding') g.dismountTrain?.();
+        else g.boardNearestTrain?.();
+        this._syncButtons();
+      } else if (e.code === 'KeyE' && this.fatherPos && g.player?.pos) {
+        const d = Math.hypot(g.player.pos.x - this.fatherPos.x, g.player.pos.z - this.fatherPos.z);
+        if (d < 10) this.talkToFatherChristmas();
+      }
+    };
+    window.addEventListener('keydown', this._onKey);
 
     // Bottom kid-safe Victorian Greeting Emote bar (zero free-text public chat!)
     const emotes = document.createElement('div');
@@ -373,19 +468,50 @@ export class ChristmasExpressController {
     g.ui?.toast(`<b>${this.session.name}:</b> ${gr.text}`, 4500);
   }
 
-  _showHint() {
-    const g = this.game;
-    if (this.completed) {
+  _syncButtons() {
+    if (!this.hopBtn) return;
+    const riding = this.game.state === 'riding';
+    this.hopBtn.innerHTML = riding ? '🚉 Step Off at Goathland [B]' : '🚂 Board Christmas Train (FREE!) [B]';
+  }
+
+  talkToFatherChristmas() {
+    if (this.completed) { this._showPostcard(); return; }
+    if (this.found.size >= this.parcels.length) {
+      this.completed = true;
+      this.questPill.textContent = '🎄 Yuletide Mail Delivered!';
+      this.sendGreeting({ text: '🔔 Hark — the parish bells of Goathland!' });
       this._showPostcard();
       return;
     }
-    if (this.found.size < this.parcels.length) {
-      const rem = this.parcels.length - this.found.size;
-      g.ui?.toast(`🎅 <b>Father Christmas:</b> “Hop off at snowy <b>Goathland Station</b> and look for the golden lantern beacons — <b>${rem}</b> Yuletide parcel${rem === 1 ? '' : 's'} left to gather!”`, 7000);
-    } else {
-      g.ui?.toast(`🎅 <b>Father Christmas:</b> “Splendid! Bring the 3 Yuletide parcels to me beside <b>Goathland’s Parish Christmas Tree</b>!”`, 7000);
-    }
+    if (this.cardEl || typeof document === 'undefined') return;
+    document.exitPointerLock?.();
+    const rem = this.parcels.length - this.found.size;
+    const card = document.createElement('div');
+    card.style.cssText = 'position:fixed;inset:0;z-index:320;display:flex;align-items:center;justify-content:center;background:rgba(8,14,24,0.68);backdrop-filter:blur(4px);font-family:Georgia,serif;';
+    card.innerHTML = `
+      <div style="max-width:500px;margin:16px;padding:26px 28px;background:#fcf5e4;color:#231712;border:4px solid #1e5c34;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,0.65);text-align:center;">
+        <div style="font-size:13px;letter-spacing:2px;color:#8e1820;font-weight:700;text-transform:uppercase;">🎅 Old Father Christmas · Goathland Green</div>
+        <h3 style="margin:10px 0 8px;font-size:26px;color:#1e4a2b;">“Ho ho! A Merry Christmastide to thee!”</h3>
+        <p style="font-size:16px;line-height:1.55;margin:0 0 16px;">
+          “Welcome to snowy Goathland, <b>${this.session.name}</b>! The N.E.R. Christmas Express is <b>free for every soul tonight</b>.
+          Three Yuletide Mail parcels slipped off the luggage van in the snow — follow the <b>golden lantern beacons</b> around the station and village green to find the remaining <b>${rem}</b>, then come back and see me by the tree!”
+        </p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <button id="fc-close" style="background:#1e5c34;color:#fff7e2;border:2px solid #d4a63a;border-radius:8px;padding:9px 18px;font:700 14px Georgia,serif;cursor:pointer;">I’ll Find the Parcels!</button>
+          <button id="fc-board" style="background:#8e1820;color:#fff7e2;border:2px solid #d4a63a;border-radius:8px;padding:9px 18px;font:700 14px Georgia,serif;cursor:pointer;">🚂 Board Train (Free)</button>
+        </div>
+      </div>`;
+    document.body.appendChild(card);
+    this.cardEl = card;
+    card.querySelector('#fc-close')?.addEventListener('click', () => { card.remove(); this.cardEl = null; });
+    card.querySelector('#fc-board')?.addEventListener('click', () => {
+      card.remove(); this.cardEl = null;
+      this.game.boardNearestTrain?.();
+      this._syncButtons();
+    });
   }
+
+  _showHint() { this.talkToFatherChristmas(); }
 
   _showPostcard() {
     if (this.cardEl || typeof document === 'undefined') return;
@@ -438,22 +564,25 @@ export class ChristmasExpressController {
       }
     }
 
-    // Father Christmas warm wave & quest completion by Goathland's Christmas Tree
+    // Father Christmas warm wave, friendly nod & quest completion by Goathland's Christmas Tree
+    this._syncButtons();
     if (this.fatherMesh && this.fatherPos) {
       this.fatherMesh.rotation.y = Math.atan2(p.x - this.fatherPos.x, p.z - this.fatherPos.z);
+      const fm = this.fatherMesh.userData.fatherModel;
+      if (fm && fm.arms && fm.arms[0]) {
+        fm.arms[0].rotation.x = -0.6 - Math.sin(this._t * 3.2) * 0.25; // jolly greeting wave!
+      }
       if (!this.completed && this.found.size >= this.parcels.length &&
-          g.state !== 'riding' && Math.hypot(p.x - this.fatherPos.x, p.z - this.fatherPos.z) < 3.6) {
-        this.completed = true;
-        this.questPill.textContent = '🎄 Yuletide Mail Delivered!';
-        this.sendGreeting({ text: '🔔 Hark — the parish bells of Goathland!' });
-        this._showPostcard();
+          g.state !== 'riding' && Math.hypot(p.x - this.fatherPos.x, p.z - this.fatherPos.z) < 4.0) {
+        this.talkToFatherChristmas();
       }
     }
   }
 
   dispose() {
     this.active = false;
-    if (this.root && this.root.parent) this.root.parent.remove(this.root);
+    if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }
+    if (this.root && this.root.parent) this.root.remove(this.root);
     if (this.hudEl) { this.hudEl.remove(); this.hudEl = null; }
     if (this.cardEl) { this.cardEl.remove(); this.cardEl = null; }
   }

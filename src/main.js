@@ -1036,7 +1036,7 @@ class Game {
     }
     retintAtlasForEra(this.era);
     this._seasonBucket = -1; // re-apply season tint cleanly on era switch
-    if (this.christmasExpress) { this.christmasExpress.dispose(); this.christmasExpress = null; }
+    if (this.christmasExpress) { this.christmasExpress.dispose(); this.christmasExpress = null; this.seasonOverride = null; }
     this.world = new World(this.scene, seed, chunks);
     if (this._viewDist) this.world.renderDist = this._viewDist.current;
     // T' held storm lantern counts as a BURNING light to owt that reads world.nearLight
@@ -1249,7 +1249,7 @@ class Game {
       this._breathFog = null;
     }
     if (this.carolBox) { this.carolBox.dispose(); this.carolBox = null; }
-    if (this.christmasExpress) { this.christmasExpress.dispose(); this.christmasExpress = null; }
+    if (this.christmasExpress) { this.christmasExpress.dispose(); this.christmasExpress = null; this.seasonOverride = null; }
     if (this.seaRing) { this.scene.remove(this.seaRing); this.seaRing.geometry.dispose(); this.seaRing.material.dispose(); this.seaRing = null; }
     this.entities.clear();
     for (const c of this.world.chunks.values()) {
@@ -3491,15 +3491,17 @@ class Game {
     const session = pickChristmasSession();
     this.netActive = true;
     this.netRoom = session.room;
+    this.seasonOverride = 0.875; // lock deep snowy Victorian Christmastide — suspends normal weather!
     this.startWorld(seedForEra(ERA_1900), null, new Map());
     this.player.name = session.name;
-    // Lock luminous snowy Christmastide evening across the Yorkshire Moors
-    this._xmasLocked = true;
     this.sky.time = 0.77;
     this.sky.forceClear = false;
-    this.season = { ...seasonStateAtPhase(0.875), yearPhase: 0.875, snowiness: 1.0, name: 'Winter' };
+    this.season = { ...seasonStateAtPhase(0.875), yearPhase: 0.875, snowiness: 1.0, snow: 1.0, name: 'Winter' };
+    this.snowAccum = 1.0;
+    this.player.snowAccum = 1.0;
     setSnowLevel(1.0);
     setLampGlow(1.0);
+    retintAtlasForSeason(this.season);
     // Start near snowy Goathland so the parish church, sculpted Christmas tree & train are right there
     const geo = this.world.gen.geo;
     const v = (geo.villages || []).find(x => x.name === 'Goathland') || geo.villages?.[0];
@@ -3509,10 +3511,11 @@ class Game {
       this.player.pos = { ...this.spawn };
     }
     this.christmasExpress = new ChristmasExpressController(this, session);
+    // Prime train position & meshes immediately so boarding puts the visitor straight inside the decorated carriage!
+    this.updateTrain(0.016);
     if (this.train?.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    // Board the player straight into the decorated Victorian Christmas carriage!
     this.boardNearestTrain();
-    this.ui.toast(`🎄 <b>Welcome aboard the Moorstead Christmas Express, ${escHtml(session.name)}!</b> Enjoy the snowy moorland ride, share Victorian greetings below, or hop off at Goathland to help Father Christmas.`, 10000);
+    this.ui.toast(`🎄 <b>Welcome aboard the Moorstead Christmas Express, ${escHtml(session.name)}!</b> Tickets are <b>FREE</b> tonight — press <b>[B]</b> anytime to step off at Goathland or re-board!`, 10000);
     // Connect quietly to the sharded public room (gracefully degrades to solo if relay is busy)
     this.connectNet().catch(() => {});
   }
@@ -3953,8 +3956,8 @@ class Game {
       if (dest === st) continue;
       const row = ui.el('div', 'recipe quest-row', list);
       const d = lineDist(st, dest) | 0;
-      const fare = this.player.creative ? 0 : Math.max(1, Math.min(4, Math.ceil(d / 400)));
-      row.innerHTML = `<div class="r-name"><b>${dest.name}</b><br><span class="r-needs">${d}m down t\u2019 line \u2014 fare: ${fare ? fare + '\u00d7 coal' : 'free (creative)'} (tha\u2019s got ${myCoal})</span></div>`;
+      const fare = (this.player.creative || this.christmasExpress?.active) ? 0 : Math.max(1, Math.min(4, Math.ceil(d / 400)));
+      row.innerHTML = `<div class="r-name"><b>${dest.name}</b><br><span class="r-needs">${d}m down t\u2019 line \u2014 fare: ${fare ? fare + '\u00d7 coal' : (this.christmasExpress?.active ? 'FREE (Christmas Express!)' : 'free (creative)')} (tha\u2019s got ${myCoal})</span></div>`;
       const b = ui.el('button', 'mc chat-btn', row, 'All aboard');
       b.addEventListener('click', () => {
         if (fare > 0 && this.player.countItem(I.COAL_LUMP) < fare) {
@@ -6492,7 +6495,15 @@ class Game {
         }
         this.footprints.update(dt, fpNow, walkers, this.snowAccum);
       } else if (this.footprints) this.footprints.clear();
-      this.snowAccum = stepAccumulation(this.snowAccum, season, dt);
+      // Suspend normal live weather during Christmas Express: guarantee deep snowy ground & twilight snowfall!
+      if (this.christmasExpress && this.christmasExpress.active) {
+        this.snowAccum = 1.0;
+        this.sky.time = 0.77;
+        this.sky.forceClear = false;
+        setLampGlow(1.0);
+      } else {
+        this.snowAccum = stepAccumulation(this.snowAccum, season, dt);
+      }
       this.player.snowAccum = this.snowAccum; // drift slowdown reads this (player.js driftDepth)
       setSnowLevel(this.snowAccum); // height-gated snow on the tops (cheap uniform)
       const _frozen = isFrozen(season);
