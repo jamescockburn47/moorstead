@@ -3549,7 +3549,7 @@ class Game {
     this.ui.hideRideViewMenu?.();
     if (!this.touch?.active) this.lockPointer();
     if (this.train.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
-    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — press <b>1 / 2 / 3</b> for Seat, Footplate &amp; Moor Drone!', 4500);
+    this.ui.toast('🚂 Aboard <b>N.E.R. No. 1275</b> — press <b>[1] Cosy Carriage · [2] Engine Footplate · [3] Moorland Sky View</b> to switch cameras!', 6000);
   }
 
   dismountTrain() {

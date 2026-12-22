@@ -351,6 +351,8 @@ export class ChristmasExpressController {
     this.targetStationIdx = this.stationIdx;
     this.trainS = Math.max(12.2, stS[this.stationIdx] || 12.2);
     this.trainV = 0;
+    this.legCruiseV = 24;
+    this.legTotalDist = 490;
     this.trainMode = 'dwell';  // 'dwell' (waiting for player!) | 'run' (gliding to next stop)
     this._arrivedNotice = -1;
 
@@ -471,10 +473,16 @@ export class ChristmasExpressController {
       if (!needsStopHere && this.routeCursor < this.routeStops.length - 1) {
         this.routeCursor++;
         this.targetStationIdx = this.routeStops[this.routeCursor];
+        const len = geo.railPath().length;
+        const destS = Math.min(len - 12.2, this.stationS[this.targetStationIdx]);
+        this.legTotalDist = Math.max(40, destS - this.trainS);
+        // Pace EVERY leg to a lively, scenic 18–25 seconds (never a boring 60s wait!)
+        const targetSec = this.legTotalDist < 320 ? 18 : Math.min(25, 20 + (this.legTotalDist - 320) / 80);
+        this.legCruiseV = Math.min(36, Math.max(18, (this.legTotalDist / targetSec) * 1.18));
         this.trainMode = 'run';
         this._arrivedNotice = -1;
         const destName = this.stations[this.targetStationIdx]?.name || 'the next stop';
-        g.ui?.toast(`🚂 <b>All aboard!</b> N.E.R. No. 1275 glides smoothly across the snowy moors toward <b>${destName}</b>!`, 6000);
+        g.ui?.toast(`🚂 <b>All aboard for ${destName}!</b> (~${Math.round(targetSec)}s) · Press <b>[1] Carriage · [2] Footplate · [3] Sky View</b> to switch cameras!`, 7000);
         g.audio?.chime?.(587, 0.14);
       }
     }
@@ -483,7 +491,7 @@ export class ChristmasExpressController {
       const len = geo.railPath().length;
       const destS = Math.min(len - 12.2, this.stationS[this.targetStationIdx]);
       const rem = destS - this.trainS;
-      if (rem <= 0.25) {
+      if (rem <= 0.35) {
         this.trainS = destS;
         this.trainV = 0;
         this.stationIdx = this.targetStationIdx;
@@ -501,8 +509,10 @@ export class ChristmasExpressController {
           }
         }
       } else {
-        const wantV = Math.min(18.0, Math.max(2.4, Math.sqrt(rem * 5.0)));
-        this.trainV += (wantV - this.trainV) * Math.min(1, stepDt * 1.8);
+        const cruise = this.legCruiseV || 24;
+        const brakeV = Math.sqrt(rem * Math.max(6.5, cruise * 0.44));
+        const wantV = Math.min(cruise, Math.max(3.2, brakeV));
+        this.trainV += (wantV - this.trainV) * Math.min(1, stepDt * 2.4);
         this.trainS = Math.min(destS, this.trainS + this.trainV * stepDt);
       }
     } else {
@@ -574,16 +584,43 @@ export class ChristmasExpressController {
     this.questPill.addEventListener('click', () => this.talkToFatherChristmas());
     bar.appendChild(this.questPill);
 
-    bar.appendChild(mkBtn('🪑 Seat', () => { if (g.state !== 'riding') g.boardNearestTrain?.(); g.setRideView?.('seat'); this._syncButtons(); }));
-    bar.appendChild(mkBtn('🚂 Footplate', () => { if (g.state !== 'riding') g.boardNearestTrain?.(); g.setRideView?.('driver'); this._syncButtons(); }));
-    bar.appendChild(mkBtn('🦅 Moor Drone', () => { if (g.state !== 'riding') g.boardNearestTrain?.(); g.setRideView?.('overhead'); this._syncButtons(); }));
-
     const musicBtn = mkBtn('🎵 Carols: Soft', () => {
       this.carolsMuted = !this.carolsMuted;
       musicBtn.innerHTML = this.carolsMuted ? '🔇 Carols: Off' : '🎵 Carols: Soft';
       if (this.carolsMuted && g.carolBox) g.carolBox.stop();
     });
     bar.appendChild(musicBtn);
+
+    // Prominent bottom-center Camera Switcher Dock — shown whenever aboard N.E.R. No. 1275!
+    const camDock = document.createElement('div');
+    camDock.id = 'xmas-camera-dock';
+    camDock.style.cssText = 'position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;background:rgba(14,20,34,0.92);border:2px solid rgba(240,200,96,0.88);border-radius:14px;padding:9px 14px 10px;pointer-events:auto;backdrop-filter:blur(6px);box-shadow:0 8px 28px rgba(0,0,0,0.55);max-width:96vw;';
+    const camLbl = document.createElement('div');
+    camLbl.style.cssText = 'font:700 11px Georgia,serif;letter-spacing:1.4px;text-transform:uppercase;color:#f5d57a;';
+    camLbl.textContent = '🎥 Switch Camera View — Press 1, 2, or 3 (Mouse to Look Around)';
+    camDock.appendChild(camLbl);
+    const camRow = document.createElement('div');
+    camRow.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:center;';
+    this.camBtns = {};
+    for (const [viewKey, label] of [
+      ['seat',     '1 · 🪑 Cosy Carriage'],
+      ['driver',   '2 · 🚂 Engine Footplate'],
+      ['overhead', '3 · 🦅 Moorland Sky View'],
+    ]) {
+      const cb = document.createElement('button');
+      cb.textContent = label;
+      cb.style.cssText = 'background:rgba(28,38,58,0.9);color:#f7ecd2;border:2px solid rgba(226,186,86,0.55);border-radius:9px;padding:8px 15px;cursor:pointer;font:700 13px Georgia,serif;transition:all 0.15s ease;';
+      cb.addEventListener('click', () => {
+        if (g.state !== 'riding') g.boardNearestTrain?.();
+        g.setRideView?.(viewKey);
+        this._syncButtons();
+      });
+      camRow.appendChild(cb);
+      this.camBtns[viewKey] = cb;
+    }
+    camDock.appendChild(camRow);
+    wrap.appendChild(camDock);
+    this.camDock = camDock;
 
     this._onKey = (e) => {
       if (!this.active || e.repeat) return;
@@ -619,13 +656,20 @@ export class ChristmasExpressController {
     const riding = this.game.state === 'riding';
     const stName = this.stations[this.stationIdx]?.name || 'Station';
     const nextName = this.stations[this.targetStationIdx]?.name || stName;
+    const moving = this.trainMode === 'run' || this.trainV > 0.1;
+    let etaText = '';
+    if (moving) {
+      const destS = this.stationS[this.targetStationIdx] || this.trainS;
+      const rem = Math.max(0, destS - this.trainS);
+      const sec = Math.max(1, Math.ceil(rem / Math.max(6, this.trainV || this.legCruiseV || 22)));
+      etaText = ` · ~${sec}s`;
+    }
     if (riding) {
-      const moving = this.trainMode === 'run' || this.trainV > 0.1;
       this.hopBtn.innerHTML = moving
-        ? `🚂 Gliding to ${nextName}… (Wait for Station)`
+        ? `🚂 Gliding to ${nextName}${etaText}`
         : `🚉 Step Off at ${stName} [B]`;
       this.hopBtn.disabled = moving;
-      this.hopBtn.style.opacity = moving ? '0.78' : '1';
+      this.hopBtn.style.opacity = moving ? '0.82' : '1';
       this.hopBtn.style.cursor = moving ? 'default' : 'pointer';
     } else {
       this.hopBtn.innerHTML = `🚂 Board Train & Depart (FREE!) [B]`;
@@ -633,8 +677,19 @@ export class ChristmasExpressController {
       this.hopBtn.style.opacity = '1';
       this.hopBtn.style.cursor = 'pointer';
     }
-    const statusLoc = this.trainMode === 'run' ? `En route → ${nextName}` : `Waiting at ${stName}`;
+    const statusLoc = moving ? `En route → ${nextName}${etaText}` : `Waiting at ${stName}`;
     this.questPill.textContent = `🎁 Parcels: ${this.found.size} / ${this.parcels.length} · ${statusLoc}`;
+    if (this.camDock) {
+      this.camDock.style.display = riding ? 'flex' : 'none';
+      const curView = this.game.rideView || 'seat';
+      for (const [k, btn] of Object.entries(this.camBtns || {})) {
+        const active = k === curView;
+        btn.style.background = active ? 'linear-gradient(180deg,#b8222a,#85141a)' : 'rgba(28,38,58,0.92)';
+        btn.style.borderColor = active ? '#ffe282' : 'rgba(226,186,86,0.45)';
+        btn.style.boxShadow = active ? '0 0 14px rgba(255,226,130,0.55)' : 'none';
+        btn.style.color = active ? '#fffdf4' : '#e6d7b8';
+      }
+    }
   }
 
   talkToFatherChristmas() {
