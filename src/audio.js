@@ -15,6 +15,17 @@ export class AudioEngine {
     this._lastAnimalAt = 0;
   }
 
+  // Retire the old bus so delayed notes cannot leak back after a quick hop off.
+  setRailPassenger(aboard) {
+    if (this.railPassenger === aboard) return;
+    this.railPassenger = aboard;
+    if (!aboard || !this.wildlife) return;
+    const bus = this.wildlife;
+    this.wildlife = null;
+    bus.gain.setTargetAtTime(0, this.ctx.currentTime, .006);
+    setTimeout(() => bus.disconnect(), 60);
+  }
+
   setListener(pos, yaw = 0, underwater = false) {
     this.listenerPos = pos ? { x: pos.x, y: pos.y, z: pos.z } : null;
     this.listenerYaw = yaw || 0;
@@ -366,44 +377,21 @@ export class AudioEngine {
 
   // ---------- animal voices (delegated to realistic 3D bioacoustic synth in src/animalAudio.js) ----------
   _playAnimal(type, vol, opts = {}) {
-    return playSpatialAnimalSound(this.ctx, this.master, this.pinkBuf, this.noiseBuf, type, {
-      baseVol: vol, underwater: this._underwater, ...opts,
+    if (!this.ctx || this.muted || this.railPassenger || !opts.emitterPos) return false;
+    if (!this.wildlife) {
+      this.wildlife = this.ctx.createGain();
+      this.wildlife.connect(this.master);
+    }
+    return playSpatialAnimalSound(this.ctx, this.wildlife, this.pinkBuf, this.noiseBuf, type, {
+      listenerPos:this.listenerPos, listenerYaw:this.listenerYaw,
+      baseVol:vol, underwater:this._underwater, ...opts,
     });
   }
-  curlew(vol = 0.16) { this._playAnimal('curlew', vol); }
-  baa(vol = 0.3) { this._playAnimal('sheep', vol); }
-  grouseCall(vol = 0.22) { this._playAnimal('grouse', vol); }
-  owl(vol = 0.14) { this._playAnimal('owl', vol); }
-  moo(vol = 0.3) { this._playAnimal('cow', vol); }
-  bullSnort(vol = 0.32) { this._playAnimal('bull', vol); }
-  crow(vol = 0.2) { this._playAnimal('crow', vol); }
-  gull(vol = 0.18) { this._playAnimal('seagull', vol); }
-  pheasant(vol = 0.22) { this._playAnimal('pheasant', vol); }
-  frogCroak(vol = 0.16) { this._playAnimal('frog', vol); }
-  dogWoof(vol = 0.28) { this._playAnimal('dog', vol); }
-  ponyCall(vol = 0.26) { this._playAnimal('pony', vol); }
   splash(vol = 0.16) {
     if (!this.ctx) return;
     const t0 = this.ctx.currentTime;
     this.noiseBurst(t0, 0.16, vol, 950 + Math.random() * 250, 'bandpass');
     this.noiseBurst(t0 + 0.04, 0.14, vol * 0.55, 2200, 'highpass');
-  }
-
-  howl(vol = 0.22) {
-    if (!this.ctx) return;
-    const t0 = this.ctx.currentTime;
-    const o = this.ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(140, t0);
-    o.frequency.linearRampToValueAtTime(260, t0 + 0.8);
-    o.frequency.linearRampToValueAtTime(180, t0 + 1.8);
-    const f = this.ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600;
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0, t0);
-    g.gain.linearRampToValueAtTime(vol, t0 + 0.4);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + 2.2);
-    o.connect(f).connect(g).connect(this.master);
-    o.start(t0); o.stop(t0 + 2.4);
   }
 
   // thunder: a low, rolling rumble (filtered noise, long decay) with a sharp
@@ -525,27 +513,18 @@ export class AudioEngine {
     }
   }
   mobHurt(type, emitterPos = null) {
-    if (type === 'boggart') { this.boggartChitter(0.25); return; }
-    const ok = this._playAnimal(type, type === 'greatbarghest' || type === 'dracula' ? 0.45 : 0.34, {
-      emitterPos, listenerPos: this.listenerPos, listenerYaw: this.listenerYaw,
-    });
-    if (!ok) this.thud();
+    this._playAnimal(type, .23, { emitterPos });
   }
-  mobAttack(type) { if (type === 'barghest') this.growl(0.35); else this.boggartChitter(0.3); }
-  // Strictly 3D-spatialized animal vocalization anchored to an ACTUAL animal's position.
+  mobAttack(type, emitterPos) { this._playAnimal(type, .25, { emitterPos }); }
+
   mobAmbient(type, dist, emitterPos = null, listenerPos = null, listenerYaw = null) {
-    if (!this.ctx || this.muted) return false;
+    if (!this.ctx || this.muted || this.railPassenger || !emitterPos || !(listenerPos || this.listenerPos)) return false;
     if (dist != null && dist >= ANIMAL_HEAR_RANGE) return false;
     if ((type === 'curlew' || type === 'frog') && this._wintry) return false;
-    if (type === 'boggart') {
-      const vol = Math.max(0, 1 - (dist || 0) / ANIMAL_HEAR_RANGE) * 0.22;
-      if (vol > 0.01) this.boggartChitter(vol);
-      return vol > 0.01;
-    }
     const now = this.ctx.currentTime;
-    if (now - this._lastAnimalAt < 0.75) return false;
-    if (now - (this._lastSpeciesAt.get(type) || -99) < 2.4) return false;
-    const played = this._playAnimal(type, 0.32, {
+    if (now - this._lastAnimalAt < 4) return false;
+    if (now - (this._lastSpeciesAt.get(type) ?? -99) < 14) return false;
+    const played = this._playAnimal(type, 0.14, {
       emitterPos,
       listenerPos: listenerPos || this.listenerPos,
       listenerYaw: listenerYaw != null ? listenerYaw : this.listenerYaw,
@@ -557,16 +536,6 @@ export class AudioEngine {
     }
     return played;
   }
-  growl(vol = 0.25) { this._playAnimal('barghest', vol); }
-  boggartChitter(vol = 0.2) {
-    if (!this.ctx) return;
-    let t0 = this.ctx.currentTime;
-    for (let i = 0; i < 4; i++) {
-      const o = this.osc('square', 700 + Math.random() * 400, t0, 0.05, vol * 0.5);
-      t0 += 0.07;
-    }
-  }
-
   // ---------- tap-room & travel ----------
   potClink(vol = 0.25) {
     if (!this.ctx) return;

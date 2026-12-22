@@ -6521,6 +6521,7 @@ class Game {
       this._updateSeaRing(dt); // keep the open sea reaching the horizon, fogged honestly (Moors only)
 
       // entities (sync 3D audio listener before mob vocalizations fire!)
+      this.audio?.setRailPassenger(this.state === 'riding' && !!this.ride);
       if (this.audio) this.audio.setListener(this.player.pos, this.player.yaw, (this._uwBlend || 0) > 0.35);
       this.entities.day = this.sky.day;
       if (this.rosterClient) this.rosterClient.update(dt);

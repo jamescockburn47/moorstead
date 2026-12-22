@@ -3,7 +3,7 @@
 // Every sound is anchored to an actual animal's world position with stereo panning,
 // inverse-square distance attenuation, atmospheric air-absorption low-pass, and underwater muffling.
 
-export const ANIMAL_HEAR_RANGE = 28; // blocks — quiet beyond 28m, intimate within 0..8m
+export const ANIMAL_HEAR_RANGE = 14; // blocks — quiet beyond 14m, intimate within 0..8m
 
 // Compute pure 3D spatial acoustic parameters for an animal relative to the listener.
 // Moorstead player forward vector: (-sin(yaw), 0, -cos(yaw)); right vector: (cos(yaw), 0, -sin(yaw)).
@@ -68,7 +68,7 @@ function breath(ctx, buf, dest, t0, dur, peak, freq, type = 'bandpass', Q = 1.8)
   g.gain.linearRampToValueAtTime(peak, t0 + Math.min(0.025, dur * 0.28));
   g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
   s.connect(f).connect(g).connect(dest);
-  s.start(t0); s.stop(t0 + dur + 0.05);
+  s.start(t0, Math.random()*Math.max(0, s.buffer.duration-dur*1.25)); s.stop(t0 + dur + 0.05);
 }
 
 // Parallel vocal-tract formant filter bank (gives biological throat/nasal timbre instead of synth buzz).
@@ -87,6 +87,23 @@ function formantBank(ctx, src, dest, formants) {
 
 // ---- Individual Bioacoustic Species Voices ----
 
+// Soft harmonic roll-off instead of an ideal saw edge. Each throat has a
+// different spectrum and small, non-repeating pitch fluctuations between breaths.
+function voice(ctx, shape) {
+  const o = ctx.createOscillator();
+  if (shape === 'sawtooth') {
+    const harmonics = new Float32Array(21);
+    const slope = 1.08 + Math.random()*.28;
+    for (let i=1; i<harmonics.length; i++) harmonics[i] = (.85+Math.random()*.3) / i**slope;
+    o.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(21), harmonics));
+  } else o.type = shape;
+  const bias = Math.random()*46-23;
+  o.detune.setValueAtTime(bias,ctx.currentTime);
+  for (let t=.04; t<2.6; t+=.045+Math.random()*.08)
+    o.detune.linearRampToValueAtTime(bias + (Math.random()-.5)*24, ctx.currentTime+t);
+  return o;
+}
+
 // Swaledale sheep / lamb: nasal "m-baaah" with 3 ovine vocal formants, organic larynx tremor, & breath onset.
 function playSheep(ctx, pink, noise, dest, vol, isLamb = false) {
   const t0 = ctx.currentTime;
@@ -94,8 +111,8 @@ function playSheep(ctx, pink, noise, dest, vol, isLamb = false) {
   const base = isLamb ? 350 + Math.random() * 90 : 185 + Math.random() * 65;
 
   const mix = ctx.createGain();
-  const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
-  const o2 = ctx.createOscillator(); o2.type = 'triangle';
+  const o1 = voice(ctx, 'sawtooth');
+  const o2 = voice(ctx, 'triangle');
   o1.frequency.setValueAtTime(base * 0.94, t0);
   o1.frequency.linearRampToValueAtTime(base * 1.07, t0 + 0.09);
   o1.frequency.linearRampToValueAtTime(base * 0.98, t0 + dur * 0.65);
@@ -114,7 +131,9 @@ function playSheep(ctx, pink, noise, dest, vol, isLamb = false) {
 
   const env = ctx.createGain();
   const trem = ctx.createOscillator(); trem.type = 'sine'; trem.frequency.value = 14 + Math.random() * 5;
-  const tremG = ctx.createGain(); tremG.gain.value = vol * 0.24;
+  const tremG = ctx.createGain(); tremG.gain.setValueAtTime(0, t0);
+  tremG.gain.linearRampToValueAtTime(vol * .13, t0 + .09);
+  tremG.gain.linearRampToValueAtTime(0, t0 + dur - .05);
   trem.connect(tremG).connect(env.gain);
 
   env.gain.setValueAtTime(0.0001, t0);
@@ -143,8 +162,8 @@ function playCow(ctx, pink, noise, dest, vol, isBull = false) {
   const base = isBull ? 74 + Math.random() * 20 : 108 + Math.random() * 34;
 
   const mix = ctx.createGain();
-  const o1 = ctx.createOscillator(); o1.type = 'sawtooth';
-  const o2 = ctx.createOscillator(); o2.type = 'sawtooth';
+  const o1 = voice(ctx, 'sawtooth');
+  const o2 = voice(ctx, 'sawtooth');
   o1.frequency.setValueAtTime(base * 0.86, t0);
   o1.frequency.linearRampToValueAtTime(base * 1.10, t0 + dur * 0.34);
   o1.frequency.linearRampToValueAtTime(base * 0.96, t0 + dur * 0.72);
@@ -187,7 +206,7 @@ function playDog(ctx, pink, noise, dest, vol) {
   for (let i = 0; i < count; i++) {
     const dur = 0.13 + Math.random() * 0.04;
     const base = (210 + Math.random() * 65) * (i === 0 ? 1.0 : 0.88);
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(base * 0.78, t0);
     o.frequency.exponentialRampToValueAtTime(base * 1.55, t0 + 0.028);
     o.frequency.exponentialRampToValueAtTime(base * 0.62, t0 + dur);
@@ -226,12 +245,12 @@ function playPony(ctx, pink, noise, dest, vol) {
     g.gain.linearRampToValueAtTime(vol * 0.85, t0 + 0.04);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     s.connect(bp).connect(g).connect(dest);
-    s.start(t0); s.stop(t0 + dur + 0.05);
+    s.start(t0, Math.random()*Math.max(0, s.buffer.duration-dur*1.25)); s.stop(t0 + dur + 0.05);
     lfo.start(t0); lfo.stop(t0 + dur + 0.05);
   } else {
     // Expressive equine whinny: high nasal cry sweeping down into a soft nicker tail
     const dur = 0.72 + Math.random() * 0.25;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(520, t0);
     o.frequency.linearRampToValueAtTime(760, t0 + 0.14);
     o.frequency.exponentialRampToValueAtTime(340, t0 + dur);
@@ -255,7 +274,7 @@ function playPig(ctx, pink, noise, dest, vol) {
   const n = 1 + ((Math.random() * 2) | 0);
   for (let i = 0; i < n; i++) {
     const dur = 0.16 + Math.random() * 0.06;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(88 + Math.random() * 22, t0);
     o.frequency.exponentialRampToValueAtTime(165 + Math.random() * 35, t0 + dur * 0.65);
     o.frequency.exponentialRampToValueAtTime(95, t0 + dur);
@@ -276,7 +295,7 @@ function playCat(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
   const dur = 0.42 + Math.random() * 0.22;
   const base = 520 + Math.random() * 140;
-  const o = ctx.createOscillator(); o.type = 'triangle';
+  const o = voice(ctx, 'triangle');
   o.frequency.setValueAtTime(base * 0.85, t0);
   o.frequency.linearRampToValueAtTime(base * 1.18, t0 + dur * 0.35);
   o.frequency.linearRampToValueAtTime(base * 0.78, t0 + dur);
@@ -295,7 +314,7 @@ function playGrouse(ctx, pink, noise, dest, vol) {
   const n = 4 + ((Math.random() * 2) | 0);
   for (let i = 0; i < n; i++) {
     const dur = 0.065 + i * 0.006;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(340 - i * 24 + Math.random() * 18, t0);
     o.frequency.exponentialRampToValueAtTime(215 - i * 12, t0 + dur);
     const env = ctx.createGain();
@@ -313,8 +332,8 @@ function playGrouse(ctx, pink, noise, dest, vol) {
 // Eurasian curlew: haunting liquid rising "cour-lee" whistle + soft bubbling trill.
 function playCurlew(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
-  const o = ctx.createOscillator(); o.type = 'sine';
-  const o2 = ctx.createOscillator(); o2.type = 'sine';
+  const o = voice(ctx, 'sine');
+  const o2 = voice(ctx, 'sine');
   const g = ctx.createGain();
   const g2 = ctx.createGain(); g2.gain.value = 0.14;
   o.connect(g); o2.connect(g2).connect(g); g.connect(dest);
@@ -351,7 +370,7 @@ function playOwl(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
   const f0 = 405 + Math.random() * 45;
   for (const [dt, dur, amp] of [[0, 0.26, 0.78], [0.58, 0.14, 0.55], [0.76, 0.58, 0.92]]) {
-    const o = ctx.createOscillator(); o.type = 'sine';
+    const o = voice(ctx, 'sine');
     o.frequency.setValueAtTime(f0 * 1.04, t0 + dt);
     o.frequency.linearRampToValueAtTime(f0 * 0.91, t0 + dt + dur);
     const vib = ctx.createOscillator(); vib.type = 'sine'; vib.frequency.value = 6.2;
@@ -374,7 +393,7 @@ function playCrow(ctx, pink, noise, dest, vol) {
   const n = 2 + ((Math.random() * 2) | 0);
   for (let i = 0; i < n; i++) {
     const dur = 0.17 + Math.random() * 0.06;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(340 + Math.random() * 45, t0);
     o.frequency.exponentialRampToValueAtTime(220, t0 + dur);
     const rasp = ctx.createOscillator(); rasp.type = 'sine'; rasp.frequency.value = 38 + Math.random() * 10;
@@ -398,7 +417,7 @@ function playGull(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
   for (const [dt, hi] of [[0, 1520], [0.36, 1680], [0.68, 1380]]) {
     const dur = 0.24;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(860, t0 + dt);
     o.frequency.linearRampToValueAtTime(hi, t0 + dt + 0.09);
     o.frequency.exponentialRampToValueAtTime(720, t0 + dt + dur);
@@ -416,7 +435,7 @@ function playGull(ctx, pink, noise, dest, vol) {
 function playPheasant(ctx, pink, noise, dest, vol) {
   let t0 = ctx.currentTime;
   for (let i = 0; i < 2; i++) {
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(420 - i * 40, t0);
     o.frequency.exponentialRampToValueAtTime(240, t0 + 0.075);
     const env = ctx.createGain();
@@ -436,7 +455,7 @@ function playDuck(ctx, pink, noise, dest, vol) {
   let t0 = ctx.currentTime;
   for (let i = 0; i < 2; i++) {
     const dur = i === 0 ? 0.15 : 0.11;
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(240, t0);
     o.frequency.linearRampToValueAtTime(210, t0 + dur);
     const env = ctx.createGain();
@@ -455,7 +474,7 @@ function playFrog(ctx, pink, noise, dest, vol) {
   let t0 = ctx.currentTime;
   const n = 2 + ((Math.random() * 2) | 0);
   for (let i = 0; i < n; i++) {
-    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const o = voice(ctx, 'sawtooth');
     o.frequency.setValueAtTime(115 + Math.random() * 25, t0);
     o.frequency.linearRampToValueAtTime(155, t0 + 0.07);
     const env = ctx.createGain();
@@ -473,7 +492,7 @@ function playFrog(ctx, pink, noise, dest, vol) {
 function playGrowl(ctx, pink, noise, dest, vol) {
   const t0 = ctx.currentTime;
   const dur = 0.75;
-  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  const o = voice(ctx, 'sawtooth');
   o.frequency.setValueAtTime(66, t0);
   o.frequency.linearRampToValueAtTime(48, t0 + dur);
   const rasp = ctx.createOscillator(); rasp.type = 'sine'; rasp.frequency.value = 24;
@@ -495,30 +514,13 @@ export function playSpatialAnimalSound(ctx, master, pinkBuf, noiseBuf, type, {
   emitterPos = null,
   listenerPos = null,
   listenerYaw = 0,
-  dist = null,
   underwater = false,
   baseVol = 0.30,
-  pan = 0,
-  airCutoff = 6800,
 } = {}) {
   if (!ctx || !master) return false;
-  let gain = baseVol;
-  let usePan = pan;
-  let useCutoff = airCutoff;
-  if (emitterPos && listenerPos) {
-    const sp = spatialParams(emitterPos, listenerPos, listenerYaw, { underwater, baseVol });
-    if (!sp.audible) return false;
-    gain = sp.gain;
-    usePan = sp.pan;
-    useCutoff = sp.airCutoff;
-  } else if (dist != null) {
-    if (dist >= ANIMAL_HEAR_RANGE) return false;
-    const edgeFade = Math.max(0, 1 - (dist / ANIMAL_HEAR_RANGE) ** 2);
-    gain = baseVol * (1 / (1 + (dist / 6.5) ** 2)) * edgeFade * (underwater ? 0.08 : 1);
-    useCutoff = underwater ? 340 : Math.round(7400 - (dist / ANIMAL_HEAR_RANGE) * 5600);
-    if (gain <= 0.004) return false;
-  }
-  const dest = createSpatialBus(ctx, master, usePan, useCutoff);
+  const { audible, gain, pan, airCutoff } = spatialParams(emitterPos, listenerPos, listenerYaw, { underwater, baseVol });
+  if (!audible) return false;
+  const dest = createSpatialBus(ctx, master, pan, airCutoff);
   switch (type) {
     case 'sheep': playSheep(ctx, pinkBuf, noiseBuf, dest, gain, false); return true;
     case 'lamb': playSheep(ctx, pinkBuf, noiseBuf, dest, gain, true); return true;
@@ -536,6 +538,9 @@ export function playSpatialAnimalSound(ctx, master, pinkBuf, noiseBuf, type, {
     case 'pheasant': playPheasant(ctx, pinkBuf, noiseBuf, dest, gain); return true;
     case 'duck': playDuck(ctx, pinkBuf, noiseBuf, dest, gain); return true;
     case 'frog': playFrog(ctx, pinkBuf, noiseBuf, dest, gain); return true;
+    case 'boggart':
+      for (let i=0; i<3; i++) breath(ctx, pinkBuf || noiseBuf, dest, ctx.currentTime+i*.095, .12, gain*.6, 950+Math.random()*570);
+      return true;
     case 'barghest': case 'greatbarghest': case 'dracula': playGrowl(ctx, pinkBuf, noiseBuf, dest, gain); return true;
     default: return false;
   }

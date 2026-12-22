@@ -140,10 +140,10 @@ try {
     return game.rideView;
   });
   await tourButton.tap();
-  assert.match(await stories.innerText(), /Murder on a Christmas card/);
-  await capture('frog42');
+  assert.match(await stories.innerText(), /Dickens changes his weapon/);
+  await capture('dickens43');
   await page.getByRole('button',{name:'Next story'}).tap();
-  assert.match(await stories.innerText(), /Henry Cole/);
+  assert.match(await stories.innerText(), /Two children under the robe/);
   await page.getByRole('button',{name:'Previous story'}).tap();
   assert.equal(await tour(),'overhead');
   assert.equal(await tour(),'driver');
@@ -202,6 +202,9 @@ try {
     await stories.waitFor({state:'visible'});
     const slides = await page.evaluate(() => {
       const el=document.querySelector('#express-stories');
+      const rect=el.getBoundingClientRect();
+      if(Math.abs(rect.x+rect.width/2-innerWidth/2)>3 || Math.abs(rect.y+rect.height/2-innerHeight/2)>6) throw Error('Off-centre story');
+      if(!game.audio.railPassenger) throw Error('Animal audio not gated on train');
       const items=[];
       for (let i=0;i<3;i++) {
         if (!el.querySelector('svg') || !el.querySelector('span').innerText) throw Error('Missing story');

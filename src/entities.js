@@ -1980,7 +1980,6 @@ export class Entities {
     // right beast for t' right ground
     if (t.habitat && !this.habitatOk(t, geo, x, z, surfY, surfB)) return;
     const mob = this.spawnMob(type, x + 0.5, t.fly ? surfY + (t.flyBand || 14) : surfY + 1.05, z + 0.5);
-    if (type === 'barghest' && audio) audio.howl();
     // herds an' flocks come in numbers
     if (t.group) {
       const extra = t.group[0] + ((Math.random() * (t.group[1] - t.group[0] + 1)) | 0) - 1;
@@ -2535,7 +2534,7 @@ export class Entities {
       const dx = count.pos.x - player.pos.x, dz = count.pos.z - player.pos.z, L = Math.hypot(dx, dz) || 1;
       count.vel.x += dx / L * 9; count.vel.z += dz / L * 9; count.vel.y = 5;
       count.flash = 0.2;
-      if (audio) audio.mobHurt('dracula');
+      if (audio) audio.mobHurt('dracula', count.pos);
       if (this.game?.ui) {
         this.game.ui.toast(held.id === I.SILVER_TOKEN
           ? 'T’ blessed silver flares — t’ Count recoils, hissing, an’ gives ground.'
@@ -2562,7 +2561,7 @@ export class Entities {
           const hound = this.spawnMob('barghest', x + 0.5, h + 1.2, z + 0.5);
           hound.draculaSummon = true;
           this.burst(x + 0.5, h + 1.2, z + 0.5, [20, 0, 30], 10);
-          if (audio) audio.howl(0.18);
+          if (audio) audio.mobAmbient('barghest', null, hound.pos);
           if (this.game?.ui) this.game.ui.toast('T’ Count throws back his head — <b>a great hound</b> bounds frae t’ dark to his side!', 4000);
         }
       }
@@ -2764,7 +2763,7 @@ export class Entities {
           mob.drumCd = (mob.drumCd || 0) - dt;
           if (mob.drumCd <= 0) {
             mob.drumCd = 4 + Math.random() * 6;
-            if (distP < 40 && audio) audio.grouseCall(0.22);
+            if (distP < 40 && audio) audio.mobAmbient('grouse', distP, mob.pos, player.pos, player.yaw);
             mob.vel.y = Math.max(mob.vel.y, 2.2); // a little display hop
           }
         }
@@ -2802,7 +2801,7 @@ export class Entities {
             : mob.type === 'boggart' ? 'A boggart did for thee'
             : (t.attackCause || 'summat got thee');
           player.damage(t.dmg, cause);
-          if (audio) { audio.hurt(); if (mob.type === 'bull') audio.bullSnort(0.4); else audio.mobAttack('barghest'); }
+          if (audio) { audio.hurt(); audio.mobAttack(mob.type, mob.pos); }
         }
         if (distP > (t.boss ? 60 : 34) || player.dead || player.creative) mob.state = 'idle';
       } else if (mob.state === 'herd' && mob.herdTarget) {

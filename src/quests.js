@@ -1381,12 +1381,11 @@ export class Quests {
         const canSpawn = mobType !== 'dracula' || p.countItem(I.HOLY_STAKE) > 0;
         if (canSpawn && d < s.spawnAt.r && (!s.spawnAt.night || g.sky.isNight()) && !bossAlive && !s.bossDown) {
           const h = g.world.gen.height(Math.floor(s.spawnAt.x) + 4, Math.floor(s.spawnAt.z) + 4);
-          g.entities.spawnMob(mobType, s.spawnAt.x + 4.5, h + 2, s.spawnAt.z + 4.5);
+          const boss = g.entities.spawnMob(mobType, s.spawnAt.x + 4.5, h + 2, s.spawnAt.z + 4.5);
+          if (boss) g.audio.mobAmbient(mobType, null, boss.pos);
           if (mobType === 'dracula') {
-            g.audio.howl(0.22);
             g.ui.toast('<b>Summat cold</b> draws near on t\u2019 moor... tha feels watched afore tha sees owt.', 7000);
           } else {
-            g.audio.howl(0.4);
             g.ui.toast('<b>T\u2019 GREAT BARGHEST</b> rises frae t\u2019 crag, eyes like coals!', 6000);
           }
         }
@@ -1416,7 +1415,6 @@ export class Quests {
     if (name === 'dropHide') {
       dropAt(I.HIDE_SCRAP);
       g.ui.toast('Caught on t\u2019 crag \u2014 a scrap o\u2019 black hide, cold as t\u2019 grave.', 6000);
-      g.audio.growl(0.2);
     } else if (name === 'dropAmuletL') {
       dropAt(I.AMULET_L);
       g.ui.toast('T\u2019 wool sinks into t\u2019 stone... an\u2019 summat gold glints at t\u2019 cross\u2019s foot.', 6000);

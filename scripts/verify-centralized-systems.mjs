@@ -1,6 +1,6 @@
 // Verify all centralized cross-world dynamics & realistic 3D-spatialized animal audio (v3.8.0):
 //  1. animalAudio: strict animal-position localization, left/right stereo panning, inverse-square
-//     roll-off, zero sound beyond 28m, underwater muffling, and NO disembodied global wildlife loop.
+//     roll-off, zero sound beyond 14m, underwater muffling, and NO disembodied global wildlife loop.
 //  2. treePhysics: 6-connected log felling + unsupported canopy collapse without affecting neighbor trees.
 //  3. blockRules: unified player AABB overlap, cutout support, and floating plant cleanup on dig.
 //  4. homeBaseLogic: dry-ground spot finder + safe 2-high headroom respawn.
@@ -33,7 +33,7 @@ const ok = m => { passed++; console.log('  ok    ' + m); };
   const right = spatialParams({ x: 8, y: 30, z: 0 }, listener, 0);
   const left = spatialParams({ x: -8, y: 30, z: 0 }, listener, 0);
   const close = spatialParams({ x: 2, y: 30, z: 0 }, listener, 0);
-  const far = spatialParams({ x: 22, y: 30, z: 0 }, listener, 0);
+  const far = spatialParams({ x: 11, y: 30, z: 0 }, listener, 0);
   const outOfRange = spatialParams({ x: ANIMAL_HEAR_RANGE + 1, y: 30, z: 0 }, listener, 0);
   const underwater = spatialParams({ x: 4, y: 30, z: 0 }, listener, 0, { underwater: true });
 
@@ -60,6 +60,17 @@ const ok = m => { passed++; console.log('  ok    ' + m); };
   engine._playAnimal = () => { calls++; return true; };
   for (let i = 0; i < 60; i++) engine.update(0.5, { nearSheep: true, isNight: false, nearInn: 0.9 });
   assert.equal(calls, 0, `AudioEngine.update() must emit 0 disembodied animal calls (got ${calls})`);
+  assert.ok(far.audible);
+  assert.equal(spatialParams(null,listener).audible,false);
+  assert.equal(spatialParams({x:0,y:45,z:0},listener).audible,false);
+  assert.equal(engine.mobAmbient('cow', 1),false);
+  engine.setListener(listener);
+  engine.setRailPassenger(true);
+  assert.equal(engine.mobAmbient('cow',1,{x:1,y:30,z:0}),false);
+  engine.setRailPassenger(false);
+  assert.equal(engine.mobAmbient('cow',1,{x:1,y:30,z:0}),true);
+  engine.ctx.currentTime+=5;
+  assert.equal(engine.mobAmbient('cow',1,{x:1,y:30,z:0}),false);
   ok('3D spatial animalAudio: accurate stereo pan, inverse-square distance roll-off, underwater muffle, ZERO ghost ambient calls');
 }
 
