@@ -3171,7 +3171,8 @@ export class Entities {
       const sp = Math.hypot(mob.pos.x - lp.x, mob.pos.z - lp.z) / Math.max(dt, 0.001);
       mob.lastPos = { x: mob.pos.x, y: mob.pos.y, z: mob.pos.z };
       mob.walkPhase += Math.min(sp, 6) * dt * 3.2;
-      const swing = Math.sin(mob.walkPhase * Math.PI) * Math.min(1, sp / 3) * 0.5;
+      // aboard a train she's carried, not striding
+      const swing = mob.aboard ? 0 : Math.sin(mob.walkPhase * Math.PI) * Math.min(1, sp / 3) * 0.5;
       mob.model.legs.forEach((l, i) => { l.rotation.x = (i % 2 === 0 ? swing : -swing); });
       mob.model.group.position.set(mob.pos.x, mob.pos.y, mob.pos.z);
       mob.model.group.rotation.y = mob.yaw;

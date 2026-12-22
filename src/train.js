@@ -3,6 +3,7 @@
 // coupling rods, a rounded boiler an' a carmine NYMR-style carriage.
 // Local +z = direction of travel for every part.
 import * as THREE from 'three';
+import { COACH_BACK } from './trainSeats.js';
 
 const BLACK = 0x16161a, IRON = 0x2a2a30, BRASS = 0xb8923a, RED = 0x7a1f1f,
   CARMINE = 0x6b1f24, CREAM = 0xe8dfc8, ROOF = 0x3a3a40, COAL = 0x111114,
@@ -453,7 +454,7 @@ function buildCarriage() {
     b.rotation.y = s * Math.PI / 2;
     g.add(b);
   }
-  // seat anchor: t' game seats up to four riders at (±0.55, ±0.85) round t' middle bay
+  // seat anchor: seat 0 of the shared plan in trainSeats.js, at a rider's eye height
   const seat = new THREE.Vector3(0.55, 2.2, -0.85);
   return { group: g, wheels, seat, length: 7.6, halfWidth: 1.29, height: 3.08 };
 }
@@ -500,6 +501,12 @@ function buildWagon() {
   return { group: g, wheels, length: 5.3, halfWidth: 1.12, height: 2.14 };
 }
 
+// Don't stack trailing freight bodies on the same clamped end sample at a terminus.
+export function partOnTrack(part, chainage, length) {
+  const half = part.length / 2;
+  return part.offset >= -COACH_BACK[1] || (chainage >= half && chainage <= length - half);
+}
+
 // T' whole rake as articulated parts. Each part carries a chainage offset
 // frae t' schedule position; t' game poses each at its own spot on t' spline
 // so she bends honestly through t' curves.
@@ -514,13 +521,14 @@ export function buildTrain() {
     parts: [
       { ...loco, offset: 0 },        // schedule chainage = loco centre
       { ...tender, offset: -5.3 },
-      { ...carriage, offset: -11.2 },
-      { ...carriage2, offset: -17.1 }, // a second coach on the rake
-      { ...wagon1, offset: -23.0 },    // two goods wagons on the tail for the freight
-      { ...wagon2, offset: -28.5 },
+      { ...carriage, offset: -COACH_BACK[0] },
+      { ...carriage2, offset: -COACH_BACK[1] }, // a second coach on the rake
+      { ...wagon1, offset: -25.7 },    // two goods wagons on the tail for the freight
+      { ...wagon2, offset: -31.2 },
     ],
     funnel: loco.funnel,
     seat: carriage.seat,
     loco, tender, carriage,
+    coaches: [carriage, carriage2], // indexed by a seat's `coach` (trainSeats.js)
   };
 }

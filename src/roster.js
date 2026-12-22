@@ -7,6 +7,7 @@ import { idHash, innOpen, eveningAtInn, parlourCrowd, parlourSeatFor } from './p
 import { moveEntity, boxCollides } from './physics.js';
 import { stepGroundedMob, steerAroundObstacles } from './mobMotion.js';
 import { ERA_VIKING, eraTownName, vikingPersonaFor, vikingActivityText } from './era.js';
+import { SEATS, BOOKED_SEATS, SEAT_FLOOR, freeSeat, seatBack, seatWorld } from './trainSeats.js';
 
 // re-exported so existing callers of roster.js's idHash keep working — the
 // hash itself now lives in parlour.js (D3 2026-07-03) so parlour.js can stay
@@ -257,10 +258,9 @@ export function railWaitMode(nowSec, dep, lead = RAIL_WAIT_LEAD) {
   return (dep - nowSec) <= lead ? 'approach' : 'potter';
 }
 
-// seat 1..16 across the two coaches, stable per NPC
-export function rideSlot(id) { return 1 + (idHash(id) % 16); }
-// metres behind the loco lead for a slot — 16 seats spread down the rake
-export function slotBack(slot) { return 11 + slot * 0.42; }
+// The bench an NPC looks for first, stable per NPC. Always a booked seat (trainSeats.js),
+// never the middle bay where players and local folk sit.
+export function rideSlot(id) { return BOOKED_SEATS[idHash(id) % BOOKED_SEATS.length]; }
 
 // logical state -> {x,y,z, frac?}. Returns null if any referenced name can't be resolved
 // (the caller then skips that NPC this frame rather than crashing).
@@ -607,7 +607,8 @@ export class RosterClient {
       m.activityShort = isVk ? vikingActivityText(act.short) : act.short;
       if (!m.village) m.village = e.data.home || (e.data.state && e.data.state.place) || null;
       // Hailed: face the player and hold; her errand (ride timer included) resumes when chat closes.
-      if (m.chatting) {
+      // (Aboard a train she keeps her seat: standing still would leave her behind on the line.)
+      if (m.chatting && !(e.ride && e.ride.phase === 'aboard')) {
         const pl = this.game.player;
         if (pl && pl.pos) {
           const dx = pl.pos.x - m.pos.x, dz = pl.pos.z - m.pos.z;
@@ -864,13 +865,20 @@ export class RosterClient {
       const ts = g.trainState; if (!ts || !ts.s) return null;
       const st = geo.railway()[ts.s.i];
       return { x: ts.x, z: ts.z, station: (ts.s.mode === 'dwell' && st) ? st.name : null, dwelling: ts.s.mode === 'dwell',
-               path: geo.railPath(), chainage: ts.s.s, dir: ts.s.dir };
+               path: geo.railPath(), chainage: ts.s.s, dir: ts.s.dir, coaches: g.train && g.train.coaches };
     }
     const bt = (g.branchTrains || []).find(b => b.name === lineName);
     if (!bt || !bt.state || !bt.state.s) return null;
     const st = bt.stations[bt.state.s.i];
     return { x: bt.state.x, z: bt.state.z, station: (bt.state.s.mode === 'dwell' && st) ? st.name : null, dwelling: bt.state.s.mode === 'dwell',
-             path: bt.path, chainage: bt.state.s.s, dir: bt.state.s.dir };
+             path: bt.path, chainage: bt.state.s.s, dir: bt.state.s.dir, coaches: bt.train && bt.train.coaches };
+  }
+
+  // The seats other booked folk already hold on this line's train.
+  _seatsTaken(e) {
+    const taken = new Set();
+    for (const [, o] of this.npcs) if (o !== e && o.ride && o.ride.phase === 'aboard' && o.ride.line === e.ride.line && o.ride.slot != null) taken.add(o.ride.slot);
+    return taken;
   }
 
   // Drive a committed rail journey (e.ride) against the VISIBLE train. The ride is authoritative
@@ -896,18 +904,24 @@ export class RosterClient {
     // so 1500s gives a whole cycle to catch the one dwell, plus margin.
     if (ride.t > 1500) { this._resolveToBrain(e, m); return; }
 
-    if (ride.phase === 'aboard') {
-      // ride VISIBLY as a passenger in the coaches: sit on the rail deck behind the loco.
-      if (grp && !grp.visible) grp.visible = true;
+    m.aboard = ride.phase === 'aboard';
+    if (m.aboard) {
+      // ride VISIBLY as a passenger: one person to a bench. With every bench taken she still
+      // travels, but isn't drawn standing inside somebody else.
+      if (ride.slot == null) ride.slot = freeSeat(BOOKED_SEATS, this._seatsTaken(e), rideSlot(e.data.id));
+      if (grp) grp.visible = ride.slot != null;
       if (vt && vt.path && vt.chainage != null) {
-        const poseFwd = vt.dir === 0 ? 1 : -1;
-        if (e.ride.slot == null) e.ride.slot = rideSlot(e.data.id); // 1..16 across the two coaches
-        const back = slotBack(e.ride.slot);                 // ~11.4..17.7 m behind the loco lead — 16 seats down the rake
-        const cr = Math.max(0, Math.min(vt.path.length, vt.chainage - back * poseFwd));
-        const sp = this.geo.samplePosOn(vt.path, cr);
-        const lat = (e.ride.slot % 2 ? 0.55 : -0.55);
-        m.pos.x = sp.x + (-sp.tz) * lat; m.pos.z = sp.z + sp.tx * lat; m.pos.y = sp.deck + 1.0;
-        if (sp.tx || sp.tz) m.yaw = Math.atan2(sp.tx * poseFwd, sp.tz * poseFwd);
+        const slot = ride.slot ?? BOOKED_SEATS[0], seat = SEATS[slot];
+        const coach = vt.coaches && vt.coaches[seat.coach].group;
+        if (coach && coach.parent) {
+          const w = seatWorld(coach, slot);
+          m.pos.x = w.x; m.pos.y = w.y; m.pos.z = w.z; m.yaw = w.yaw;
+        } else {                                            // coach not drawn: near enough, off the line
+          const poseFwd = vt.dir === 0 ? 1 : -1;
+          const sp = this.geo.samplePosOn(vt.path, Math.max(0, Math.min(vt.path.length, vt.chainage - seatBack(slot) * poseFwd)));
+          m.pos.x = sp.x + sp.tz * poseFwd * seat.x; m.pos.z = sp.z - sp.tx * poseFwd * seat.x; m.pos.y = sp.deck + 1 + SEAT_FLOOR;
+          if (sp.tx || sp.tz) m.yaw = Math.atan2(sp.tx * poseFwd * seat.face, sp.tz * poseFwd * seat.face);
+        }
       }
       return;
     }
@@ -1014,6 +1028,7 @@ export class RosterClient {
   // the brain now says, instantly (no slide across the map / through scenery). The next frame's
   // state branch then drives her normally from there.
   _resolveToBrain(e, m) {
+    m.aboard = false;
     const p = npcVoxelPos(e.data, this._nowEff(), this.geo);
     e.ride = null;
     if (!p) return;

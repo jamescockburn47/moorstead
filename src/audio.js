@@ -455,6 +455,20 @@ export class AudioEngine {
   place() { this.noiseBurst(this.ctx ? this.ctx.currentTime : 0, 0.1, 0.22, 500); }
   thud() { this.noiseBurst(this.ctx ? this.ctx.currentTime : 0, 0.15, 0.35, 200); }
   jump() { }
+  // A boot pressing into snow: a soft low pack, then two or three brittle grains as the crust
+  // gives. Pitch, spacing and weight vary per step, and left differs a shade from right.
+  snowCrunch(side = 1, vol = 1) {
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted || this._underwater) return;
+    const t0 = this.ctx.currentTime;
+    if (t0 - (this._crunchAt ?? -1) < 0.07) return; // a crowd in step stays a crunch, not a hiss
+    this._crunchAt = t0;
+    const v = vol * (0.8 + Math.random() * 0.4), tone = side > 0 ? 1.06 : 0.94;
+    this.noiseBurst(t0, 0.1, 0.075 * v, 420 * tone);
+    const grains = 2 + (Math.random() * 2 | 0);
+    for (let i = 0; i < grains; i++)
+      this.noiseBurst(t0 + 0.012 + i * (0.022 + Math.random() * 0.02), 0.035, 0.06 * v / (1 + i * 0.4),
+        (1500 + Math.random() * 1300) * tone, 'bandpass');
+  }
   pickup() {
     if (!this.ctx) return;
     const t0 = this.ctx.currentTime;

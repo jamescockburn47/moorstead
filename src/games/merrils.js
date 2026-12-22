@@ -164,7 +164,7 @@ function computePhase(state) {
 // --- legal moves ---
 
 export function legalMoves(state) {
-  if (state.winner) return [];
+  if (state.winner != null) return []; // player 0 is a winner too: never test truthiness
   const player = state.turn;
   const board = state.board;
   const moves = [];
@@ -299,6 +299,16 @@ export function winner(state) {
   return computeWinner(state);
 }
 
+// What each side holds, for any board UI: still to place, on the board, and men
+// it has captured (the opponent's placed men no longer on the board).
+export function pieceCounts(state) {
+  return [0, 1].map((p) => ({
+    hand: MEN_PER_SIDE - state.placed[p],
+    board: state.onBoard[p],
+    taken: state.placed[opponent(p)] - state.onBoard[opponent(p)],
+  }));
+}
+
 // --- evaluation + search ---
 
 // Mill-threat term: for each mill line where `p` holds exactly 2 of the 3
@@ -415,7 +425,7 @@ function moveOrderScore(move) {
 }
 
 function negamax(state, depth, alpha, beta, player, rng) {
-  if (state.winner || depth === 0) {
+  if (state.winner != null || depth === 0) {
     return { score: evaluate(state, player), move: null };
   }
   const moves = legalMoves(state);
@@ -440,7 +450,7 @@ function negamax(state, depth, alpha, beta, player, rng) {
     const toMove = currentPlayer(next);
     // negamax sign flip: score is always from `player`'s perspective
     let child;
-    if (next.winner) {
+    if (next.winner != null) {
       child = { score: evaluate(next, player) };
     } else if (toMove === player) {
       child = negamax(next, depth - 1, alpha, beta, player, rng);

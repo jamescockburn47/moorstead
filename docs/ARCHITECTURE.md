@@ -49,6 +49,9 @@ the EVO (see [CLAUDE.md](../CLAUDE.md)). Everything is procedural — no asset f
 | Milestones | `src/milestones.js` | first-hour onboarding ladder (bairns full / adults lite) | main.js:570 | `verify-uxflow` |
 | Deeds | `src/deeds.js` | claim/mine fee, upkeep, lapse, membership (pure) | — | `verify-deeds` |
 | Rail | `src/train.js`, `src/rails.js`, `src/railpath.js` | timetable, train motion, ride/drive | — | `verify-rail`, `verify-rail-clearance`, `verify-train-view`, `verify-rail-efficiency`, `verify-station-align` |
+| Train seats | `src/trainSeats.js` | the one seat plan: players + local folk (middle bay), booked roster folk (other benches), seat → world pose, eye guard | — | `verify-train-seating`, `verify-seats` |
+| Footprints | `src/footprints.js`, `snowCoverAt` in `src/snow.js` | per-walker stride, prints on visible snow, the step event behind `audio.snowCrunch` | main.js frame loop | `verify-footprints` |
+| Express Merrills | `src/expressMerrills.js` (rules in `src/games/merrils.js`) | pure match reducer (`tapPoint`, `matchView`, `matchStatus`) + dialog | christmasExpress.js | `verify-express-merrills`, `verify-merrils` |
 | Roads | `src/roads.js`, `src/roadpath.js` | lane graph, plank bridges, NPC lane-following | — | `verify-roads`, `verify-roadperf` |
 | Flora | `src/floraLayer.js`, `src/flora-*.js` | instanced cross-quad plants, seasonal tint | main.js:576 | `verify-flora`, `verify-foliage`, `verify-flora-rebuild` |
 | Seasonal / festivals | `src/seasonalLayer.js`, `src/festivals.js`, `src/festivalKit.js` | festival calendar + dressing/props | main.js:578 | `verify-festivals`, `verify-festival-builders`, `verify-festival-render`, `verify-festivalwow` |

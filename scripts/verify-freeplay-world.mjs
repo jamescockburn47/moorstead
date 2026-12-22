@@ -8,6 +8,7 @@ import { OverrideStore } from '../src/freeplay/terrain-overrides.js';
 import { columnRemoved, roadGround, trackSupported } from '../src/freeplay/scenery-support.js';
 import { Rails } from '../src/rails.js';
 import { RoadLayer } from '../src/roads.js';
+import { TRAIN_RAKE_LENGTH } from '../src/trainSim.js';
 import { FreeplayTrains, safeTrainBerth, scheduleAt } from '../src/freeplay/scenery-trains.js';
 import { peerVisibleFrom } from '../src/freeplay/peers.js';
 
@@ -104,7 +105,7 @@ assert.equal(trackSupported(world, bridge.x, bridge.z, bridge.deck, 'piers'), fa
 assert.equal(safeTrainBerth(world, path).blocked, true, 'actual removed bridge suspends full train route');
 world.applyEdits([[...bridgeCell, null]]);
 assert.equal(safeTrainBerth(world, path).blocked, false, 'undo restores train timetable on the repaired route');
-const trainStart = world.gen.geo.samplePosOn(path, 33);
+const trainStart = world.gen.geo.samplePosOn(path, TRAIN_RAKE_LENGTH);
 world.ensureChunk(Math.floor(trainStart.x / CHUNK), Math.floor(trainStart.z / CHUNK));
 const trains = new FreeplayTrains({ world, scene, player: { pos: trainStart } }, () => 0);
 trains.update(.016);

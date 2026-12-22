@@ -2,7 +2,8 @@
 // lottery) and a 16-passenger rake across the two coaches.
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
-import { railWaitMode, RAIL_WAIT_LEAD, rideSlot, slotBack } from '../src/roster.js';
+import { railWaitMode, RAIL_WAIT_LEAD, rideSlot } from '../src/roster.js';
+import { BOOKED_SEATS, MIDDLE_BAY, SEATS, seatBack } from '../src/trainSeats.js';
 
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
@@ -14,16 +15,18 @@ ok(railWaitMode(1000, 1000 + RAIL_WAIT_LEAD) === 'approach', 'inside the lead ->
 ok(railWaitMode(1000, 900) === 'approach', 'train due/dwelling -> stay on the platform');
 ok(RAIL_WAIT_LEAD >= 60 && RAIL_WAIT_LEAD <= 90, 'arrive roughly a minute early, per spec');
 
-// 16 seats: slots 1..16, each with a distinct coach position within the rake envelope
+// 16 booked seats on real benches (trainSeats.js), none of them in the players' bay.
+// verify-train-seating.mjs covers who gets which when several want the same one.
 const slots = new Set();
 for (let i = 0; i < 400; i++) slots.add(rideSlot('pop-whitby-' + i));
-ok(slots.size === 16, `full sixteen distinct slots used (got ${slots.size})`);
+ok(slots.size === 16, `full sixteen distinct seats used (got ${slots.size})`);
 for (const s of slots) {
-  ok(s >= 1 && s <= 16, 'slot in 1..16');
-  const b = slotBack(s);
-  ok(b >= 11 && b <= 18, `slot ${s} sits within the two coaches (back=${b})`);
+  ok(BOOKED_SEATS.includes(s) && !MIDDLE_BAY.includes(s), `seat ${s} is a booked seat`);
+  const b = seatBack(s), centre = SEATS[s].coach ? 19 : 11.2;
+  ok(Math.abs(b - centre) < 3.4, `seat ${s} sits inside its coach (back=${b})`);
 }
-ok(new Set([...slots].map(slotBack)).size === 16, 'no two slots share a seat position');
+ok(new Set([...slots].map(s => seatBack(s) + ',' + SEATS[s].x)).size === 16, 'no two share a seat position');
+ok(rideSlot('pop-whitby-7') === rideSlot('pop-whitby-7'), 'the preferred seat is stable per NPC');
 
 // wiring: _driveRail consults the booking before the ranked lottery
 const src = readFileSync(new URL('../src/roster.js', import.meta.url), 'utf8');

@@ -58,13 +58,52 @@ try {
     game.pingTimer = game.autosaveTimer = 0;
     await game.saveNow();
     const c = game.christmasExpress;
+    // Force the former pre-boarding race at Pickering, even when the
+    // random attempt made by the real station tick didn't pick anybody.
+    const random = Math.random;
+    try {
+      Math.random = () => .95;
+      game.boardTrainFolk(c.stationIdx);
+      game.boardTrainFolk(c.stationIdx);
+    } finally {
+      Math.random = random;
+    }
     if (c.fathers.length !== 1 || c.fathers[0].where !== 'Whitby' || c.fathers[0].mesh.visible)
       throw Error('Father Christmas should only appear at Whitby');
   });
+  for (const [width,height] of [[320,640],[390,844],[844,390]]) {
+    await page.setViewportSize({width,height});
+    await page.evaluate(() => {
+      game.ui.toastBox.replaceChildren();
+      game.ui.toast('🐺 <b>Beware the Barghest!</b> Its red eyes circle out on the snowy moor — keep to the lantern-lit paths!',7500,'folklore');
+      const toast = game.ui.toastBox.lastElementChild;
+      const rect = toast.getBoundingClientRect();
+      if (rect.left < 0 || rect.right > innerWidth || rect.width < 100 || rect.bottom > innerHeight ||
+          toast.scrollWidth > toast.clientWidth) throw Error('Clipped folklore warning');
+      toast.remove();
+    });
+  }
   await page.keyboard.press('e');
   assert.match(await page.locator('dialog').innerText(), /gold postcard/);
   await page.locator('.express-action').tap();
   await page.waitForFunction(() => game.christmasExpress.trainMode === 'run');
+  const assertSeat = async () => {
+    await page.waitForFunction(() => game.train.carriage.group.parent && game.rideView==='seat' && game.rideYawSet);
+    await page.evaluate(() => {
+      const car = game.train.carriage.group;
+      const eye = car.worldToLocal(game.camera.position.clone());
+      for (const {mob} of game.trainFolk) {
+        const passenger = car.worldToLocal(car.position.clone().copy(mob.pos));
+        if (Math.hypot(passenger.x-eye.x, passenger.z-eye.z) < .55) throw Error('Occupied seat on boarding');
+      }
+      // The static Christmas cast is attached to the carriage in local space.
+      for (const actor of car.children) {
+        if (!actor.isGroup || !actor.visible || actor.position.y < 1 || actor.position.y > 1.4) continue;
+        if (Math.hypot(actor.position.x-eye.x,actor.position.z-eye.z) < .55) throw Error('Camera inside carriage actor');
+      }
+    });
+  };
+  await assertSeat();
   const play = () => page.locator('.express-play').tap();
   const point = i => page.locator('[data-point="'+i+'"]').tap();
   const match = () => page.evaluate(() => game.christmasExpress.match);
@@ -81,6 +120,7 @@ try {
   await page.locator('[data-view=overhead]').tap();
   assert.equal(await page.evaluate(() => game.rideView), 'overhead');
   await page.locator('[data-view=seat]').tap();
+  await assertSeat();
   // Advance the real train controller without waiting for every rendered frame.
   for (let leg = 1; leg <= 4; leg++) {
     const state = await page.evaluate(() => {
@@ -126,6 +166,7 @@ try {
     });
     if (leg === 1) {
       await page.waitForFunction(() => game.christmasExpress.trainMode === 'run');
+      await assertSeat();
       await play();
       assert.deepEqual(await match(),savedMatch);
       assert.deepEqual(savedMatch.state.placed,[2,2]);

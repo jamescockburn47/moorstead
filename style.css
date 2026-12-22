@@ -1239,7 +1239,14 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 .christmas-game #hud > :not(#toasts),
 .christmas-game .touch-hud > :not(.touch-zone):not([data-touch="jump"]),
 .christmas-game #toasts > :not(.toast-folklore):not(.update-toast) { display:none !important; }
-.christmas-game #toasts { top: 30%; left: 12px; width: min(80vw,300px); pointer-events:none; }
+.christmas-game #toasts {
+  top: max(138px, 22%); left: 50%; min-width: 0;
+  width: min(460px, calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  overflow-wrap: anywhere; pointer-events:none;
+}
+@media (max-height: 480px) and (min-width: 650px) {
+  .christmas-game #toasts { top: 116px; }
+}
 #xmas-express-hud { position:fixed; inset:0; z-index:260; pointer-events:none; color:#fff4d6; font: bold 15px Georgia,serif; }
 .express-bar, #xmas-camera-dock, .express-help {
   border:1px solid #d7b673;
@@ -1287,10 +1294,17 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 #xmas-express-hud .express-play { background:#754329; }
 .merrills.express-dialog { width:min(96vw,480px); max-height:97dvh; padding:12px; line-height:1.25; }
 .merrills h2 { font-size:25px; margin:5px auto 9px; }
-.merrills p { margin:7px auto; font-size:16px; }
-.merrills .m-rules { margin:6px auto; max-width:360px; font-size:14px; }
+/* Fixed heights: a longer line of text must never shift the board under a finger. */
+.merrills small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.merrills p { margin:7px auto; font-size:16px; height:2.5em; display:flex; align-items:center; justify-content:center; }
+.merrills .m-rules { margin:6px auto; max-width:360px; font-size:14px; height:3.75em; }
+.merrills .m-off { display:none; }
 .merrills .express-close { background:#293e45; }
-.merrills .m-score b { display:inline-block; padding:4px 9px; color:#ffefc5; border-radius:14px; font-size:14px; }
+.merrills .m-score { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.merrills .m-score > div { display:grid; grid-template-columns:repeat(3,1fr); padding:4px; color:#ffefc5; border-radius:9px; }
+.merrills .m-score b { grid-column:1/-1; font-size:14px; white-space:nowrap; }
+.merrills .m-score span { font-size:12px; white-space:nowrap; }
+.merrills .m-score i { display:block; font:bold 19px Georgia,serif; }
 .merrills .side0 { background:#a11e32; }
 .merrills .side1 { background:#096249; }
 .m-board {
@@ -1306,7 +1320,7 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   border:0; padding:0; border-radius:50%; background:transparent; color:#fff1c5;
   font-size:clamp(14px,3.2vmin,21px); isolation:isolate; opacity:1;
 }
-.m-board button:disabled { cursor:default; }
+.m-board button[aria-disabled="true"] { cursor:default; }
 .m-board button::before { content:''; position:absolute; inset:32%; z-index:-1; border-radius:50%;
   background:#391810; border:1px solid #ffcf7c; box-shadow:inset 1px 2px 3px #190700; }
 .m-board button.side0::before,.m-board button.side1::before,.m-board button.target::before {
@@ -1316,10 +1330,13 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 .m-board .side1::before { background:#007451; }
 .m-board .target::before,.m-board .selected::before { outline:3px solid #ffeb46; }
 .m-board .last::before { outline:2px dashed white; }
-@media (orientation:landscape) and (max-height:580px) {
+.m-board .was::before { border:2px dashed white; }
+.m-board .gone::before { border:2px solid #ff8d7a; }
+.m-board .gone::after { content:'✕'; color:#ffb3a4; }
+@media (orientation:landscape) and (max-height:825px) {
   .merrills.express-dialog { display:flex; align-items:center; width:min(98vw,820px); padding:6px; }
-  .merrills section { flex:1; }
-  .m-board { width:min(52vw,89dvh); margin:0; }
+  .merrills section { flex:1; padding-right:6px; min-width:0; }
+  .m-board { width:min(46vw,89dvh,432px); margin:0; }
 }
 .whitby-postcard::before {
   content:''; display:block; width:100%; height:clamp(62px,22dvh,170px); margin-bottom:10px;
@@ -1352,4 +1369,13 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   .whitby-postcard.express-dialog { padding:12px; max-height:95dvh; }
   .whitby-postcard .postcard-share :is(a,button) { padding:4px 6px; font-size:13px; }
   .whitby-postcard::before { height:min(16dvh,125px); }
+}
+@media(max-width:360px), (max-height:390px) {
+  .merrills.express-dialog { padding:6px; }
+  .merrills h2 { font-size:20px; margin:3px auto; }
+  .merrills .m-score { gap:3px; }
+  .merrills .m-score span { font-size:10px; }
+  .merrills .m-score b { font-size:12px; }
+  .merrills p,.merrills .m-rules { margin:3px auto; font-size:13px; }
+  .merrills section button { padding:4px 7px; font-size:13px; margin:2px; }
 }

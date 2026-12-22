@@ -54,6 +54,19 @@ export function printOnSnow(y, accum) {
   return accum > 0.1 && y >= snowLineFor(accum) + 2;
 }
 
+// How white an exposed, upward face LOOKS at (x, z) [0,1]. Mirrors the terrain shader
+// (mesher.js color_fragment: drift, snowRaw, snow) so prints and crunch happen only where
+// snow is drawn, including the bare patches between drifts under part cover.
+const smooth = (lo, hi, v) => { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); return t * t * (3 - 2 * t); };
+export function snowCoverAt(x, z, y, accum) {
+  const a = accum < 0 ? 0 : accum > 1 ? 1 : accum;
+  const line = snowLineFor(a);
+  const drift = 0.6 + 0.3 * a + 0.4 * Math.sin(x * 0.15) * Math.cos(z * 0.15);
+  const raw = drift * smooth(line, line + 10, y);
+  const k = smooth(0.4, 0.8, a);
+  return (raw * (1 - k) + smooth(0.34, 0.5, raw) * k) * a;
+}
+
 // Banked-drift depth [0,1] at a world column. MUST mirror the shader's drift
 // pattern (mesher.js: 0.6 + amp*sin(x*0.15)*cos(z*0.15)) so the banks tha SEES
 // are the banks that slow thee — visuals and legs agree on where the drifts lie.

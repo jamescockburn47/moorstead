@@ -3,7 +3,7 @@
 // timetables, and mechanical wheel/rod motion stay in lockstep everywhere.
 import { DWELL_T, legTime, runProfile } from './railtime.js';
 
-export const TRAIN_RAKE_LENGTH = 33;
+export const TRAIN_RAKE_LENGTH = 34; // 31.2 to the last wagon centre + 2.65 to its tail
 
 // Deterministic shared-clock timetable along any rail path `path.stationS`.
 export function trainScheduleAt(path, now) {

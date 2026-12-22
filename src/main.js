@@ -38,7 +38,7 @@ import { Net } from './multiplayer.js';
 import { initTelemetry } from './telemetry.js';
 import { escHtml } from './escape.js';
 import { collideTrain } from './trainCollision.js';
-import { buildTrain } from './train.js';
+import { buildTrain, partOnTrack } from './train.js';
 import { Rails } from './rails.js';
 import { RoadLayer } from './roads.js';
 import { HorizonSkirt } from './horizon.js';
@@ -62,6 +62,7 @@ import { SummerAirLayer } from './summerAir.js';
 import { HarbourLight } from './lighthouse.js';
 import { tickFires, makeSmoke, registerFxMat, unregisterFxMat } from './fire.js';
 import { Footprints } from './footprints.js';
+import { MIDDLE_BAY, SEAT_EYE, bodiesAtEye, freeSeat, seatWorld } from './trainSeats.js';
 import { seasonState, seasonStateAtPhase } from './season.js';
 import { activeForageables, hostForageFor, fruitSpeciesAt, fruitTreeRipe } from './forage.js';
 import { deepSnow, wintry, yuletide } from './festive.js';
@@ -1151,7 +1152,11 @@ class Game {
     this._uwFogCol = new THREE.Color(0x0f566b);
     this._uwDiveHintShown = false;
     if (this.footprints) this.footprints.clear();
-    this.footprints = new Footprints(this.scene, this.world);
+    // one step, one crunch: thine full, a neighbour's fading out by nine blocks
+    this.footprints = new Footprints(this.scene, this.world, (w, print) => {
+      const d = w.own ? 0 : Math.hypot(w.x - this.player.pos.x, w.z - this.player.pos.z);
+      if (d < 9) this.audio.snowCrunch(print.side, w.own ? 1 : 0.45 * w.size * (1 - d / 9));
+    });
     if (this.summerAir) this.summerAir.dispose();
     this.summerAir = new SummerAirLayer(this.scene, this.world.seed);
     if (this.murmuration) this.murmuration.dispose();
@@ -1228,6 +1233,7 @@ class Game {
       this.branchTrains = null;
     }
     this.trainState = null;
+    this.trainFolk = []; this.playerSeat = null; // their mobs go wi' entities.clear() below
     this._legGeo = null; this._legs = null;
     if (this.roads) { this.roads.dispose(); this.roads = null; }
     if (this.floraLayer) { this.floraLayer.clear(); this.floraLayer = null; }
@@ -2236,7 +2242,6 @@ class Game {
     if (p.vel) { p.vel.x = 0; p.vel.y = 0; p.vel.z = 0; }
     p.fallStart = null;
     p.flying = false;
-    this.seatOffset = [0.55, -0.7];   // a window seat in t' middle bay
     this.ride = { warden: true, bt };  // bt = the branch train (null = the main); no destIdx → never auto-disembarks
     this.startRideView();
     this.state = 'riding';
@@ -3562,23 +3567,18 @@ class Game {
       this.player.yaw = sp.yaw;
       this.player.pitch = -0.05;
     }
-    this.seatOffset = [0.55, -0.85]; // Reserved empty seat facing Mr. Aldridge & Mrs. Whitmore — never sit inside anyone!
     this.updateTrainWorld(0.016);
     if (this.train?.carriage?.group) dressLiveChristmasCarriage(this.train.carriage.group);
   }
 
   boardNearestTrain() {
     if (!this.train) return;
-    if (this.christmasExpress?.active) {
-      this.seatOffset = [0.55, -0.85]; // always use reserved empty seat!
-      if (this.christmasExpress.cardEl) {
-        this.christmasExpress._closeCard();
-      }
-    }
+    if (this.christmasExpress?.active && this.christmasExpress.cardEl) this.christmasExpress._closeCard();
     this.ride = { bt: null };
     this.rideView = 'seat';
     this.rideYawSet = false;
     this.rideSmoothYaw = undefined;
+    this.claimSeat(this.train);
     this.state = 'riding';
     this.ui.show(null);
     this.ui.hideRideViewMenu?.();
@@ -4562,13 +4562,59 @@ class Game {
   }
 
   // ---- local folk ridin' t' carriage: board, sit, natter, alight ----
+  // (entities.js draws an `onTrain` mob at yaw + π, hence t' half turn)
   trainSeatWorld(seatIdx) {
-    const cg = this.train.carriage.group;
-    const off = [[0.55, -0.7], [-0.55, -0.7], [0.55, 1.0], [-0.55, 1.0]][seatIdx % 4];
-    const sl = this.train.seat.clone();
-    sl.x = off[0]; sl.z += off[1] + 0.7;
-    const w = sl.applyQuaternion(cg.quaternion).add(cg.position);
-    return { x: w.x, y: cg.position.y + 1.15, z: w.z, yaw: cg.rotation.y };
+    const w = seatWorld(this.train.carriage.group, seatIdx);
+    w.yaw += Math.PI;
+    return w;
+  }
+
+  // Thi own seat in t' middle bay, held whether tha's aboard or stood on t' platform, so
+  // nobody boards into it while thi back's turned. T' Express allus keeps seat 0.
+  mySeat() {
+    if (this.playerSeat != null) return this.playerSeat;
+    if (this.christmasMode) return 0;
+    return [...this.devicePid()].reduce((a, c) => a + c.charCodeAt(0), 0) % MIDDLE_BAY.length;
+  }
+
+  // Middle-bay seats another player is sat in, read off where they are on this train.
+  seatsOfOthers(train) {
+    const taken = new Set(), cg = train && train.carriage.group;
+    if (!this.net || !cg || !cg.parent) return taken;
+    for (const r of this.net.remotes.values()) {
+      const t = r.target; if (!t) continue;
+      for (const i of MIDDLE_BAY) {
+        const w = seatWorld(cg, i);
+        if (Math.hypot(w.x - t.x, w.z - t.z) < 0.7) taken.add(i);
+      }
+    }
+    return taken;
+  }
+
+  // Boarding: tek thi seat, or t' next free one if another player has it. Any local sat
+  // there shifts to a free seat, or steps down if t' bay's full.
+  claimSeat(train) {
+    this.playerSeat = null;
+    const others = this.seatsOfOthers(train), mine = this.mySeat();
+    this.playerSeat = freeSeat(MIDDLE_BAY, others, mine) ?? mine;
+    const sitter = train === this.train && this.trainFolk.find(f => f.seatIdx === this.playerSeat);
+    if (!sitter) return;
+    const seat = this.freeFolkSeat(sitter);
+    if (seat != null) { sitter.seatIdx = seat; this.seatTrainFolk(); }
+    else { this.trainFolk = this.trainFolk.filter(f => f !== sitter); this.removeTrainMob(sitter.mob); }
+  }
+
+  freeFolkSeat(except = null) {
+    const taken = this.seatsOfOthers(this.train);
+    taken.add(this.mySeat());
+    for (const f of this.trainFolk) if (f !== except) taken.add(f.seatIdx);
+    return freeSeat(MIDDLE_BAY, taken);
+  }
+
+  removeTrainMob(mob) {
+    if (!mob || mob.dead) return;
+    this.scene.remove(mob.model.group); mob.dead = true;
+    const i = this.entities.mobs.indexOf(mob); if (i >= 0) this.entities.mobs.splice(i, 1);
   }
 
   seatTrainFolk() {
@@ -4581,15 +4627,15 @@ class Game {
   }
 
   boardTrainFolk(stIdx) {
+    if (this.christmasMode) return; // t' Express carries its own three passengers (christmasExpress.js)
     if (!this.train || this.trainFolk.length >= 2 || Math.random() < 0.45) return;
+    const seatIdx = this.freeFolkSeat();
+    if (seatIdx == null) return;    // t' bay's full
     const st = this.world.gen.geo.railway();
     const dests = st.map((s, i) => i).filter(i => i !== stIdx);
     if (!dests.length) return;
     const destIdx = dests[(Math.random() * dests.length) | 0];
     const folk = boardingFolk((Date.now() ^ (stIdx * 2654435761)) >>> 0, this.roster || npc.FALLBACK_ROSTER, st[destIdx].name);
-    const taken = new Set(this.trainFolk.map(f => f.seatIdx));
-    if (this.state === 'riding') taken.add(0);
-    let seatIdx = 1; for (let i = 0; i < 4; i++) { if (!taken.has(i)) { seatIdx = i; break; } }
     const sw = this.trainSeatWorld(seatIdx);
     const mob = this.entities.spawnVillager(folk.charId, folk.name, sw.x, sw.y, sw.z);
     if (!mob) return;
@@ -4605,21 +4651,13 @@ class Game {
   alightTrainFolk(stIdx) {
     this.trainFolk = this.trainFolk.filter(f => {
       if (f.destStation !== stIdx) return true;
-      if (f.mob && !f.mob.dead) {
-        this.scene.remove(f.mob.model.group); f.mob.dead = true;
-        const i = this.entities.mobs.indexOf(f.mob); if (i >= 0) this.entities.mobs.splice(i, 1);
-      }
+      this.removeTrainMob(f.mob);
       return false;
     });
   }
 
   clearTrainFolk() {
-    for (const f of this.trainFolk) {
-      if (f.mob && !f.mob.dead) {
-        this.scene.remove(f.mob.model.group); f.mob.dead = true;
-        const i = this.entities.mobs.indexOf(f.mob); if (i >= 0) this.entities.mobs.splice(i, 1);
-      }
-    }
+    for (const f of this.trainFolk) this.removeTrainMob(f.mob);
     this.trainFolk = [];
   }
 
@@ -4794,7 +4832,10 @@ class Game {
         // bends honestly through t' curves an' noses into t' gradients; poseFwd flips
         // her about in place at a terminus so she's smokebox-first whichever way she runs.
         const distC = part.offset + RAKE;            // carriage 0, tender 5.9, loco 11.2
-        const psp = geo.samplePos(cc + distC * poseFwd);
+        const along = cc + distC * poseFwd;
+        pg.visible = partOnTrack(part, along, len);
+        if (!pg.visible) continue;
+        const psp = geo.samplePos(along);
         pg.position.x = psp.x;
         pg.position.z = psp.z;
         const deck = (psp.sdeck ?? psp.deck) + 1;
@@ -4946,7 +4987,10 @@ class Game {
       for (const part of bt.train.parts) {
         const pg = part.group;
         if (!pg.parent) { this.scene.add(pg); pg.rotation.order = 'YXZ'; }
-        const psp = geo.samplePosOn(bt.path, cc + (part.offset + RAKE) * poseFwd);
+        const along = cc + (part.offset + RAKE) * poseFwd;
+        pg.visible = partOnTrack(part, along, len);
+        if (!pg.visible) continue;
+        const psp = geo.samplePosOn(bt.path, along);
         pg.position.x = psp.x; pg.position.z = psp.z;
         const deck = (psp.sdeck ?? psp.deck) + 1;
         pg.position.y = pg.position.y ? pg.position.y + (deck - pg.position.y) * Math.min(1, dt * 8) : deck;
@@ -4988,6 +5032,7 @@ class Game {
   startRideView() {
     this.rideView = 'seat';
     this.rideYawSet = false;
+    this.claimSeat(this.ride && this.ride.bt ? this.ride.bt.train : this.train);
     this.rideSmoothYaw = undefined;   // re-seed the heading filter for this train
     this.ui.showRideViewMenu('seat');
   }
@@ -5002,11 +5047,6 @@ class Game {
     const cg = train && train.carriage.group;
     if (!ts || !cg || !cg.parent) return;
     const lg = train.loco && train.loco.group;
-    // a seat o' thi own, so a full carriage o' players sits apart
-    if (this.seatOffset === undefined) {
-      const hash = [...this.devicePid()].reduce((a, c) => a + c.charCodeAt(0), 0);
-      this.seatOffset = [[0.55, -0.7], [-0.55, -0.7], [0.55, 1.0], [-0.55, 1.0]][hash % 4];
-    }
     // the camera follows the SMOOTHED heading (the windowed-tangent camYaw, low-passed so the
     // terminus about-turn swings rather than snaps), DECOUPLED from the bodies' square local
     // heading — so the ride runs continuous while the carriages still sit straight on the rail
@@ -5058,10 +5098,9 @@ class Game {
       if (view === 'driver' && lg) {
         p = new THREE.Vector3(0, 2.2, 5.0).applyQuaternion(q).add(lg.position); // just off the very front, looking forrard
       } else {
-        const seatLocal = train.seat.clone();
-        seatLocal.x = this.seatOffset[0];
-        seatLocal.z += this.seatOffset[1] + 0.7;
-        p = seatLocal.applyQuaternion(q).add(cg.position);
+        // T' LOOK is smoothed; t' SEAT is bolted to t' coach. Swinging t' position by t'
+        // smoothed heading swept thi eye through t' folk opposite at a terminus turn.
+        p = seatWorld(cg, this.mySeat(), SEAT_EYE);
       }
       this.player.pos = { x: p.x, y: p.y - this.player.eye, z: p.z };
     }
@@ -6579,12 +6618,19 @@ class Game {
       this._fireT = (this._fireT || 0) + dt; tickFires(this._fireT);
       if (this.footprints && this.snowAccum > 0.1) {
         const fpNow = performance.now() / 1000;
-        const walkers = [{ x: this.player.pos.x, z: this.player.pos.z }];
-        if (this.net) for (const r of this.net.remotes.values()) { const t = r.target; if (t) walkers.push({ x: t.x, z: t.z }); }
+        const pl = this.player, walkers = [];
+        // thi own boots only: not riding, driving, afloat, in t' air or on a pony
+        if (playing && !pl.dead && !this.boat) walkers.push({
+          key: 'me', own: !pl.mounted, size: pl.mounted ? 0.7 : 1, x: pl.pos.x, y: pl.pos.y, z: pl.pos.z,
+          grounded: pl.onGround && !pl.flying,
+        });
+        // other players are mobs an' all (multiplayer.js), so this covers them once each
         if (this.entities && this.entities.mobs) for (const mob of this.entities.mobs) {
           // fliers (crows, gulls, owls, bats) and boats tread no snow — no prints
-          if (mob.dead || (mob.t && (mob.t.fly || mob.t.vehicle))) continue;
-          walkers.push({ x: mob.pos.x, z: mob.pos.z });
+          if (mob.dead || mob.onTrain || mob.aboard || (mob.t && (mob.t.fly || mob.t.vehicle))) continue;
+          if (Math.abs(mob.pos.x - pl.pos.x) > 64 || Math.abs(mob.pos.z - pl.pos.z) > 64) continue;
+          const person = mob.isRemotePlayer || mob.type === 'villager';
+          walkers.push({ key: mob, size: person ? 1 : 0.6, x: mob.pos.x, y: mob.pos.y, z: mob.pos.z });
         }
         this.footprints.update(dt, fpNow, walkers, this.snowAccum);
       } else if (this.footprints) this.footprints.clear();
@@ -7541,7 +7587,12 @@ class Game {
       const nextRd = this._viewDist.update(this._dtEma * 1000, dt);
       if (nextRd != null) this.world.renderDist = nextRd;
     }
+    // sat in a carriage: never draw a body thi eye is inside (see trainSeats.js)
+    const seated = this.state === 'riding' && this.ride && this.rideView === 'seat' && !this._photoCam;
+    const inside = seated ? bodiesAtEye(this.camera.position, this.entities.mobs) : null;
+    if (inside) for (const g of inside) g.visible = false;
     this.renderFrame(dt);
+    if (inside) for (const g of inside) g.visible = true;
   }
 
   // ---------------- Rideable Coastal Viking Longships (c. 900 AD) ----------------

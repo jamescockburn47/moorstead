@@ -196,6 +196,9 @@ function renderMerrils(state) {
     `|   ${m6}-------${m5}-------${m4}   |`,
     `|           |           |`,
     `${o6}-----------${o5}-----------${o4}`,
+    '',
+    ...merrils.pieceCounts(state).map((n, i) =>
+      `${i ? '● Them' : '○ Thee'}  in hand ${n.hand} · on board ${n.board} · taken ${n.taken}`),
   ].join('\n');
 }
 

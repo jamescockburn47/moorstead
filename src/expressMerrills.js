@@ -1,6 +1,6 @@
 // The journey owns the position, including an unfinished capture. Only the
 // view and the passenger's thinking timer belong to the open dialog.
-import { initState, bestMove, legalMoves, applyMove, MILLS } from './games/merrils.js';
+import { initState, bestMove, legalMoves, applyMove, pieceCounts, MILLS } from './games/merrils.js';
 
 const sides = ['Red', 'Green'];
 const rings = ['Outer','Middle','Inner'];
@@ -10,6 +10,64 @@ const coords = Array.from({length:24}, (_,i) => {
   return [4 + r*[-1,0,1,1,1,0,-1,-1][i%8], 4 + r*[-1,-1,-1,0,1,1,1,0][i%8]];
 });
 
+// ---- the match, without a page (scripts/verify-express-merrills.mjs plays it) ----
+// { state, from: chosen piece, capture: moves awaiting a victim, last: the move just made }
+export const newMatch = () => ({ state:initState(), from:null, capture:null, last:null });
+
+export function playMove(m, move) {
+  return { state:applyMove(m.state, move), from:null, capture:null, last:{ ...move, by:m.state.turn } };
+}
+
+// Red taps point i. Returns { match, hint }: an unchanged match and a reason if it isn't allowed.
+export function tapPoint(m, i) {
+  const s = m.state, no = hint => ({ match:m, hint });
+  if (s.winner !== null || s.turn !== 0) return no(null);
+  if (m.capture) {
+    const move = m.capture.find(a=>a.remove===i);
+    if (move) return { match:playMove(m, move), hint:null };
+    return no(s.board[i]===1 ? 'That piece is safe in a mill. Take a marked one.' : 'Take a marked green piece first.');
+  }
+  const moves = legalMoves(s), placing = s.phase==='placing';
+  if (s.board[i]===0) {
+    if (placing) return no('That point is taken. Place on an empty one.');
+    if (!moves.some(a=>a.from===i)) return no('That piece is blocked. Choose another.');
+    return { match:{ ...m, from:m.from===i ? null : i }, hint:null };
+  }
+  if (s.board[i]===1) return no('That is Mrs Whitmore’s piece. Make a mill to take one.');
+  const options = moves.filter(a=>a.to===i && (a.from ?? null)===m.from);
+  if (!options.length) return no(m.from===null ? 'Choose one of your red pieces first.' : 'Too far. Slide along a line to the next point.');
+  if (options[0].remove === null) return { match:playMove(m, options[0]), hint:null };
+  return { match:{ ...m, capture:options }, hint:null };
+}
+
+// The board and tallies as they look now, with a mill already standing while its victim is chosen.
+export function matchView({ state:s, capture, from }) {
+  const board = [...s.board], counts = pieceCounts(s);
+  if (capture) {
+    if (from !== null) board[from] = null;
+    else { counts[s.turn].hand--; counts[s.turn].board++; }
+    board[capture[0].to] = s.turn;
+  }
+  return { board, counts };
+}
+
+export function matchStatus({ state:s, capture, from, last }) {
+  if (s.winner==='draw') return 'A draw! Fifty moves without a mill.';
+  if (s.winner===0) return 'You win! ' + (s.onBoard[1]<3 ? 'She has two pieces left.' : 'She has no move left.');
+  if (s.winner===1) return 'Mrs Whitmore wins! ' + (s.onBoard[0]<3 ? 'You have two pieces left.' : 'You have no move left.');
+  const took = !!last && last.remove !== null;
+  if (s.turn===1) return (took ? 'You took a piece. ' : '') + 'Mrs Whitmore is thinking…';
+  if (capture) return 'You made a mill! Take a marked green piece.';
+  if (from !== null) return s.onBoard[0]===3 ? 'Three left: fly to any empty point.' : 'Slide to a marked point.';
+  return (took ? 'She made a mill and took your piece. ' : '') +
+    (s.phase==='placing' ? 'Place a red piece.' : 'Choose a red piece to move.');
+}
+
+const RULES = {
+  placing:'Take turns placing nine each. Three in a line is a mill: take a piece.',
+  moving:'Slide along the lines. With three left you can fly. Leave her two, or no move, to win.',
+};
+
 export function openMerrills(c) {
   if (c.cardEl) return;
   const el = document.createElement('dialog');
@@ -17,11 +75,12 @@ export function openMerrills(c) {
   el.setAttribute('aria-label','Christmas Merrills');
   el.innerHTML = `<section>
     <small></small><h2>Christmas Merrills</h2>
-    <div class="m-score"></div>
+    <div class="m-score">${sides.map((_,i)=>`<div class="side${i}"><b>${i ? '✦ Mrs Whitmore' : '♥ You'}</b>${
+      ['To place','On board','Taken'].map(t=>`<span><i></i>${t}</span>`).join('')}</div>`).join('')}</div>
     <p role="status"></p>
-    <div class="m-rules">Place nine each, then slide along the lines. Block Mrs Whitmore or leave her with two pieces to win.</div>
-    <button class="m-again" hidden>New match</button>
+    <div class="m-rules"></div>
     <button class="express-close">Back to journey</button>
+    <button class="m-again">New match</button>
     </section>
     <div class="m-board">
       <svg viewBox="0 0 8 8" aria-hidden="true">
@@ -31,7 +90,8 @@ export function openMerrills(c) {
       </svg>
     </div>`;
   const get = s => el.querySelector(s);
-  const board = get('.m-board'), score = get('.m-score'), status = get('p');
+  const text = (node, t) => { if (node.textContent !== t) node.textContent = t; };
+  const board = get('.m-board'), tallies = [...el.querySelectorAll('.m-score i')], status = get('p');
   const again = get('.m-again'), close = get('.express-close');
   const buttons = coords.map(([x,y],i)=>{
     const b = document.createElement('button');
@@ -43,7 +103,6 @@ export function openMerrills(c) {
     return b;
   });
   let timer;
-  const newMatch = () => ({ state:initState(), from:null, capture:null, last:null });
   c.match ??= newMatch();
   again.onclick = () => { c.match = newMatch(); render(); };
   close.onclick = () => c._closeCard();
@@ -52,63 +111,48 @@ export function openMerrills(c) {
   c.updateMatch = () => {
     const moving = c.trainMode === 'run';
     const town = c.stations[moving ? c.targetStationIdx : c.stationIdx]?.name;
-    const title = (moving ? 'Next stop · ' : 'At ') + town;
-    if (get('small').textContent !== title) get('small').textContent = title;
-    const label = !moving && c.game.state === 'riding' ? 'Back to the train' : 'Back to journey';
-    if (close.textContent !== label) close.textContent = label;
+    text(get('small'), (moving ? 'Next stop · ' : 'At ') + town);
+    text(close, !moving && c.game.state === 'riding' ? 'Back to the train' : 'Back to journey');
   };
-  function commit(move) {
-    const m = c.match;
-    m.state = applyMove(m.state, move);
-    m.last = move;
-    m.capture = m.from = null;
-    if (!c.carolsMuted) c.game.audio?.chime?.(move.remove === null ? 523 : 784,.08);
+  function advance(match) {
+    const played = match.last !== c.match.last;
+    c.match = match;
+    if (played && !c.carolsMuted) c.game.audio?.chime?.(match.last.remove === null ? 523 : 784,.08);
     render();
   }
   function select(i) {
-    const {state, capture, from} = c.match;
-    if (capture) return commit(capture.find(move=>move.remove===i));
-    if (state.board[i] === state.turn) {
-      c.match.from = from === i ? null : i;
-    } else {
-      const options = legalMoves(state).filter(move=>move.to===i && (move.from ?? null)===from);
-      if (!options.length) return;
-      if (options[0].remove === null) return commit(options[0]);
-      c.match.capture = options;
-    }
-    render();
+    const { match, hint } = tapPoint(c.match, i);
+    if (match !== c.match) advance(match);
+    else if (hint) text(status, hint);
   }
+  // Only text and classes change here. Every block above the board keeps its height
+  // (style.css), so the board can't move under a finger.
   function render() {
-    const m = c.match;
-    const {state:s, capture, from, last} = m;
-    again.hidden = s.winner === null;
-    get('.m-rules').hidden = s.placed[0] > 1;
-    const over = s.winner !== null, placing = s.phase === 'placing';
-    const thinking = !over && s.turn===1;
+    clearTimeout(timer);
+    const m = c.match, {state:s, capture, from, last} = m;
+    const { board:shown, counts } = matchView(m);
+    const over = s.winner !== null, thinking = !over && s.turn===1;
     const moves = over || thinking ? [] : capture || legalMoves(s);
-    const shown = [...s.board];
-    if (capture) {
-      if (from !== null) shown[from] = null;
-      shown[capture[0].to] = s.turn;
-    }
-    score.innerHTML = sides.map((side,i)=>'<b class="side'+i+'">'+(i ? '✦ ' : '♥ ')+
-      (i ? 'Mrs Whitmore' : 'You')+' · '+(placing ? 9-s.placed[i]-(capture && i===s.turn ? 1 : 0)+' left' : s.onBoard[i]+' in play')+'</b>').join(' ');
-    status.textContent = over ? (s.winner==='draw' ? 'A draw!' : s.winner ? 'Mrs Whitmore wins!' : 'You win!') :
-      thinking ? 'Mrs Whitmore is thinking…' :
-      capture ? 'You made a mill! Take a marked green piece.' :
-        placing ? 'Place a red piece. Line up three to take one.' :
-        from === null ? 'Choose a red piece to move.' :
-        s.onBoard[s.turn]===3 ? 'Fly to any empty point.' : 'Choose a linked point.';
+    again.classList.toggle('m-off', !over);
+    again.disabled = !over;
+    text(get('.m-rules'), RULES[s.phase]);
+    counts.forEach((n,i)=>[n.hand,n.board,n.taken].forEach((v,k)=>text(tallies[i*3+k], String(v))));
+    text(status, matchStatus(m));
     buttons.forEach((b,i)=>{
       const side = shown[i];
-      b.disabled = !moves.some(a=>capture ? a.remove===i : a.from===i || ((a.from ?? null)===from && a.to===i));
-      const mark = !b.disabled && (capture || (from!==null && side===null));
-      b.className = (side===null ? '' : 'side'+side) + (mark ? ' target' :
-        !capture && from===i ? ' selected' : last?.to===i && !capture ? ' last' : '');
-      b.textContent = side===null ? '' : side ? '✦' : '♥';
-      b.setAttribute('aria-label', rings[Math.floor(i/8)]+' '+points[i%8]+', '+(sides[side] || 'empty'));
+      const legal = moves.some(a=>capture ? a.remove===i : a.from===i || ((a.from ?? null)===from && a.to===i));
+      const mark = legal && (capture || (from!==null && side===null));
+      const trail = capture || !last ? '' : last.to===i ? 'last' :
+        side!==null ? '' : last.remove===i ? 'gone' : last.from===i ? 'was' : '';
+      // aria-disabled, not disabled: focus stays put and a wrong tap gets an explanation
+      b.setAttribute('aria-disabled', String(!legal));
+      b.className = [side===null ? '' : 'side'+side,
+        mark ? 'target' : !capture && from===i ? 'selected' : trail].filter(Boolean).join(' ');
+      text(b, side===null ? '' : side ? '✦' : '♥');
+      b.setAttribute('aria-label', rings[Math.floor(i/8)]+' '+points[i%8]+', '+(sides[side] || 'empty')+
+        (mark ? capture ? ', can be taken' : ', can move here' : ''));
     });
-    if (thinking) timer = setTimeout(()=>commit(bestMove(s,2,Date.now())),480);
+    if (thinking) timer = setTimeout(()=>advance(playMove(c.match, bestMove(c.match.state,2,Date.now()))),480);
   }
   document.exitPointerLock?.();
   c.game.clearKeys();
