@@ -135,7 +135,13 @@ export function buildChristmas(ctx) {
   }
 
   // -- Railway Station Christmastide Dressing (Victorian gas lamps, garlands, chestnut brazier) --
-  for (const st of (gen.geo.stations || [])) {
+  const stationList = (gen.geo.stations || []).concat(...(gen.geo._lines || []).map(l => l.stops || []));
+  const seenSt = new Set();
+  for (const st of stationList) {
+    if (!st || !Number.isFinite(st.x) || !Number.isFinite(st.z)) continue;
+    const sk = `${Math.round(st.x)},${Math.round(st.z)}`;
+    if (seenSt.has(sk)) continue;
+    seenSt.add(sk);
     if (Math.abs(st.x - cx) > RADIUS + 12 || Math.abs(st.z - cz) > RADIUS + 12) continue;
     dressStation(scene, objects, lit, fx, gen, st, fine);
   }
