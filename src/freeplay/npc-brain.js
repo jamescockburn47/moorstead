@@ -7,8 +7,10 @@ import { safeSurface } from './population-ground.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { analyzePersonality } from './npc-profile.js';
 import { applyNpcExpression } from './npc-expressions.js';
-import { findVoxelPath } from './npc-pathfind.js';
+import { resolveHighlightRoutineGoal, advanceRouteGoal, recoverStuckRoute } from './npc-routes.js';
+import { DOOR_CLOSED_ID } from './sandbox-blocks.js';
 export { stepPenSpawners } from './npc-pen-spawner.js';
+export { resolveHighlightRoutineGoal, advanceRouteGoal, recoverStuckRoute };
 
 export const DAY_PERIODS = Object.freeze(['morning', 'midday', 'afternoon', 'evening']);
 const PERIOD_SECONDS = 75;
@@ -60,37 +62,6 @@ function findFriend(member, allMembers) {
   const wanted = friends.map(f => f.toLowerCase());
   return allMembers.find(m => m !== member && m.rig && m.pos && !m.animal
     && wanted.some(w => String(m.name || '').toLowerCase().includes(w))) || null;
-}
-
-const ROUTE_INTENT_RE = /\b(follow|route|path|trail|patrol|loop|lap|along)\b/i;
-
-export function resolveHighlightRoutineGoal(pop, m, hlMatch, routineText = '', period = '') {
-  const wps = pop.highlighter?.findRouteWaypoints?.(pop.world, hlMatch, m.pos) || [];
-  let span = 0;
-  for (let i = 1; i < wps.length; i++) span += Math.hypot(wps[i].x - wps[i - 1].x, wps[i].z - wps[i - 1].z);
-  const tag = period ? ` (${period} routine)` : '';
-  if (wps.length >= 2 && (span >= 4 || ROUTE_INTENT_RE.test(routineText))) {
-    m.routeQueue = wps.slice(1);
-    m.routeId = hlMatch.id;
-    m.currentActivity = `following ${hlMatch.label}${tag}`;
-    return { ...wps[0], isRoute: true };
-  }
-  const spot = pop.highlighter?.findWalkableTarget?.(pop.world, hlMatch, m.pos);
-  if (!spot) return null;
-  m.routeQueue = null;
-  m.routeId = null;
-  m.currentActivity = `heading to ${hlMatch.label}${tag}`;
-  return spot;
-}
-
-export function advanceRouteGoal(world, m) {
-  if (!m.routeQueue?.length) return false;
-  const next = m.routeQueue.shift();
-  const path = findVoxelPath(world, m.pos, next, { allowDoors: true, allowWater: false, maxNodes: 260 });
-  m.path = path?.length ? path : null;
-  m.goal = path?.length ? { ...path[0], allowWater: false } : { ...next, allowWater: false };
-  m.timer = 26;
-  return true;
 }
 
 export function pickSmartGoal(pop, m) {
@@ -193,6 +164,10 @@ export function pickSmartGoal(pop, m) {
   if (/\b(river|water|swim|fish|stream|pond|beck)\b/.test(lower)) {
     const w = findBlockNear(pop.world, m.pos.x, m.pos.y, m.pos.z, B.WATER, 22);
     if (w) return { x: w.x, y: w.y, z: w.z };
+  }
+  if (/\b(inn|pub|tavern|shop|bakery|hall|church|market|square)\b/.test(lower)) {
+    const doorSpot = findBlockNear(pop.world, m.pos.x, m.pos.y, m.pos.z, DOOR_CLOSED_ID, 24);
+    if (doorSpot) return { x: doorSpot.x, y: doorSpot.y - 1, z: doorSpot.z };
   }
   if (/\b(farm|sheep|cow|pony|horse|animal|pen|field)\b/.test(lower)) {
     const animal = all.find(a => a.rig && a.pos && a.animal && !a.spawner && Math.hypot(a.pos.x - m.home.x, a.pos.z - m.home.z) < 35);

@@ -4,13 +4,14 @@ import { mulberry32, strSeed } from '../noise.js';
 import { unstick } from '../physics.js';
 import { steerAroundObstacles, stepGroundedMob } from '../mobMotion.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
+import { applyNpcLod, consumeLodDt } from '../npcLod.js';
 import { stepMobOnActiveBlocks } from './conveyor.js';
 import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface, spawnSpotForNpc } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
 import { normalizeProfile, lookupLocalProfile, analyzePersonality } from './npc-profile.js';
 import {
-  pickSmartGoal, advanceRouteGoal, stepBabyBehavior, stepDailyOutfits,
+  pickSmartGoal, advanceRouteGoal, recoverStuckRoute, stepBabyBehavior, stepDailyOutfits,
   stepPenSpawners, stepExpressionsAndReactions, scanSocialPairs,
 } from './npc-brain.js';
 import { findVoxelPath } from './npc-pathfind.js';
@@ -219,10 +220,10 @@ export class FreeplayPopulation {
     const wantAng = Math.atan2(m.goal.x - m.pos.x, m.goal.z - m.pos.z);
     this.doors?.openAheadForNpc(m, wantAng);
     const steered = steerAroundObstacles(this.world, m, wantAng, { isAnimal: m.animal, climbBuilt: !m.animal, ford: !!m.goal.allowWater, dt });
-    if (steered.blocked || steered.heading == null) { m.goal = null; m.path = null; m.state = 'pause'; m.timer = 1.5; settle(); return; }
+    if (steered.blocked || steered.heading == null) { recoverStuckRoute(this.world, m); settle(); return; }
     const res = stepGroundedMob(this.world, m, Math.sin(steered.heading) * speed, Math.cos(steered.heading) * speed, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
     m.moved += res.moved; m.yaw = angleLerp(m.yaw, steered.heading, dt * 8);
-    if (m._stuckT > 2.0) { m.goal = null; m.path = null; m.state = 'pause'; m.timer = 1.2; m._stuckT = 0; }
+    if (m._stuckT > 1.8) recoverStuckRoute(this.world, m);
   }
 
   _scanSocial() { scanSocialPairs(this.allMembers()); }
@@ -231,6 +232,10 @@ export class FreeplayPopulation {
     const { pos, rig } = m;
     if (!isWithinMeshedView(this.world, Math.floor(pos.x), Math.floor(pos.z), playerPos, 16)) { rig.group.visible = false; return; }
     rig.group.visible = true;
+    const dxp = pos.x - playerPos.x, dzp = pos.z - playerPos.z, distSq = dxp * dxp + dzp * dzp;
+    const lodTier = applyNpcLod(rig, distSq);
+    dt = consumeLodDt(m, dt, distSq);
+    if (!dt) return;
     if (m.spawner) {
       if (rig.badge) { rig.badge.rotation.y = this.clock * 1.1; rig.badge.position.y = 1.56 + Math.sin(this.clock * 2.5) * 0.08; }
       rig.group.position.copy(pos); return;
@@ -268,7 +273,7 @@ export class FreeplayPopulation {
       }
       rig.group.rotation.z = m.recovery ? Math.sin(m.recovery * 10) * .1 : 0;
     }
-    stepExpressionsAndReactions(m, dt, this.clock);
+    if (lodTier === 0) stepExpressionsAndReactions(m, dt, this.clock);
     const moving = m.moved > prevMoved + 0.001, stride = m.launch ? Math.sin(this.clock * 16) * .75 : moving ? Math.sin(m.moved * 4.5) * .42 : 0;
     rig.legs.forEach((leg, i) => { if (leg) leg.rotation.x = stride * (i % 2 ? 1 : -1); });
     if (rig.riderBody) rig.riderBody.position.y = 0.92 + (moving ? Math.abs(Math.sin(m.moved * 4.5)) * 0.07 : 0);
@@ -287,13 +292,6 @@ export class FreeplayPopulation {
     for (const m of this.penAnimals) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
     for (const m of this.members) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
   }
-  stats() {
-    const all = this.allMembers();
-    return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY };
-  }
-  dispose() {
-    if (this.disposed) return; this.disposed = true;
-    for (const m of this.allMembers()) if (m.rig) { this.models.release(m.rig); m.rig = null; }
-    this.custom.clear(); this.penAnimals.length = 0; this.scene.remove(this.group); this.models.dispose(); this.seen.clear();
-  }
+  stats() { const all = this.allMembers(); return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY }; }
+  dispose() { if (this.disposed) return; this.disposed = true; for (const m of this.allMembers()) if (m.rig) { this.models.release(m.rig); m.rig = null; } this.custom.clear(); this.penAnimals.length = 0; this.scene.remove(this.group); this.models.dispose(); this.seen.clear(); }
 }

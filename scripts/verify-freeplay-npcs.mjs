@@ -19,7 +19,7 @@ import { placeDoorEdits, toggleDoorEdits, breakDoorEdits, NpcDoorController } fr
 import { hasRoofAbove, findVoxelPath, senseNpcEnvironment } from '../src/freeplay/npc-pathfind.js';
 import { resolveAiGoal } from '../src/freeplay/npc-ai-mind.js';
 import { HighlightStore } from '../src/freeplay/highlighter-store.js';
-import { pickSmartGoal, advanceRouteGoal } from '../src/freeplay/npc-brain.js';
+import { pickSmartGoal, advanceRouteGoal, recoverStuckRoute } from '../src/freeplay/npc-brain.js';
 import { indoorFloorAt, spawnSpotForNpc } from '../src/freeplay/population-ground.js';
 
 registerSandboxBlocks();
@@ -268,8 +268,9 @@ assert.equal(routeNpc.currentActivity, 'following Village Route (morning routine
 const prevQueueLen = routeNpc.routeQueue.length;
 assert.equal(advanceRouteGoal(terrain, routeNpc), true, 'advanceRouteGoal moves to the next waypoint');
 assert.equal(routeNpc.routeQueue.length, prevQueueLen - 1);
+assert.equal(recoverStuckRoute(terrain, routeNpc), true, 'recoverStuckRoute advances to next route waypoint instead of giving up');
 while (advanceRouteGoal(terrain, routeNpc)) { /* drain remaining waypoints */ }
-assert.equal(advanceRouteGoal(terrain, routeNpc), false, 'advanceRouteGoal finishes cleanly at end of route');
+assert.equal(recoverStuckRoute(terrain, routeNpc), false, 'recoverStuckRoute pauses cleanly once route is exhausted');
 
 const aiRoute = resolveAiGoal(terrain, routeNpc, { places: [] }, 'follow_routine', routeStore, 'follow Village Route');
 assert.ok(aiRoute && aiRoute.target?.isRoute, 'AI follow_routine respects highlighted route instead of wandering randomly');

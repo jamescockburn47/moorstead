@@ -8,6 +8,7 @@ import { createNameplateSprite } from '../npcSpeech.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { AGE_GROUP_BY_ID } from './npc-profile.js';
 import { applyNpcExpression } from './npc-expressions.js';
+import { prepareNpcLod, disposeNpcLod } from '../npcLod.js';
 
 const ANIMALS = { sheep: makeSheep, cow: makeCow, dog: makeDog, pony: makePony };
 const SPAWNER_COLORS = { sheep: 0xe8e2d4, cow: 0x7b4c2e, pony: 0x8a5430, dog: 0x3b3530 };
@@ -142,7 +143,7 @@ export class PopulationModels {
         const built = makeVillager(lookFromSpec(vSpec));
         built.legs.forEach((leg, i) => { leg.name = `freeplay-leg-${i}`; });
         if (built.head) built.head.name = 'freeplay-head';
-        model = { group: built.group, legs: built.legs, head: built.head, skinHex: vSpec.skin, inner: built.group.children[0] };
+        model = { group: built.group, legs: built.legs, head: built.head, skinHex: vSpec.skin, coatHex: vSpec.jacket, scale: vSpec.scale || 1, inner: built.group.children[0] };
       }
       const group = model.group;
       const legs = model.legs || [];
@@ -153,6 +154,8 @@ export class PopulationModels {
         key, group, legs, riderBody, head, badge,
         inner: model.inner || group.children[0] || null,
         skinHex: model.skinHex || 0xd8ab8a,
+        coatHex: model.coatHex || 0x5d6e7a,
+        scale: model.scale || 1,
         expression: 'neutral',
         mounted: !!model.mounted,
         pooled: !isCustomFolk && outfitSeed === 0 && !spec?.spawner && !spec?.mounted,
@@ -160,6 +163,7 @@ export class PopulationModels {
       };
     }
     if (rig.head) applyNpcExpression(rig, 'neutral');
+    if (!spec?.animal && !spec?.spawner) prepareNpcLod(rig, rig.coatHex || 0x5d6e7a, rig.scale || 1);
     if (label && (!spec?.animal || spec?.spawner)) {
       const tag = createNameplateSprite(label, roleLabel);
       if (tag) {
@@ -185,6 +189,7 @@ export class PopulationModels {
     if (rig.inner) { rig.inner.rotation.set(0, 0, 0); rig.inner.position.set(0, 0, 0); }
     rig.legs.forEach(leg => { if (leg) leg.rotation.x = 0; });
     if (rig.riderBody) rig.riderBody.position.y = 0.92;
+    if (!rig.pooled) disposeNpcLod(rig);
     if (rig.pooled) {
       if (!this.pool.has(rig.key)) this.pool.set(rig.key, []);
       this.pool.get(rig.key).push(rig);
@@ -192,6 +197,7 @@ export class PopulationModels {
   }
 
   dispose() {
+    for (const list of this.pool.values()) for (const rig of list) disposeNpcLod(rig);
     for (const tag of this.tags) { tag.spr.removeFromParent(); tag.tex.dispose(); tag.mat.dispose(); }
     this.tags.clear();
     this.geometries.forEach(geometry => geometry.dispose());

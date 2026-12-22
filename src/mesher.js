@@ -947,10 +947,20 @@ export function buildChunkMeshes(world, chunk) {
   const foamUV = tileUV(TILE.FOAM);
   let foamN = 0; // [16] foam quads this chunk, capped at FOAM_CAP
 
+  // Reusable scratch buffers for the inner solid-face loop (zero per-face array allocations)
+  const _aos = [0, 0, 0, 0];
+  const _quadPts = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
+  const _liqPts = [[0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0], [0, 0, 0, 0, 0]];
+  const _liqTop = [0, 0, 0, 0];
+  const _liqMeta = [0, 0, 0];
+  const _fullAo = [3, 3, 3, 3];
+
   for (let y = 0; y < HEIGHT; y++) {
+    const yOff = y << 8;
     for (let lz = 0; lz < CHUNK; lz++) {
+      const row = yOff + (lz << 4);
       for (let lx = 0; lx < CHUNK; lx++) {
-        const id = get(lx, y, lz);
+        const id = data[row + lx];
         if (id === B.AIR) continue;
         const def = BLOCKS[id];
 
@@ -1089,32 +1099,35 @@ export function buildChunkMeshes(world, chunk) {
         const swx = x0 + lx, swz = z0 + lz; // WORLD coords, so t' pattern doesn't repeat per chunk
         for (let f = 0; f < FACES.length; f++) {
           const { dir, corners } = FACES[f];
-          const nb = get(lx + dir[0], y + dir[1], lz + dir[2]);
+          const nx = lx + dir[0], ny = y + dir[1], nz = lz + dir[2];
+          const nb = get(nx, ny, nz);
           if (isOpaque(nb)) continue;
           const uvr = tileUV(faceTile(def, f, swx, swz));
-          // per-vertex AO
-          const aos = [];
+          // per-vertex AO (scalar math, zero heap allocations)
           const axis = dir[0] !== 0 ? 0 : dir[1] !== 0 ? 1 : 2;
           const t1 = axis === 0 ? 1 : 0;
           const t2 = axis === 2 ? 1 : 2;
-          for (const c of corners) {
+          for (let ci = 0; ci < 4; ci++) {
+            const c = corners[ci];
             const s1o = c[t1] === 1 ? 1 : -1;
             const s2o = c[t2] === 1 ? 1 : -1;
-            const np = [lx + dir[0], y + dir[1], lz + dir[2]];
-            const p1 = [...np]; p1[t1] += s1o;
-            const p2 = [...np]; p2[t2] += s2o;
-            const pc = [...np]; pc[t1] += s1o; pc[t2] += s2o;
-            const s1 = occludes(p1[0], p1[1], p1[2]) ? 1 : 0;
-            const s2 = occludes(p2[0], p2[1], p2[2]) ? 1 : 0;
-            const co = occludes(pc[0], pc[1], pc[2]) ? 1 : 0;
-            aos.push(s1 && s2 ? 0 : 3 - (s1 + s2 + co));
+            let p1x = nx, p1y = ny, p1z = nz;
+            if (t1 === 0) p1x += s1o; else if (t1 === 1) p1y += s1o; else p1z += s1o;
+            let p2x = nx, p2y = ny, p2z = nz;
+            if (t2 === 0) p2x += s2o; else if (t2 === 1) p2y += s2o; else p2z += s2o;
+            let pcx = p1x, pcy = p1y, pcz = p1z;
+            if (t2 === 0) pcx += s2o; else if (t2 === 1) pcy += s2o; else pcz += s2o;
+            const s1 = occludes(p1x, p1y, p1z) ? 1 : 0;
+            const s2 = occludes(p2x, p2y, p2z) ? 1 : 0;
+            const co = occludes(pcx, pcy, pcz) ? 1 : 0;
+            _aos[ci] = s1 && s2 ? 0 : 3 - (s1 + s2 + co);
           }
           // per-block variation on growing tops only (S1c) — identity when amp is 0
-          let tint = null, uvRot = UV_ROT[0], aWet = 0;
+          let tint = null, rot = 0, aWet = 0;
           if (f === 3) {
             if (VARIED_TOP_TILES.has(def.tex.t)) {
               tint = topFaceVariation(swx, swz);
-              uvRot = UV_ROT[tint.rot];
+              rot = tint.rot;
             }
             // [D6] puddle bake: hollowCount = how many o' t' 4 horizontal neighbours
             // carry an opaque block one course UP (walls/lips round this patch — a
@@ -1129,12 +1142,18 @@ export function buildChunkMeshes(world, chunk) {
             aWet = hol + soakBias(faceTile(def, 3, swx, swz));
           }
           const aLamp = hasLampField
-            ? Math.max(lampAt(lx + dir[0], y + dir[1], lz + dir[2]), lampEmission(id) > 0 ? lampAt(lx, y, lz) : 0)
+            ? Math.max(lampAt(nx, ny, nz), lampEmission(id) > 0 ? lampAt(lx, y, lz) : 0)
             : 0;
-          solid.quad(corners.map(c => {
-            const [ru, rv] = uvRot(c[3], c[4]);
-            return [lx + c[0], y + c[1], lz + c[2], ru, rv];
-          }), dir, uvr, aos, FACE_LIGHT[f], f === 3 ? exposedAt(lx, y, lz) : 0, 0, tint, null, null, 0, aWet, 0, aLamp);
+          for (let ci = 0; ci < 4; ci++) {
+            const c = corners[ci], qp = _quadPts[ci];
+            const u = c[3], v = c[4];
+            qp[0] = lx + c[0]; qp[1] = y + c[1]; qp[2] = lz + c[2];
+            if (rot === 0) { qp[3] = u; qp[4] = v; }
+            else if (rot === 1) { qp[3] = v; qp[4] = 1 - u; }
+            else if (rot === 2) { qp[3] = 1 - u; qp[4] = 1 - v; }
+            else { qp[3] = 1 - v; qp[4] = u; }
+          }
+          solid.quad(_quadPts, dir, uvr, _aos, FACE_LIGHT[f], f === 3 ? exposedAt(lx, y, lz) : 0, 0, tint, null, null, 0, aWet, 0, aLamp);
         }
       }
     }
