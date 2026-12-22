@@ -1265,10 +1265,12 @@ class Game {
       const dusk    = { phase: 0.375, snow: 0.0, precip: 0, snowing: false, skyTime: 0.805, lampGlow: 1.0,  mist: 0.12, plateTint: [1.02, 0.96, 1.05] };
       const summer  = { phase: 0.35,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.38,  lampGlow: 0.18, mist: 0.04, plateTint: [1.02, 1.01, 0.98] };
       const winter  = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.44,  lampGlow: 0.85, mist: 0.08, plateTint: [0.96, 0.99, 1.05] };
+      const xmasEve = { phase: 0.875, snow: 1.0, precip: 1, snowing: true,  skyTime: 0.81,  lampGlow: 1.0,  mist: 0.14, plateTint: [0.98, 0.96, 1.08] };
       const vkDusk  = { phase: 0.42,  snow: 0.0, precip: 0, snowing: false, skyTime: 0.41,  lampGlow: 0.55, mist: 0.06, plateTint: [1.03, 1.00, 0.96] };
       const vkNight = { phase: 0.80,  snow: 0.2, precip: 0, snowing: false, skyTime: 0.92,  lampGlow: 1.0,  mist: 0.08, plateTint: [0.96, 0.99, 1.06] };
       this._titleScenes = [
         { era: ERA_VIKING, anchor: 'longship',     ...vkDusk,  cam: 'viking', label: '⚔️ 900 · Hvítrbýr Longship', caption: 'Hvítrbýr · 900 AD Azure Bay & Drakkar' },
+        { era: ERA_1900,   line: 'Esk Valley',     ...xmasEve, cam: 'hero',   label: '🎄 1900 · Christmas Express', caption: 'Eskdale · Christmas Eve Express' },
         { era: ERA_1900,   line: 'Esk Valley',     ...golden,  cam: 'hero',   label: '🚂 1900 · Golden Hour',      caption: 'Eskdale · Golden Hour Express' },
         { era: ERA_VIKING, anchor: 'danby',        ...summer,  cam: 'viking', label: '🔥 900 · Danabýr Hall',      caption: 'Danabýr · 900 AD Timber Longhouses' },
         { era: ERA_1900,   line: null,             ...dusk,    cam: 'hero',   label: '🏮 1900 · Lantern Dusk',     caption: 'Goathland · Lantern Dusk' },

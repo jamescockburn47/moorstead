@@ -39,37 +39,102 @@ export class CarolBox {
     this._advanceTimer = null;    // setTimeout handle for the next carol
     this._fetchSeq = 0;           // incremented each time a new fetch cycle starts
     this._disposed = false;
+    this._extraOscs = [];         // handbell shimmer & sub-pedal voices for clean stop()
     this._buildBus();
   }
 
   _buildBus() {
     const ac = this.ctx;
-    // organ feeds in here; everything downstream is the village-air colour
+    // organ + handbells feed in here -> warm low shelf -> silky low-pass ->
+    // [dry + lush stereo stone-church reverb] -> soft compressor -> master gain.
     this.busIn = ac.createGain();
+    this._warm = ac.createBiquadFilter();
+    this._warm.type = 'lowshelf'; this._warm.frequency.value = 220; this._warm.gain.value = 3.5;
     this._lp = ac.createBiquadFilter();
-    this._lp.type = 'lowpass'; this._lp.frequency.value = 4200;   // take the fizz off the samples
-    this._conv = ac.createConvolver(); this._conv.buffer = this._makeIR(2.4, 3);
-    this._wet = ac.createGain(); this._wet.gain.value = 0.26;   // a touch of stone-church air
-    this._dry = ac.createGain(); this._dry.gain.value = 1;
-    // master starts silent — main.js ramps it up by proximity once a carol plays
+    this._lp.type = 'lowpass'; this._lp.frequency.value = 4600;
+    this._conv = ac.createConvolver(); this._conv.buffer = this._makeIR(3.4, 2.6);
+    this._wet = ac.createGain(); this._wet.gain.value = 0.36;   // lush frosty church-air tail
+    this._dry = ac.createGain(); this._dry.gain.value = 0.94;
+    this._comp = typeof ac.createDynamicsCompressor === 'function' ? ac.createDynamicsCompressor() : null;
+    if (this._comp) {
+      this._comp.threshold.value = -14; this._comp.knee.value = 18;
+      this._comp.ratio.value = 3.2; this._comp.attack.value = 0.02; this._comp.release.value = 0.25;
+    }
     this.master = ac.createGain(); this.master.gain.value = 0;
-    this.busIn.connect(this._lp);
-    this._lp.connect(this._dry).connect(this.master);
-    this._lp.connect(this._conv).connect(this._wet).connect(this.master);
+    this.busIn.connect(this._warm);
+    this._warm.connect(this._lp);
+    const tailTarget = this._comp || this.master;
+    this._lp.connect(this._dry).connect(tailTarget);
+    this._lp.connect(this._conv).connect(this._wet).connect(tailTarget);
+    if (this._comp) this._comp.connect(this.master);
     this.master.connect(ac.destination);
   }
 
-  // a synthetic impulse response: white noise on an exponential decay. Cheap,
-  // and gives the organ a roomy, churchy tail without shipping an IR file.
+  // Stereo synthetic impulse response: early stone-nave reflections + warm
+  // low-passed exponential decay for authentic parish church acoustics.
   _makeIR(secs, decay) {
     const ac = this.ctx;
     const len = Math.floor(ac.sampleRate * secs);
     const b = ac.createBuffer(2, len, ac.sampleRate);
     for (let ch = 0; ch < 2; ch++) {
       const d = b.getChannelData(ch);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      let prev = 0;
+      for (let i = 0; i < len; i++) {
+        const env = Math.pow(1 - i / len, decay);
+        const raw = (Math.random() * 2 - 1) * env;
+        prev = prev * 0.62 + raw * 0.38; // gentle air damping of high frequencies
+        d[i] = prev;
+      }
+      // Subtle early wall reflections (18ms, 37ms, 62ms) slightly offset L/R for stereo width
+      for (const [ms, amp] of [[18 + ch * 4, 0.35], [37 + ch * 5, 0.24], [62 - ch * 3, 0.16]]) {
+        const idx = Math.min(len - 1, Math.floor((ms / 1000) * ac.sampleRate));
+        d[idx] += amp;
+      }
     }
     return b;
+  }
+
+  _midiToHz(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+
+  _scheduleBellVoice(midi, when, dur, vel) {
+    const ac = this.ctx;
+    if (!ac || typeof ac.createOscillator !== 'function') return;
+    const f0 = this._midiToHz(midi);
+    const ring = Math.min(2.2, Math.max(0.65, dur * 1.4));
+    const amp = Math.min(0.065, Math.max(0.018, vel * 0.055));
+    for (const [ratio, relAmp] of [[1, 1], [2.756, 0.32]]) {
+      const o = ac.createOscillator();
+      const g = ac.createGain();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(f0 * ratio, when);
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(amp * relAmp, when + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + ring / ratio);
+      o.connect(g).connect(this.busIn);
+      o.start(when);
+      o.stop(when + ring / ratio + 0.04);
+      this._extraOscs.push(o);
+    }
+  }
+
+  _schedulePedalVoice(midi, when, dur, vel) {
+    const ac = this.ctx;
+    if (!ac || typeof ac.createOscillator !== 'function') return;
+    const f0 = this._midiToHz(Math.max(24, midi - 12));
+    const hold = Math.min(3.0, Math.max(0.4, dur));
+    const amp = Math.min(0.085, Math.max(0.025, vel * 0.07));
+    const o = ac.createOscillator();
+    const g = ac.createGain();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(f0, when);
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.linearRampToValueAtTime(amp, when + 0.06);
+    g.gain.setValueAtTime(amp * 0.85, when + Math.max(0.07, hold - 0.12));
+    g.gain.exponentialRampToValueAtTime(0.0001, when + hold + 0.25);
+    o.connect(g).connect(this.busIn);
+    o.start(when);
+    o.stop(when + hold + 0.3);
+    this._extraOscs.push(o);
   }
 
   // Load the church organ exactly once. The `nameToUrl` option overrides
@@ -150,11 +215,21 @@ export class CarolBox {
       if (!this._running || this._disposed || !this.inst) return;
       const t0 = this.ctx.currentTime + 0.3;
       let end = t0;
+      let lastBellT = -9, lastPedalT = -9;
       for (const track of midi.tracks) {
         if (track.instrument && track.instrument.percussion) continue;
         for (const note of track.notes) {
           const when = t0 + note.time;
-          this.inst.play(note.name, when, { duration: note.duration, gain: Math.max(0.2, note.velocity) });
+          const vel = Math.max(0.2, note.velocity);
+          this.inst.play(note.name, when, { duration: note.duration, gain: vel });
+          // Delicate Victorian handbell shimmer on high melody notes + warm organ pedal on bass notes
+          if (note.midi >= 69 && note.time - lastBellT >= 0.48) {
+            this._scheduleBellVoice(note.midi, when, note.duration, vel);
+            lastBellT = note.time;
+          } else if (note.midi <= 48 && note.time - lastPedalT >= 0.65) {
+            this._schedulePedalVoice(note.midi, when, note.duration, vel);
+            lastPedalT = note.time;
+          }
           const done = when + note.duration;
           if (done > end) end = done;
         }
@@ -190,6 +265,8 @@ export class CarolBox {
     this._clearTimer();
     this._running = false;
     this._fetchSeq++;
+    for (const o of this._extraOscs) { try { o.stop(); o.disconnect(); } catch (e) {} }
+    this._extraOscs.length = 0;
     if (this.inst) { try { this.inst.stop(); } catch (e) { /* nowt playing */ } }
     if (this.master && this.ctx) {
       const t = this.ctx.currentTime;
@@ -204,7 +281,9 @@ export class CarolBox {
     if (this.inst) { try { this.inst.stop(); } catch (e) { /* ignore */ } }
     try { if (this.master) this.master.disconnect(); } catch (e) { /* ignore */ }
     try { if (this.busIn) this.busIn.disconnect(); } catch (e) { /* ignore */ }
+    try { if (this._warm) this._warm.disconnect(); } catch (e) { /* ignore */ }
     try { if (this._lp)   this._lp.disconnect();   } catch (e) { /* ignore */ }
+    try { if (this._comp) this._comp.disconnect(); } catch (e) { /* ignore */ }
     try { if (this._conv) this._conv.disconnect();  } catch (e) { /* ignore */ }
     try { if (this._wet)  this._wet.disconnect();   } catch (e) { /* ignore */ }
     try { if (this._dry)  this._dry.disconnect();   } catch (e) { /* ignore */ }

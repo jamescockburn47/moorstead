@@ -36,7 +36,7 @@ export function buildChristmas(ctx) {
     if (Math.abs(v.x - cx) > RADIUS || Math.abs(v.z - cz) > RADIUS) continue;
     const fp = chapelFirPlacement(world, v);
     if (fp) {
-      const g = buildFir();
+      const g = buildFir(fine);
       g.position.set(fp.x + 0.5, gen.height(fp.x, fp.z) + 1, fp.z + 0.5);
       scene.add(g);
       objects.push(g);
@@ -80,29 +80,64 @@ export function buildChristmas(ctx) {
         }
       }
 
-      // -- carol singers: 4 children clustered tightly to one side of the
+      // -- carol singers: 4 Victorian children clustered tightly to one side of the
       // fir, clear of the foliage footprint (base tier hw=3, so ≥4 blocks
-      // off trunk). Cluster centre is at dz=+4.5 (south side), singers
-      // spaced ~0.7 blocks apart in a tight 2×2 bunch, all facing the tree.
+      // off trunk). Lead singer holds a warm glowing brass storm lantern!
       const carolOffsets = [
-        { dx: -0.35, dz: 4.2 },
-        { dx:  0.35, dz: 4.2 },
-        { dx: -0.35, dz: 4.9 },
-        { dx:  0.35, dz: 4.9 },
+        { dx: -0.45, dz: 4.2 },
+        { dx:  0.45, dz: 4.2 },
+        { dx: -0.40, dz: 4.95 },
+        { dx:  0.40, dz: 4.95 },
       ];
       for (let ci = 0; ci < carolOffsets.length; ci++) {
         const { dx, dz } = carolOffsets[ci];
         const cx2 = fp.x + dx;
         const cz2 = fp.z + dz;
         const cy  = gen.height(Math.round(cx2), Math.round(cz2)) + 1;
-        const carol = buildCaroller(ci);
+        const carol = buildCaroller(ci, fine);
         // Face toward the fir centre
         carol.rotation.y = Math.atan2(fp.x - cx2, fp.z - cz2);
         carol.position.set(cx2 + 0.5, cy, cz2 + 0.5);
         scene.add(carol);
         objects.push(carol);
+        carol.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
+        if (fine) {
+          const baseY = carol.rotation.y;
+          fx.push(t => {
+            carol.rotation.z = Math.sin(t * 2.1 + ci * 1.4) * 0.045;
+            carol.rotation.y = baseY + Math.sin(t * 1.2 + ci * 0.9) * 0.06;
+            if (carol.userData.breath) {
+              const p = (t * 0.45 + ci * 0.37) % 1;
+              carol.userData.breath.position.y = 0.72 + p * 0.42;
+              carol.userData.breath.position.z = 0.16 + p * 0.22;
+              const s = 0.5 + p * 1.1;
+              carol.userData.breath.scale.setScalar(s);
+              carol.userData.breath.material.opacity = Math.sin(p * Math.PI) * 0.34;
+            }
+          });
+        }
+      }
+
+      // -- Cast-iron Victorian street braziers flanking the parish fir --
+      for (const side of [-1, 1]) {
+        const bx = fp.x + side * 3;
+        const bz = fp.z + 2;
+        if (!clearOfBuildings(v, bx, bz, 1)) continue;
+        const by = gen.height(bx, bz) + 1;
+        const brazier = buildBrazier(fine, side * 1.7);
+        brazier.position.set(bx + 0.5, by, bz + 0.5);
+        scene.add(brazier);
+        objects.push(brazier);
+        brazier.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
+        if (fine && brazier.userData.tick) fx.push(brazier.userData.tick);
       }
     }
+  }
+
+  // -- Railway Station Christmastide Dressing (Victorian gas lamps, garlands, chestnut brazier) --
+  for (const st of (gen.geo.stations || [])) {
+    if (Math.abs(st.x - cx) > RADIUS + 12 || Math.abs(st.z - cz) > RADIUS + 12) continue;
+    dressStation(scene, objects, lit, fx, gen, st, fine);
   }
 
   // -- Door wreaths on cottages (whole festive season, no deep-snow gate) --
@@ -122,13 +157,13 @@ export function buildChristmas(ctx) {
       // ---- door wreaths (cottage / shop / pub) ----
       if (b.type !== 'cottage' && b.type !== 'shop' && b.type !== 'pub' && b.type !== 'farmhouse') continue;
 
-      // Wreath: south wall (lowest z = b.z0), centred on x — not on farmhouse
-      // (farmhouses are larger; visual clutter; they get the parlour tree instead)
+      // Wreath + frosted eaves icicles & festive door garland on cottages/shops/pubs
       if (b.type !== 'farmhouse') {
         const doorX = midX + 0.5;
         const doorZ = b.z0;
         const doorY = gen.height(midX, doorZ) + 2; // head height above ground
         addBillboard(scene, objects, TILE.WREATH, doorX, doorY, doorZ - 0.15, 0);
+        if (fine) addEaveIcicles(scene, objects, b, gen.height(midX, doorZ) + 4.05);
       }
 
       // -- Candlelit window glow (Victorian: unlit warm MeshBasicMaterial) --
@@ -380,44 +415,228 @@ function addParlourTree(scene, objects, lit, b, groundY, fine = false) {
   addWindowGlow(scene, objects, midX, treeY + 0.4, b.z0 - 0.05, 0, fine ? FINE_PANE : undefined);
 }
 
-// Build a small child caroller figure Group, feet at y=0, height ≈1.6.
-// Roughly 0.7× the scale of a snowman. i selects coat colour (0..3).
-function buildCaroller(i) {
+// Build a rich Victorian child caroller figure Group, feet at y=0, height ≈1.15.
+// Includes wool coat, fur trim, knitted scarf + hanging tail, mittens, top hat/bonnet,
+// open cream/crimson carol hymnal, and (for the lead singer) a glowing brass storm lantern!
+function buildCaroller(i, fine = false) {
   const g = new THREE.Group();
 
-  // Coat colours — festive wool palette, one per child
-  const coatColor = [0xb23b3b, 0x2f6e4f, 0x2a4d8f, 0x7a4da8][i % 4];
-  const matCoat = new THREE.MeshLambertMaterial({ color: coatColor });
-  const matSkin = new THREE.MeshLambertMaterial({ color: 0xd8ab8a });
-  const matHat  = new THREE.MeshLambertMaterial({ color: 0x222222 });
-  const matBook = new THREE.MeshLambertMaterial({ color: 0xf0ead8 });
+  const coatColor  = [0x9e2a2b, 0x265c42, 0x24427a, 0x6b3d8f][i % 4];
+  const scarfColor = [0xd4a438, 0xb83232, 0xe8e0cc, 0x2f7a56][i % 4];
+  const matCoat   = new THREE.MeshLambertMaterial({ color: coatColor });
+  const matScarf  = new THREE.MeshLambertMaterial({ color: scarfColor });
+  const matSkin   = new THREE.MeshLambertMaterial({ color: 0xd8ab8a });
+  const matHat    = new THREE.MeshLambertMaterial({ color: 0x1d1c1e });
+  const matBook   = new THREE.MeshLambertMaterial({ color: 0xf4ecda });
+  const matCover  = new THREE.MeshLambertMaterial({ color: 0x7c1d1d });
+  const matBoot   = new THREE.MeshLambertMaterial({ color: 0x2c1e16 });
 
-  // -- body: coat box, feet at y=0, top at y=0.5 --
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.2), matCoat);
-  body.position.y = 0.25;
+  // Boots
+  for (const dx of [-0.08, 0.08]) {
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.14, 0.15), matBoot);
+    boot.position.set(dx, 0.07, 0.02);
+    g.add(boot);
+  }
+  // Flared Victorian winter coat
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.46, 0.24), matCoat);
+  body.position.y = 0.36;
   g.add(body);
-
-  // -- head: skin sphere, centred at y≈0.7 --
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 6), matSkin);
-  head.position.y = 0.7;
+  // Knitted scarf wrap + trailing tail
+  const scarf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.09, 0.26), matScarf);
+  scarf.position.y = 0.59;
+  g.add(scarf);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.06), matScarf);
+  tail.position.set(0.10, 0.48, 0.13);
+  tail.rotation.z = -0.14;
+  g.add(tail);
+  // Sleeves + mittens holding the carol book
+  for (const dx of [-0.19, 0.19]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.26, 0.10), matCoat);
+    arm.position.set(dx, 0.44, 0.07);
+    arm.rotation.x = -0.65;
+    g.add(arm);
+    const mitten = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), matScarf);
+    mitten.position.set(dx * 0.65, 0.41, 0.16);
+    g.add(mitten);
+  }
+  // Head + rosy cheeks
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.135, 8, 6), matSkin);
+  head.position.y = 0.75;
   g.add(head);
-
-  // -- winter cap: small dark cylinder on top of head --
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.15, 8), matHat);
-  cap.position.y = 0.88;
+  // Top hat with crimson ribbon band
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.03, 8), matHat);
+  brim.position.y = 0.87;
+  g.add(brim);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.12, 0.18, 8), matHat);
+  cap.position.y = 0.96;
   g.add(cap);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.122, 0.035, 8), matScarf);
+  band.position.y = 0.90;
+  g.add(band);
 
-  // -- songbook: a thin pale box held up at chest height, angled slightly --
-  const book = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.13, 0.03), matBook);
-  book.position.set(0, 0.42, 0.13);
+  // Open carol hymnal (red cover + pale open pages)
+  const cover = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.15, 0.025), matCover);
+  cover.position.set(0, 0.44, 0.19);
+  cover.rotation.x = -0.35;
+  g.add(cover);
+  const book = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.03), matBook);
+  book.position.set(0, 0.445, 0.20);
+  book.rotation.x = -0.35;
   g.add(book);
 
-  // -- hat brim: thin disc just below cap (gives it a top-hat silhouette) --
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.03, 8), matHat);
-  brim.position.y = 0.82;
-  g.add(brim);
+  // Lead singer holds a warm glowing brass storm lantern!
+  if (i === 0) {
+    const matBrass = new THREE.MeshLambertMaterial({ color: 0xb88b32 });
+    const matGlow = new THREE.MeshBasicMaterial({ color: 0xffe28a });
+    matGlow.userData.glimmer = true;
+    const lanCap = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.08, 6), matBrass);
+    lanCap.position.set(0.24, 0.50, 0.19);
+    g.add(lanCap);
+    const lanPane = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 0.10), matGlow);
+    lanPane.position.set(0.24, 0.40, 0.19);
+    lanPane.userData.flicker = true;
+    g.add(lanPane);
+    const lanBase = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.04, 0.12), matBrass);
+    lanBase.position.set(0.24, 0.32, 0.19);
+    g.add(lanBase);
+  }
+
+  // Frosty visible breath puff in Fine mode
+  if (fine) {
+    const bMat = new THREE.MeshBasicMaterial({ color: 0xe6f2ff, transparent: true, opacity: 0.25, depthWrite: false });
+    const breath = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 5), bMat);
+    breath.position.set(0, 0.72, 0.16);
+    g.add(breath);
+    g.userData.breath = breath;
+  }
 
   return g;
+}
+
+// Cast-iron Victorian street brazier with glowing orange coal bed & rising embers.
+function buildBrazier(fine = false, phase = 0) {
+  const g = new THREE.Group();
+  const matIron = new THREE.MeshLambertMaterial({ color: 0x26282c });
+  const matCoal = new THREE.MeshBasicMaterial({ color: 0xff6e1a });
+  const matFlame = new THREE.MeshBasicMaterial({ color: 0xffdf7a });
+  matCoal.userData.glimmer = true;
+  matFlame.userData.glimmer = true;
+
+  // Tripod stand + iron basket
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.16, 0.65, 6), matIron);
+  post.position.y = 0.32;
+  g.add(post);
+  const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.20, 0.34, 8), matIron);
+  bowl.position.y = 0.78;
+  g.add(bowl);
+  const coals = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 0.12, 8), matCoal);
+  coals.position.y = 0.94;
+  coals.userData.flicker = true;
+  g.add(coals);
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.36, 6), matFlame);
+  flame.position.y = 1.15;
+  flame.userData.flicker = true;
+  g.add(flame);
+
+  if (fine) {
+    const haloMat = new THREE.MeshBasicMaterial({ color: 0xffa838, transparent: true, opacity: 0.22, depthWrite: false });
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), haloMat);
+    halo.position.y = 1.05;
+    g.add(halo);
+    const embers = [];
+    const eGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
+    for (let i = 0; i < 4; i++) {
+      const em = new THREE.Mesh(eGeo, matFlame);
+      g.add(em);
+      embers.push(em);
+    }
+    g.userData.tick = t => {
+      flame.scale.set(1 + Math.sin(t * 9 + phase) * 0.12, 0.85 + Math.sin(t * 13 + phase) * 0.25, 1 + Math.cos(t * 8 + phase) * 0.12);
+      haloMat.opacity = 0.18 + 0.08 * Math.sin(t * 7 + phase);
+      for (let i = 0; i < embers.length; i++) {
+        const p = (t * 0.55 + i * 0.25 + phase) % 1;
+        embers[i].position.set(Math.sin(t * 3 + i * 2) * 0.18 * p, 1.05 + p * 1.15, Math.cos(t * 2.5 + i) * 0.18 * p);
+        embers[i].scale.setScalar(1 - p * 0.75);
+      }
+    };
+  }
+  return g;
+}
+
+// Glistening frosted icicles along cottage/pub/shop front eaves (Fine mode).
+function addEaveIcicles(scene, objects, b, eaveY) {
+  const g = new THREE.Group();
+  const matIce = new THREE.MeshBasicMaterial({ color: 0xd8f0ff, transparent: true, opacity: 0.82 });
+  const geo = new THREE.ConeGeometry(0.045, 0.36, 4);
+  for (let wx = b.x0; wx <= b.x1; wx++) {
+    const h = hash2i(wx, b.z0, 0x5c3e);
+    if (h < 0.32) continue;
+    const m = new THREE.Mesh(geo, matIce);
+    m.rotation.x = Math.PI;
+    m.scale.set(1, 0.65 + h * 0.85, 1);
+    m.position.set(wx + 0.5, eaveY - 0.18, b.z0 - 0.08);
+    g.add(m);
+  }
+  if (g.children.length) { scene.add(g); objects.push(g); }
+}
+
+// Dress a Victorian railway station platform for Christmastide: warm brass gas lamps,
+// evergreen garlands, a station wreath, and a glowing hot-chestnut brazier!
+function dressStation(scene, objects, lit, fx, gen, st, fine = false) {
+  const sy = gen.height(Math.round(st.x), Math.round(st.z)) + 1;
+  const g = new THREE.Group();
+  const matPost = new THREE.MeshLambertMaterial({ color: 0x1e2426 });
+  const matBrass = new THREE.MeshLambertMaterial({ color: 0xc99c38 });
+  const matGlow = new THREE.MeshBasicMaterial({ color: 0xffe492 });
+  const matPine = new THREE.MeshLambertMaterial({ color: 0x245232 });
+  const matBow = new THREE.MeshLambertMaterial({ color: 0xb22828 });
+  matGlow.userData.glimmer = true;
+
+  // Four Victorian gas-lamp standards framing the platform
+  const lampOffsets = [[-5, -3], [5, -3], [-5, 3], [5, 3]];
+  const lampTops = [];
+  for (const [dx, dz] of lampOffsets) {
+    const lx = Math.round(st.x + dx), lz = Math.round(st.z + dz);
+    const ly = gen.height(lx, lz) + 1;
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 3.2, 6), matPost);
+    post.position.set(lx + 0.5, ly + 1.6, lz + 0.5);
+    g.add(post);
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.20, 0.32), matPine);
+    collar.position.set(lx + 0.5, ly + 2.75, lz + 0.5);
+    g.add(collar);
+    const bow = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.36), matBow);
+    bow.position.set(lx + 0.5, ly + 2.72, lz + 0.5);
+    g.add(bow);
+    const globe = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.36, 0.28), matGlow);
+    globe.position.set(lx + 0.5, ly + 3.35, lz + 0.5);
+    globe.userData.flicker = true;
+    g.add(globe);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.22, 4), matBrass);
+    cap.position.set(lx + 0.5, ly + 3.64, lz + 0.5);
+    cap.rotation.y = Math.PI / 4;
+    g.add(cap);
+    lampTops.push({ x: lx + 0.5, y: ly + 3.2, z: lz + 0.5 });
+  }
+  scene.add(g);
+  objects.push(g);
+  g.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
+
+  // Warm swaying lantern garlands strung across the station platform
+  if (fine && lampTops.length >= 4) {
+    for (const [a, b, seed] of [[0, 1, 0.11], [2, 3, 0.43]]) {
+      const str = makeLanternString(lampTops[a], lampTops[b], { seed });
+      scene.add(str);
+      objects.push(str);
+      fx.push(t => str.swayTick(t));
+    }
+  }
+  // Glowing hot-chestnut brazier waiting on the platform
+  const brazier = buildBrazier(fine, 0.9);
+  brazier.position.set(st.x + 2.5, sy, st.z - 2.5);
+  scene.add(brazier);
+  objects.push(brazier);
+  brazier.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
+  if (fine && brazier.userData.tick) fx.push(brazier.userData.tick);
 }
 
 // Build a tiny robin, feet at y=0, ~0.3 tall — a wee 3D bird that hops on the
@@ -457,7 +676,7 @@ function buildRobin() {
 // Layer footprints bottom→top: 5×5, 4×4, 3×3, 2×2, 1×1, snow cap 1×1.
 // Green cube count: 25+16+9+4+1 = 55 + 1 snow = 56 total foliage cubes.
 // One shared green MeshLambertMaterial, one shared snow material — cheap.
-function buildFir() {
+function buildFir(fine = false) {
   const g = new THREE.Group();
   const matTrunk = new THREE.MeshLambertMaterial({ color: 0x5a4326 });
   const matLeaf  = new THREE.MeshLambertMaterial({ color: 0x2f5d3a });
@@ -504,7 +723,7 @@ function buildFir() {
     }
   }
 
-  dressFir(g);
+  dressFir(g, fine);
   // NOTE: buildPresents() is defined below but no longer called here.
   // The present-pile was anachronistic for c.1900 — gifts were given indoors,
   // not stacked under a public tree. The function is retained for reference.
@@ -584,95 +803,117 @@ function buildPresents(g) { // eslint-disable-line no-unused-vars
 // layer2 at ±1.5, layer3 at ±1.0, layer4/5 at ±0.5.
 // ~28 candles spread densely on perimeters of each layer, offset 0.3 proud
 // of the layer outer face so they show from outside.
-function dressFir(g) {
+function dressFir(g, fine = false) {
   // --- materials -------------------------------------------------------
   const matCandle  = new THREE.MeshBasicMaterial({ color: 0xffdf8a }); // warm candlelight
-  const matStar    = new THREE.MeshBasicMaterial({ color: 0xfff2b0 }); // pale gold glow
-  // tagged for the 'Fine' glimmer pulse (buildChristmas collects these; on Plain
-  // the tag is inert and the colours stay exactly as above)
+  const matWax     = new THREE.MeshLambertMaterial({ color: 0xf6ecd4 }); // tallow taper
+  const matBrass   = new THREE.MeshLambertMaterial({ color: 0xc99c38 }); // brass holder & bells
+  const matSnowTip = new THREE.MeshLambertMaterial({ color: 0xe6f0f8 }); // snow-frosted boughs
+  const matStar    = new THREE.MeshBasicMaterial({ color: 0xfff4b8 }); // radiant Bethlehem star
+  const matHalo    = fine ? new THREE.MeshBasicMaterial({ color: 0xffc864, transparent: true, opacity: 0.24, depthWrite: false }) : null;
   matCandle.userData.glimmer = true;
   matStar.userData.glimmer = true;
   const matBaubles = [
-    new THREE.MeshLambertMaterial({ color: 0xb23b3b }), // red
-    new THREE.MeshLambertMaterial({ color: 0xc9a13b }), // gold
-    new THREE.MeshLambertMaterial({ color: 0x2f6e4f }), // deep green
-    new THREE.MeshLambertMaterial({ color: 0x7a4da8 }), // plum
+    new THREE.MeshLambertMaterial({ color: 0xc42e2e }), // crimson glass
+    new THREE.MeshLambertMaterial({ color: 0xd9ad3c }), // burnished gold
+    new THREE.MeshLambertMaterial({ color: 0x2a7a52 }), // deep emerald
+    new THREE.MeshLambertMaterial({ color: 0x8a48b2 }), // royal plum
+    new THREE.MeshLambertMaterial({ color: 0x2d5da8 }), // midnight blue
   ];
-  const matGarland = new THREE.MeshLambertMaterial({ color: 0x244d2e }); // dark evergreen
+  const matGarland = new THREE.MeshLambertMaterial({ color: 0xd4a63a }); // gilded tinsel festoon
 
   // --- geometries (shared) ---------------------------------------------
-  const candleGeo  = new THREE.ConeGeometry(0.07, 0.20, 6);  // smaller for tighter tree
-  const baubleGeo  = new THREE.SphereGeometry(0.10, 7, 5);
-  const garlandGeo = new THREE.BoxGeometry(0.16, 0.16, 0.16);
-  const starGeo    = new THREE.OctahedronGeometry(0.28);
+  const waxGeo     = new THREE.CylinderGeometry(0.032, 0.036, 0.16, 6);
+  const holderGeo  = new THREE.CylinderGeometry(0.065, 0.045, 0.04, 6);
+  const candleGeo  = new THREE.ConeGeometry(0.065, 0.20, 6);
+  const haloGeo    = fine ? new THREE.SphereGeometry(0.24, 6, 5) : null;
+  const baubleGeo  = new THREE.SphereGeometry(0.115, 7, 5);
+  const bellGeo    = new THREE.ConeGeometry(0.09, 0.14, 6);
+  const snowTipGeo = new THREE.BoxGeometry(0.55, 0.12, 0.55);
+  const garlandGeo = new THREE.BoxGeometry(0.16, 0.12, 0.16);
+  const starGeo    = new THREE.OctahedronGeometry(0.32);
 
-  // --- candles: dense perimeter of each layer --------------------------
-  // For each layer we place candles on the 4 outer edges/corners, proud of the
-  // surface by 0.3 units so they project outward and are clearly visible.
-  // Layer outer extents (cube-face edge, cube centre ± 0.5):
-  //   layer0 y=1..2, outer face at ±2.5 → r≈2.8
-  //   layer1 y=2..3, outer face at ±2.0 → r≈2.3
-  //   layer2 y=3..4, outer face at ±1.5 → r≈1.8
-  //   layer3 y=4..5, outer face at ±1.0 → r≈1.3
-  //   layer4 y=5..6, outer face at ±0.5 → r≈0.8
-  // We use a circular approximation — n candles evenly spread at radius r,
-  // one candle per edge-unit (perimeter ≈ 4*side) so density is high.
+  // --- candles + brass holders + snow-frosted boughs --------------------
   const candleTiers = [
-    { cy: 1.7, r: 2.8, n: 8 },  // layer0 (5×5) — 8 candles around perimeter
-    { cy: 2.7, r: 2.3, n: 7 },  // layer1 (4×4)
-    { cy: 3.7, r: 1.8, n: 6 },  // layer2 (3×3)
-    { cy: 4.7, r: 1.3, n: 5 },  // layer3 (2×2)
-    { cy: 5.7, r: 0.8, n: 2 },  // layer4 (1×1)
+    { cy: 1.7, r: 2.8, n: 8 },
+    { cy: 2.7, r: 2.3, n: 7 },
+    { cy: 3.7, r: 1.8, n: 6 },
+    { cy: 4.7, r: 1.3, n: 5 },
+    { cy: 5.7, r: 0.8, n: 2 },
   ];
-  // Total candles: 8+7+6+5+2 = 28, one per layer perimeter segment, staggered between tiers.
   for (let ti = 0; ti < candleTiers.length; ti++) {
     const { cy, r, n } = candleTiers[ti];
     for (let i = 0; i < n; i++) {
-      const angle = (i / n) * Math.PI * 2 + ti * 0.61; // stagger tiers
+      const angle = (i / n) * Math.PI * 2 + ti * 0.61;
+      const cx = Math.cos(angle) * r, cz = Math.sin(angle) * r;
+      const holder = new THREE.Mesh(holderGeo, matBrass);
+      holder.position.set(cx, cy - 0.16, cz);
+      g.add(holder);
+      const wax = new THREE.Mesh(waxGeo, matWax);
+      wax.position.set(cx, cy - 0.06, cz);
+      g.add(wax);
       const m = new THREE.Mesh(candleGeo, matCandle);
-      m.position.set(
-        Math.cos(angle) * r,
-        cy,
-        Math.sin(angle) * r
-      );
+      m.position.set(cx, cy + 0.08, cz);
       m.userData.flicker = true;
       g.add(m);
+      if (fine && (i % 2 === 0)) {
+        const halo = new THREE.Mesh(haloGeo, matHalo);
+        halo.position.set(cx, cy + 0.08, cz);
+        g.add(halo);
+      }
+      if (ti < 4 && i % 2 === 1) {
+        const snow = new THREE.Mesh(snowTipGeo, matSnowTip);
+        snow.position.set(Math.cos(angle) * (r - 0.38), cy + 0.34, Math.sin(angle) * (r - 0.38));
+        g.add(snow);
+      }
     }
   }
 
-  // --- baubles: outer perimeter, offset from candle angles --------------
+  // --- baubles & brass bells -------------------------------------------
   const baubleSpecs = [
-    { cy: 1.5, r: 2.7, n: 4 },
-    { cy: 2.5, r: 2.2, n: 3 },
-    { cy: 3.5, r: 1.7, n: 3 },
-    { cy: 4.5, r: 1.2, n: 2 },
+    { cy: 1.45, r: 2.72, n: 8 },
+    { cy: 2.45, r: 2.22, n: 6 },
+    { cy: 3.45, r: 1.72, n: 5 },
+    { cy: 4.45, r: 1.22, n: 4 },
   ];
   for (let ti = 0; ti < baubleSpecs.length; ti++) {
     const { cy, r, n } = baubleSpecs[ti];
     for (let i = 0; i < n; i++) {
-      const angle = (i / n) * Math.PI * 2 + ti * 1.1 + 0.5;
-      const m = new THREE.Mesh(baubleGeo, matBaubles[(ti + i) % matBaubles.length]);
+      const angle = (i / n) * Math.PI * 2 + ti * 1.1 + 0.4;
+      const isBell = (i + ti) % 4 === 0;
+      const m = new THREE.Mesh(isBell ? bellGeo : baubleGeo, isBell ? matBrass : matBaubles[(ti + i) % matBaubles.length]);
       m.position.set(Math.cos(angle) * r, cy, Math.sin(angle) * r);
       g.add(m);
     }
   }
 
-  // --- garland: 14 small cubes in a descending helix -------------------
-  // Helix descends y=6 → y=1.5; radius follows outer edge profile top→bottom.
-  const GARLAND_N = 14;
+  // --- gilded garland: 24 beads in a descending helix ------------------
+  const GARLAND_N = 24;
   for (let i = 0; i < GARLAND_N; i++) {
-    const t = i / (GARLAND_N - 1);    // 0..1
-    const angle = t * Math.PI * 4.0;  // ~2 full turns
-    const y = 6.0 - t * 4.5;          // y: 6 → 1.5
-    const r = 0.6 + t * 2.1;          // radius: 0.6 → 2.7
+    const t = i / (GARLAND_N - 1);
+    const angle = t * Math.PI * 5.0;
+    const y = 6.0 - t * 4.6;
+    const r = 0.65 + t * 2.15;
     const m = new THREE.Mesh(garlandGeo, matGarland);
     m.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+    m.rotation.y = angle;
     g.add(m);
   }
 
-  // --- star: glowing octahedron at the very top, tagged for twinkle ----
+  // --- radiant multi-point Bethlehem star + bloom halo -----------------
   const star = new THREE.Mesh(starGeo, matStar);
-  star.position.set(0, 7.1, 0);
+  star.position.set(0, 7.15, 0);
   star.userData.flicker = true;
   g.add(star);
+  const star2 = new THREE.Mesh(starGeo, matStar);
+  star2.position.set(0, 7.15, 0);
+  star2.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+  star2.scale.setScalar(0.82);
+  star2.userData.flicker = true;
+  g.add(star2);
+  if (fine) {
+    const starHalo = new THREE.Mesh(new THREE.SphereGeometry(0.68, 8, 6), matHalo);
+    starHalo.position.set(0, 7.15, 0);
+    g.add(starHalo);
+  }
 }
