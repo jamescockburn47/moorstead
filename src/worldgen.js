@@ -699,7 +699,7 @@ export class Gen {
       const doorPos = p.doorSide === 'n' ? [midX, fz0] : p.doorSide === 's' ? [midX, fz1]
         : p.doorSide === 'e' ? [fx1, midZ] : [fx0, midZ];
       put(doorPos[0], g + 1, doorPos[1], B.INN_DOOR);
-      put(doorPos[0], g + 2, doorPos[1], B.AIR);
+      put(doorPos[0], g + 2, doorPos[1], B.INN_DOOR);
       // doorstep forecourt: the site scan tolerates ±1 of terrain slope at the
       // corners, so the ground outside the door can sit a block proud and wall
       // the doorway off (James, live at Grosmont 2026-07-04: "the door is
@@ -787,7 +787,7 @@ export class Gen {
       {
         const w = rc(-2, 0);
         put(w.x, fY + 1, w.z, B.INN_DOOR);
-        put(w.x, fY + 2, w.z, B.AIR);
+        put(w.x, fY + 2, w.z, B.INN_DOOR);
         const b = rc(-2, 1);                              // the inn notes board beside it (D6)
         put(b.x, fY + 2, b.z, B.BOARD);
       }
@@ -1343,18 +1343,27 @@ export class Gen {
     for (const v of geo.villages) {
       if (Math.abs(v.x - (x0 + 8)) > v.radius + 24 || Math.abs(v.z - (z0 + 8)) > v.radius + 24) continue;
       for (const b of geo._townBuildings(v)) {
-        if (!b.biz) continue;                 // only places of business get a sign + doorstep
         const midX = Math.floor((b.x0 + b.x1) / 2), g = b.g;
-        // accessible doorstep: a levelled cobble forecourt just outside the door (the z0 wall)
+        const doorZ = b.type === 'barn' ? b.z1 : b.z0;
+        const outDir = b.type === 'barn' ? 1 : -1;
+        // Levelled cobble threshold outside EVERY building doorway — zero misaligned gaps at the bottom!
         for (let dx = -1; dx <= 1; dx++) for (let dd = 1; dd <= 2; dd++) {
-          put(midX + dx, g, b.z0 - dd, B.COBBLE);
-          for (let y = g + 1; y <= g + 4; y++) put(midX + dx, y, b.z0 - dd, B.AIR);
+          const sx = midX + dx, sz = doorZ + outDir * dd;
+          if (geo.railInfo && geo.railInfo(sx, sz)?.d < 3.5) continue;
+          put(sx, g, sz, B.COBBLE);
+          for (let y = g - 1; y >= Math.max(1, g - 3); y--) {
+            const lx = sx - x0, lz = sz - z0;
+            if (lx >= 0 && lx < CHUNK && lz >= 0 && lz < CHUNK && data[IDX(lx, y, lz)] === B.AIR) data[IDX(lx, y, lz)] = B.DIRT;
+          }
+          for (let y = g + 1; y <= g + 4; y++) put(sx, y, sz, B.AIR);
         }
-        // a stout sign post with a board by the door — visible down the street
+        if (!b.biz) continue; // only places of business get a sign post + hanging board
         const sx = midX + 1, sz = b.z0 - 1;
-        for (let y = g + 1; y <= g + 3; y++) put(sx, y, sz, B.LOG);
-        put(sx, g + 4, sz, B.BOARD);
-        put(midX, g + 4, b.z0 - 1, B.BOARD);  // a board hung out over the doorway
+        if (!geo.railInfo || !(geo.railInfo(sx, sz)?.d < 3.5)) {
+          for (let y = g + 1; y <= g + 3; y++) put(sx, y, sz, B.LOG);
+          put(sx, g + 4, sz, B.BOARD);
+          put(midX, g + 4, b.z0 - 1, B.BOARD);  // a board hung out over the doorway
+        }
       }
     }
   }
@@ -1377,19 +1386,25 @@ export class Gen {
     data[IDX(lx, g, lz)] = onPerim
       ? (vk && corner ? B.LOG : wallMat)
       : (isParishChurch && Math.abs(x - midX) <= 1 ? B.STONEBRICK : B.PLANKS);
-    for (let y = g - 1; y > g - 4 && y > 0; y--) {
+    for (let y = g - 1; y >= Math.max(1, g - 5); y--) {
       if (data[IDX(lx, y, lz)] === B.AIR) data[IDX(lx, y, lz)] = B.DIRT;
     }
 
     if (onPerim) {
       for (let y = 1; y <= b.wallH; y++) data[IDX(lx, g + y, lz)] = (vk && corner) ? B.LOG : wallMat;
-      // doorway: south wall, middle (barns & parish churches get a grand wide 3-block entrance!)
+      // doorway: south wall, middle (barns & parish churches get a grand wide 3-block open entrance;
+      // cottages, shops, farmhouses & chapels get real 1x2 wooden doors — one block down, one block up!)
       const doorWall = b.type === 'barn' ? (z === b.z1) : (z === b.z0);
       const doorHere = doorWall && ((b.type === 'barn' || isParishChurch) ? Math.abs(x - midX) <= 1 : (x === midX));
       if (doorHere) {
-        data[IDX(lx, g + 1, lz)] = B.AIR;
-        data[IDX(lx, g + 2, lz)] = B.AIR;
-        if (isParishChurch && g + 3 < HEIGHT) data[IDX(lx, g + 3, lz)] = B.AIR;
+        if (b.type === 'barn' || isParishChurch) {
+          data[IDX(lx, g + 1, lz)] = B.AIR;
+          data[IDX(lx, g + 2, lz)] = B.AIR;
+          if (isParishChurch && g + 3 < HEIGHT) data[IDX(lx, g + 3, lz)] = B.AIR;
+        } else {
+          data[IDX(lx, g + 1, lz)] = B.WOOD_DOOR;
+          data[IDX(lx, g + 2, lz)] = B.WOOD_DOOR;
+        }
         // Upper lancet / fanlight window centred above church & chapel doorways
         if (b.type === 'chapel' && !vk && g + 4 < HEIGHT && b.wallH >= 5) {
           data[IDX(lx, g + 4, lz)] = B.WINDOW;

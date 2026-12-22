@@ -630,12 +630,40 @@ function dressStation(scene, objects, lit, fx, gen, st, fine = false, grotto = f
   const matBow = new THREE.MeshLambertMaterial({ color: 0xb22828 });
   matGlow.userData.glimmer = true;
 
-  // Four Victorian gas-lamp standards framing the platform
-  // Keep the approach to the Christmas Express grotto clear.
-  const lampOffsets = [[-5, -3], [5, -3], [-5, grotto ? 7 : 3], [5, 3]];
+  // Align the 4 Victorian gas-lamp standards strictly along the platform edges
+  // (perpendicular to the rail tangent at ±5.2 blocks) so NO pole ever lands on the track!
+  const geo = gen.geo;
+  let tx = 1, tz = 0;
+  if (geo?.railPath && geo?.samplePos) {
+    const rp = geo.railPath();
+    const stIdx = (geo.railway?.() || []).findIndex(s => s.name === st.name);
+    if (stIdx >= 0 && rp?.stationS?.[stIdx] != null) {
+      const sp = geo.samplePos(rp.stationS[stIdx]);
+      const mag = Math.hypot(sp.tx || 0, sp.tz || 0);
+      if (mag > 0.01) { tx = sp.tx / mag; tz = sp.tz / mag; }
+    }
+  }
+  const nx = -tz, nz = tx; // perpendicular to track
+  const sideA = 5.2, sideB = grotto ? 6.6 : 5.2;
+  const lampSpecs = [
+    [-5.5, -sideA], [5.5, -sideA],
+    [-5.5,  sideB], [5.5,  sideB],
+  ];
   const lampTops = [];
-  for (const [dx, dz] of lampOffsets) {
-    const lx = Math.round(st.x + dx), lz = Math.round(st.z + dz);
+  for (const [along, across] of lampSpecs) {
+    let lx = Math.round(st.x + tx * along + nx * across);
+    let lz = Math.round(st.z + tz * along + nz * across);
+    // Double-check against ALL rail lines (including junctions) — push outward if within 3.8 blocks
+    if (geo?.railInfo) {
+      const ri = geo.railInfo(lx, lz);
+      if (ri && ri.d < 3.8) {
+        const push = across >= 0 ? 3.2 : -3.2;
+        lx = Math.round(st.x + tx * along + nx * (across + push));
+        lz = Math.round(st.z + tz * along + nz * (across + push));
+        const ri2 = geo.railInfo(lx, lz);
+        if (ri2 && ri2.d < 3.6) continue;
+      }
+    }
     const ly = gen.height(lx, lz) + 1;
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 3.2, 6), matPost);
     post.position.set(lx + 0.5, ly + 1.6, lz + 0.5);
@@ -660,7 +688,7 @@ function dressStation(scene, objects, lit, fx, gen, st, fine = false, grotto = f
   objects.push(g);
   g.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
 
-  // Warm swaying lantern garlands strung across the station platform
+  // Warm swaying lantern garlands strung along each platform edge (never sagging across the track!)
   if (fine && lampTops.length >= 4) {
     for (const [a, b, seed] of [[0, 1, 0.11], [2, 3, 0.43]]) {
       const str = makeLanternString(lampTops[a], lampTops[b], { seed });
@@ -669,13 +697,18 @@ function dressStation(scene, objects, lit, fx, gen, st, fine = false, grotto = f
       fx.push(t => str.swayTick(t));
     }
   }
-  // Glowing hot-chestnut brazier waiting on the platform
-  const brazier = buildBrazier(fine, 0.9);
-  brazier.position.set(st.x + 2.5, sy, st.z - 2.5);
-  scene.add(brazier);
-  objects.push(brazier);
-  brazier.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
-  if (fine && brazier.userData.tick) fx.push(brazier.userData.tick);
+  // Glowing hot-chestnut brazier safely placed on the platform edge (clear of the track)
+  const bx = Math.round(st.x + tx * 2.5 - nx * 4.8);
+  const bz = Math.round(st.z + tz * 2.5 - nz * 4.8);
+  if (!geo?.railInfo || !(geo.railInfo(bx, bz)?.d < 3.6)) {
+    const by = gen.height(bx, bz) + 1;
+    const brazier = buildBrazier(fine, 0.9);
+    brazier.position.set(bx + 0.5, by, bz + 0.5);
+    scene.add(brazier);
+    objects.push(brazier);
+    brazier.traverse(c => { if (c.isMesh && c.userData.flicker) lit.push(c); });
+    if (fine && brazier.userData.tick) fx.push(brazier.userData.tick);
+  }
 }
 
 // Build a tiny robin, feet at y=0, ~0.3 tall — a wee 3D bird that hops on the

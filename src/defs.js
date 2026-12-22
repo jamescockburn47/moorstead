@@ -58,6 +58,8 @@ export const B = {
   HOME_FLAG: 60,   // a planted base flag — marks thi home; tha respawns here if tha falls
   STRONGBOX: 61,   // oak strongbox wi' iron banding — stash goods an' brass; what's boxed doesn't fall wi' thee
   INN_DOOR: 62,    // an inn's threshold — right-click to cross; never breaks (protected region)
+  WOOD_DOOR: 198,      // 1x2 wooden cottage door (closed) — shared door art & mesher
+  WOOD_DOOR_OPEN: 199, // 1x2 wooden cottage door (open, swung into jamb)
 };
 
 // ---- Item ids (blocks double as items; pure items start at 64) ----
@@ -186,6 +188,8 @@ D[B.FENCE] = { name: 'Sheep Hurdle', kind: 'solid', tex: { t: TILE.PLANKS, s: TI
 D[B.GATE] = { name: 'Field Gate', kind: 'solid', tex: { t: TILE.LOG_TOP, s: TILE.LOG_SIDE, b: TILE.LOG_TOP }, hard: 1.2, tool: 'axe', drop: B.GATE };
 // An inn's threshold — right-click to cross; never breaks (region-protected in a later task).
 D[B.INN_DOOR] = { name: 'Tavern Door', kind: 'solid', tex: { t: TILE.LOG_TOP, s: TILE.PLANKS, b: TILE.LOG_TOP }, hard: 999, tool: null, drop: null };
+D[B.WOOD_DOOR] = { name: 'Wooden Door', kind: 'solid', tex: { t: 146, s: 146, b: 146 }, hard: 1.0, tool: 'axe', drop: B.WOOD_DOOR, door: true, doorOpen: false };
+D[B.WOOD_DOOR_OPEN] = { name: 'Wooden Door (Open)', kind: 'cutout', tex: { t: 147, s: 147, b: 147 }, hard: 1.0, tool: 'axe', drop: B.WOOD_DOOR, door: true, doorOpen: true };
 D[B.MINE_ENTRANCE] = { name: 'Mine Entrance', kind: 'solid', tex: { t: TILE.MINE_ENTRANCE, s: TILE.MINE_ENTRANCE, b: TILE.MINE_ENTRANCE }, hard: 2.5, tool: 'pick', drop: B.MINE_ENTRANCE };
 D[B.PIT_PROPS] = { name: 'Pit Props', kind: 'solid', tex: { t: TILE.PIT_PROPS, s: TILE.PIT_PROPS, b: TILE.PIT_PROPS }, hard: 1.5, tool: 'axe', drop: B.PIT_PROPS };
 D[B.SAFETY_LAMP] = { name: 'Safety Lamp', kind: 'solid', tex: { t: TILE.SAFETY_LAMP, s: TILE.SAFETY_LAMP, b: TILE.SAFETY_LAMP }, hard: 0.4, tool: 'pick', drop: B.SAFETY_LAMP, light: true };

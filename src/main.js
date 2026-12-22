@@ -19,6 +19,7 @@ import { SunShaftsShader, sunShaftStrength } from './sunshafts.js';
 import { stepGroundWet, stepSpate } from './wetness.js';
 import { stepAccumulation, accumulationTarget, isFrozen, overcastGrey } from './snow.js';
 import { getIconURL, retintAtlasForSeason, retintAtlasForEra, getCutoutAtlas } from './textures.js';
+import { paintSandboxAtlas } from './freeplay/sandbox-blocks.js';
 import { ERA_1900, ERA_VIKING, seedForEra, eraForSeed, eraRoomName, eraTownName, VIKING_CAST } from './era.js';
 import { LongshipFleet, longshipCamPose, nearestDryShore } from './longship.js';
 import { World } from './world.js';
@@ -302,6 +303,7 @@ class Game {
     this.camera.rotation.order = 'YXZ';
 
     this.atlas = initMaterials();
+    paintSandboxAtlas(this.atlas);
     // cutout foliage casts leaf-shaped shadows, not quad-shaped ones: t' shadow-map
     // depth pass needs its own alpha-tested depth material (shared, one instance)
     this._cutoutDepth = new THREE.MeshDepthMaterial({
@@ -5660,6 +5662,18 @@ class Game {
         if (this._playerInParlour) { this.openInnNotes(); return; }   // game method: sets state='notes' + frees the pointer so it's clickable/closable
         this.openBoard(true); return;
       }
+      if (hit.id === B.WOOD_DOOR || hit.id === B.WOOD_DOOR_OPEN) {
+        const nextId = hit.id === B.WOOD_DOOR ? B.WOOD_DOOR_OPEN : B.WOOD_DOOR;
+        const ys = [hit.y];
+        if (this.world.getBlock(hit.x, hit.y + 1, hit.z) === hit.id) ys.push(hit.y + 1);
+        if (this.world.getBlock(hit.x, hit.y - 1, hit.z) === hit.id) ys.push(hit.y - 1);
+        for (const dy of ys) {
+          this.world.setBlock(hit.x, dy, hit.z, nextId);
+          if (this.netActive && this.net) this.net.sendEdit(hit.x, dy, hit.z, nextId);
+        }
+        this.audio?.place?.(B.PLANKS);
+        return;
+      }
       if (hit.id === B.INN_DOOR) {
         for (const p of this.world.gen.inns.values()) {
           const { x0, z0, x1, z1 } = p.protectedBox;
@@ -7125,6 +7139,10 @@ class Game {
           else if (this._playerInParlour) hint = 'Right-click: inn notices';
           else hint = geo.nearStation(hit.x, hit.z, 8)
             ? 'Right-click: departures board' : 'Right-click: parish notices an\u2019 jobs';
+        } else if (hit.id === B.WOOD_DOOR) {
+          hint = 'Right-click to open door';
+        } else if (hit.id === B.WOOD_DOOR_OPEN) {
+          hint = 'Right-click to close door';
         } else if (hit.id === B.INN_DOOR) {
           // sky.time is in scope here (this.sky), so showing the shut hint on the surface
           // door costs nothing extra \u2014 same doorSurface test the interact branch uses

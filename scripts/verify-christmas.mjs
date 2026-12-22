@@ -89,11 +89,17 @@ try {
     }
     if (c.fathers.length !== 1 || c.fathers[0].where !== 'Whitby' || c.fathers[0].mesh.visible)
       throw Error('Father Christmas should only appear at Whitby');
-    // Bulls must never turn aggressive or attack players outside the train in Christmas Express!
+    // Bulls must never turn aggressive, and Boggarts must never crash on close-approach dissolve!
     const bull = game.entities.spawnMob('bull', game.player.pos.x + 1.5, game.player.pos.z);
     if (bull) {
       game.entities.update(0.1, game.player, game.sky, game.audio);
       if (bull.state === 'chase') throw Error('Bull chased player during Christmas Express');
+    }
+    const bog = game.entities.spawnMob('boggart', game.player.pos.x + 3.0, game.player.pos.z);
+    if (bog) {
+      game.entities.update(0.1, game.player, game.sky, game.audio);
+      if (Math.hypot(bog.pos.x - game.player.pos.x, bog.pos.z - game.player.pos.z) < 12)
+        throw Error('Boggart did not dissolve cleanly to the distance');
     }
   });
   for (const [width,height] of [[320,640],[390,844],[844,390]]) {

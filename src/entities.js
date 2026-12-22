@@ -2908,7 +2908,7 @@ export class Entities {
           const r = 26 + Math.random() * 10;
           const nx = player.pos.x + Math.cos(ang) * r, nz = player.pos.z + Math.sin(ang) * r;
           const ny = this.world.gen.height(Math.floor(nx), Math.floor(nz)) + 1;
-          mob.pos.set(nx, ny, nz);
+          mob.pos.x = nx; mob.pos.y = ny; mob.pos.z = nz;
           mob._renderY = ny;
           wishX = 0; wishZ = 0; speed = 0;
           mob.yaw = Math.atan2(player.pos.x - nx, player.pos.z - nz);
