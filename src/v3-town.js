@@ -33,8 +33,23 @@ export function buildTownFront(kit, site) {
     box([1, .065, .065], [x, 1.52, .55], C.cream);
   }
   if (b.biz) {
-    const title = { pub: 'PUBLIC HOUSE', shop: 'VILLAGE SHOP', chapel: 'PARISH CHAPEL' }[b.type] || b.type.toUpperCase();
-    kit.label(root, title, [-.5, 3.48, 1.57], 1.93, .54);
+    const title = b.type === 'chapel'
+      ? (b.churchName || (b.churchStyle === 'parish' ? 'PARISH CHURCH' : 'METHODIST CHAPEL'))
+      : ({ pub: 'PUBLIC HOUSE', shop: 'VILLAGE SHOP' }[b.type] || b.type.toUpperCase());
+    kit.label(root, title, [-.5, 3.48, 1.57], 2.15, .54);
+    if (b.type === 'chapel') {
+      // Historic Yorkshire church/chapel facade detail: gilt cross on parish churches,
+      // carved sandstone datestone pediment on Methodist chapels, plus warm porch lantern!
+      const isParish = b.churchStyle === 'parish';
+      if (isParish) {
+        box([.12, .95, .12], [0, b.wallH + 1.45, .56], C.brass);
+        box([.58, .12, .12], [0, b.wallH + 1.65, .56], C.brass);
+      } else {
+        box([1.15, .36, .16], [0, b.wallH + .55, .58], C.cream);
+      }
+      box([.24, .34, .24], [0, 2.55, .72], C.lamp);
+      box([.30, .08, .30], [0, 2.75, .72], C.iron);
+    }
     if (b.type === 'shop') {
       // A shallow striped canvas canopy at head-safe height, above the actual doorstep.
       const w = Math.min(3.5, width - .2);

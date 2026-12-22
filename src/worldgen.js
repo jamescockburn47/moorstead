@@ -1370,10 +1370,13 @@ export class Gen {
     const corner = (x === b.x0 || x === b.x1) && (z === b.z0 || z === b.z1);
     const midX = Math.floor((b.x0 + b.x1) / 2);
 
-    // clear t' inside up to t' rafters
-    for (let y = g + 1; y <= Math.min(HEIGHT - 1, g + 13); y++) data[IDX(lx, y, lz)] = B.AIR;
-    // footings and floor
-    data[IDX(lx, g, lz)] = onPerim ? (vk && corner ? B.LOG : wallMat) : B.PLANKS;
+    // clear t' inside up to t' rafters (extra headroom for crenellated church towers)
+    for (let y = g + 1; y <= Math.min(HEIGHT - 1, g + 15); y++) data[IDX(lx, y, lz)] = B.AIR;
+    // footings and floor (parish churches get dressed Yorkshire flagstones along the centre aisle!)
+    const isParishChurch = b.type === 'chapel' && !vk && b.churchStyle === 'parish';
+    data[IDX(lx, g, lz)] = onPerim
+      ? (vk && corner ? B.LOG : wallMat)
+      : (isParishChurch && Math.abs(x - midX) <= 1 ? B.STONEBRICK : B.PLANKS);
     for (let y = g - 1; y > g - 4 && y > 0; y--) {
       if (data[IDX(lx, y, lz)] === B.AIR) data[IDX(lx, y, lz)] = B.DIRT;
     }
@@ -1386,9 +1389,17 @@ export class Gen {
       if (doorHere) {
         data[IDX(lx, g + 1, lz)] = B.AIR;
         data[IDX(lx, g + 2, lz)] = B.AIR;
+        // Upper lancet / fanlight window centred above church & chapel doorways
+        if (b.type === 'chapel' && !vk && g + 4 < HEIGHT && b.wallH >= 5) {
+          data[IDX(lx, g + 4, lz)] = B.WINDOW;
+        }
       } else if (!corner && b.type !== 'barn' && (x + z) % 3 === 0) {
         data[IDX(lx, g + 2, lz)] = B.WINDOW;
-        if (b.type === 'chapel' && !vk) data[IDX(lx, g + 3, lz)] = B.WINDOW; // tall arched lights
+        if (b.type === 'chapel' && !vk) data[IDX(lx, g + 3, lz)] = B.WINDOW; // tall arched lancet lights
+      } else if (isParishChurch && corner && g + 2 < HEIGHT) {
+        // Dressed ashlar plinth buttress corners on medieval parish churches
+        data[IDX(lx, g + 1, lz)] = B.COBBLE;
+        data[IDX(lx, g + 2, lz)] = B.COBBLE;
       }
     }
 
@@ -1408,15 +1419,44 @@ export class Gen {
       }
     }
 
-    // chapel tower at t' north end (1900 only)
+    // Historically accurate 1900 North York Moors church tower or Methodist bellcote
     if (b.type === 'chapel' && !vk) {
-      const tx0 = b.x0 + 2, tx1 = b.x1 - 2, tz0 = b.z1 - 2, tz1 = b.z1;
-      if (x >= tx0 && x <= tx1 && z >= tz0 && z <= tz1) {
-        const tPerim = x === tx0 || x === tx1 || z === tz0 || z === tz1;
-        for (let y = g + 1; y <= g + 8 && y < HEIGHT; y++) {
-          data[IDX(lx, y, lz)] = tPerim ? B.STONEBRICK : B.AIR;
+      if (isParishChurch) {
+        // Medieval Yorkshire Parish Church: square crenellated bell-tower with belfry louvres,
+        // oak bell-frame beam, and corner/midpoint parapet merlons rising to g + 12!
+        const bw = b.x1 - b.x0 + 1;
+        const inset = bw >= 8 ? 2 : 1;
+        const tx0 = b.x0 + inset, tx1 = b.x1 - inset, tz0 = b.z1 - Math.min(3, b.z1 - b.z0 - 1), tz1 = b.z1;
+        if (x >= tx0 && x <= tx1 && z >= tz0 && z <= tz1) {
+          const tPerim = x === tx0 || x === tx1 || z === tz0 || z === tz1;
+          const tCorner = (x === tx0 || x === tx1) && (z === tz0 || z === tz1);
+          const tMidX = x === Math.floor((tx0 + tx1) / 2);
+          const tMidZ = z === Math.floor((tz0 + tz1) / 2);
+          for (let y = g + 1; y <= g + 11 && y < HEIGHT; y++) {
+            if (!tPerim) {
+              // Oak bell-frame beam inside the belfry chamber at g + 10
+              data[IDX(lx, y, lz)] = (y === g + 10 && tMidZ) ? B.LOG : B.AIR;
+            } else if (!tCorner && (y === g + 9 || y === g + 10) && (tMidX || tMidZ)) {
+              // Open arched belfry louvre openings on all four faces of the bell chamber
+              data[IDX(lx, y, lz)] = B.AIR;
+            } else {
+              data[IDX(lx, y, lz)] = B.STONEBRICK;
+            }
+          }
+          // Lead/slate flat tower deck at g + 11 inside + crenellated stone battlements at g + 12
+          if (!tPerim && g + 11 < HEIGHT) data[IDX(lx, g + 11, lz)] = B.SLATE;
+          if (tPerim && g + 12 < HEIGHT && (tCorner || tMidX || tMidZ)) {
+            data[IDX(lx, g + 12, lz)] = B.STONEBRICK; // merlons
+          }
         }
-        if (g + 9 < HEIGHT) data[IDX(lx, g + 9, lz)] = B.STONEBRICK; // cap
+      } else {
+        // 19th-Century Wesleyan / Primitive Methodist Moorland Chapel:
+        // Dressed stone gable bellcote rising cleanly above the south front ridge!
+        if (z === b.z0 && Math.abs(x - midX) <= 1 && roofY + 2 < HEIGHT) {
+          const isBellMid = x === midX;
+          data[IDX(lx, roofY + 1, lz)] = isBellMid ? B.AIR : B.STONEBRICK;
+          data[IDX(lx, roofY + 2, lz)] = B.STONEBRICK; // bellcote cap arch
+        }
       }
     }
 
@@ -1438,8 +1478,20 @@ export class Gen {
         if (fx === 9 && fz === 5) data[IDX(lx, g + 1, lz)] = B.RANGE;
         if (fx === 5 && fz === 5) data[IDX(lx, g + 1, lz)] = B.BENCH;
       } else if (b.type === 'chapel') {
-        if (fx === 1 && fz === 1 && !blocksThreshold(1, 1)) data[IDX(lx, g + 1, lz)] = B.LANTERN;
-        if (fx === 5 && fz === 1 && !blocksThreshold(5, 1)) data[IDX(lx, g + 1, lz)] = B.LANTERN;
+        const maxFx = b.x1 - b.x0 - 1, maxFz = b.z1 - b.z0 - 1;
+        // Authentic enterable church/chapel interior: clear central aisle from south door to
+        // north sanctuary, wooden nave pews on both sides, chancel altar/pulpit & warm lanterns!
+        if (fz === maxFz && fx === doorFx) {
+          data[IDX(lx, g + 1, lz)] = isParishChurch ? B.STONEBRICK : B.BOARD; // altar / preacher's pulpit
+        } else if (fz === maxFz && (fx === doorFx - 1 || fx === doorFx + 1)) {
+          data[IDX(lx, g + 1, lz)] = B.LANTERN; // sanctuary candles flanking the altar/pulpit
+        } else if (fz === maxFz - 1 && isParishChurch && fx === doorFx + 1 && fx < maxFx) {
+          data[IDX(lx, g + 1, lz)] = B.BOARD; // wooden lectern / pulpit
+        } else if (fx !== doorFx && fz >= 1 && fz <= maxFz - 1 && fz % 2 === 1) {
+          if (!blocksThreshold(fx, fz)) data[IDX(lx, g + 1, lz)] = B.BENCH; // rows of wooden pews
+        } else if (fz === 1 && (fx === 1 || fx === maxFx) && !blocksThreshold(fx, 1)) {
+          data[IDX(lx, g + 1, lz)] = B.LANTERN; // welcoming oil lanterns by the entrance
+        }
       } else if (b.type === 'cottage') {
         if (fx === 1 && fz === 1 && !blocksThreshold(1, 1)) data[IDX(lx, g + 1, lz)] = B.LANTERN;
       } else if (b.type === 'shop') {

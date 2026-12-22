@@ -584,8 +584,18 @@ export class MoorsGeography {
       for (const b of out) if (!(x1 < b.x0 || x0 > b.x1 || z1 < b.z0 || z0 > b.z1)) return null; // no overlap (allow touching)
       return Math.round((lo + hi) / 2);
     };
+    const PARISH_NAMES = {
+      Whitby: "ST. MARY'S CHURCH", Pickering: 'ST. PETER & PAUL', Goathland: "ST. MARY'S PARISH",
+      Grosmont: "ST. MATTHEW'S", Danby: "ST. HILDA'S CHURCH", Egton: "ST. HILDA'S PARISH",
+      Glaisdale: "ST. THOMAS'S", Helmsley: "ALL SAINTS' CHURCH", Kirkbymoorside: "ALL SAINTS'",
+      Osmotherley: "ST. PETER'S CHURCH", Castleton: "ST. MICHAEL'S", Staithes: "ST. PETER'S",
+      'Robin Hoods Bay': "ST. STEPHEN'S", 'Hutton-le-Hole': "ST. CHAD'S",
+    };
+    const METHODIST_NAMES = [
+      'WESLEYAN CHAPEL 1842', 'PRIMITIVE METHODIST', 'ZION CHAPEL 1854', 'BETHEL CHAPEL 1868',
+    ];
     const isViking = this.era === ERA_VIKING;
-    const add = (ccx, ccz, w, d, type) => {
+    const add = (ccx, ccz, w, d, type, extra = null) => {
       const x0 = Math.round(ccx - (w - 1) / 2), z0 = Math.round(ccz - (d - 1) / 2), x1 = x0 + w - 1, z1 = z0 + d - 1;
       const g = free(x0, z0, x1, z1, type === 'cottage' ? 2 : 3);
       if (g == null) return false;
@@ -597,13 +607,18 @@ export class MoorsGeography {
         return true;
       }
       const roof = type === 'chapel' ? 'slate' : (rnd() < 0.6 ? 'pantile' : 'slate');
+      const wallH = type === 'chapel' && extra?.churchStyle === 'parish' ? 6 : (biz ? 5 : 4);
       // `biz` buildings get a sign post + a cleared, levelled doorstep in the dressing pass
-      out.push({ x0, z0, x1, z1, g, type, wallH: biz ? 5 : 4, roof, wall: biz ? 'stonebrick' : 'cobble', biz });
+      out.push({ x0, z0, x1, z1, g, type, wallH, roof, wall: biz ? 'stonebrick' : 'cobble', biz, ...(extra || {}) });
       return true;
     };
     const R = v.radius, hero = v.name === 'Whitby';
-    // PLACES OF BUSINESS — every town gets a CHURCH (with tower) and a PUB, then shops; worked out
-    // in rings from the centre so they cluster on the high street and the player's led to them.
+    const isParishTown = hero || R >= 36 || !!PARISH_NAMES[v.name];
+    const parishName = PARISH_NAMES[v.name] || "ST. HILDA'S PARISH";
+    const methName = METHODIST_NAMES[Math.abs((v.x * 7 + v.z * 13) | 0) % METHODIST_NAMES.length];
+    // PLACES OF BUSINESS — every 1900 town gets a historically accurate Parish Church (crenellated
+    // bell tower + nave/chancel) or Wesleyan/Primitive Methodist Chapel (bellcote + tall lancets),
+    // and larger towns get BOTH — just like real c.1900 North York Moors villages!
     const wanted = isViking
       ? [
           { type: 'pub', sizes: [[9, 5], [7, 5], [6, 4]] },          // Jarl's Mead Hall / Longhall
@@ -611,20 +626,23 @@ export class MoorsGeography {
           { type: 'shop', sizes: [[6, 4], [5, 4]] },
         ]
       : [
-          { type: 'chapel', sizes: [[8, 6], [6, 5], [5, 4], [4, 4]] },  // a church (smaller if hemmed in)
+          isParishTown
+            ? { type: 'chapel', sizes: [[10, 7], [9, 6], [8, 6], [6, 5], [5, 4]], extra: { churchStyle: 'parish', churchName: parishName } }
+            : { type: 'chapel', sizes: [[7, 5], [6, 5], [5, 4], [4, 4]], extra: { churchStyle: 'methodist', churchName: methName } },
+          ...(hero || R >= 44 ? [{ type: 'chapel', sizes: [[7, 5], [6, 5], [5, 4]], extra: { churchStyle: 'methodist', churchName: methName } }] : []),
           { type: 'pub', sizes: [[7, 5], [6, 4], [5, 4], [4, 4]] },
           { type: 'shop', sizes: [[6, 5], [5, 4], [4, 4]] },
           { type: 'shop', sizes: [[6, 5], [5, 4]] },
         ];
     if (hero) for (let i = 0; i < (isViking ? 2 : 3); i++) wanted.push({ type: 'shop', sizes: [[7, 5], [6, 5], [5, 4]] });
-    for (const { type, sizes } of wanted) {
+    for (const { type, sizes, extra } of wanted) {
       let done = false;
       for (const [w, d] of sizes) {
         if (done) break;
         for (let ring = 5; ring < R + 12 && !done; ring += 5)
           for (let k = 0; k < 12 && !done; k++) {
             const a = k * Math.PI / 6 + rnd();
-            if (add(v.x + Math.cos(a) * ring, v.z + Math.sin(a) * ring, w, d, type)) done = true;
+            if (add(v.x + Math.cos(a) * ring, v.z + Math.sin(a) * ring, w, d, type, extra)) done = true;
           }
       }
     }
