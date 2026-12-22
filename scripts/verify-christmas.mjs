@@ -55,6 +55,26 @@ try {
   await page.keyboard.press('e');
   await page.locator('.express-action').tap();
   await page.waitForFunction(() => game.christmasExpress.trainMode === 'run');
+  // Follow only the visible cues, with Web Audio disabled.
+  await page.evaluate(() => {
+    const order = [];
+    window.bellOrder = order;
+    document.querySelector('.express-play').click();
+    const msg = document.querySelector('.round-message');
+    const observer = new MutationObserver(() => {
+      const note = /^Bell (\d)/.exec(msg.textContent);
+      if (note) order.push(Number(note[1])-1);
+      if (msg.textContent.startsWith('Your turn')) observer.disconnect();
+    });
+    observer.observe(msg, { childList:true });
+  });
+  await page.waitForFunction(() => document.querySelector('.round-message').textContent.startsWith('Your turn'));
+  const order = await page.evaluate(() => window.bellOrder);
+  assert.equal(order.length, 3);
+  for (const note of order) await page.locator('.round-options button').nth(note).tap();
+  assert.equal(await page.evaluate(() => game.christmasExpress.stamps.size), 1);
+  await page.keyboard.press('Escape');
+  await page.locator('.express-round').waitFor({state:'detached'});
   await page.keyboard.press('b');
   await page.keyboard.press('Escape');
   await page.locator('[data-view=overhead]').tap();
@@ -85,6 +105,15 @@ try {
       const pr = c.parcels.find(x=>x.stIdx === c.stationIdx);
       return pr._verifiedLoaded;
     }, null, {timeout: 90000});
+    if (leg === 1) {
+      await page.locator('.express-play').tap();
+      for (let i=0; i<3; i++) {
+        const town = await page.locator('.post-letter b').innerText();
+        await page.locator('.round-options button').filter({hasText:town}).tap();
+      }
+      assert.equal(await page.evaluate(() => game.christmasExpress.stamps.size),2);
+      await page.locator('.express-close').tap();
+    }
     await page.evaluate(() => {
       const c = game.christmasExpress;
       const pr = c.parcels.find(x=>x.stIdx === c.stationIdx);
@@ -99,6 +128,7 @@ try {
   await page.locator('.express-dialog').waitFor();
   assert.equal(await page.evaluate(() => game.christmasExpress.found.size),3);
   assert.match(await page.locator('dialog').innerText(), /All three parcels/);
+  assert.match(await page.locator('dialog').innerText(), /2\/7/);
   for (const count of [0,2,3]) {
     await page.evaluate(n => {
       const c = game.christmasExpress;

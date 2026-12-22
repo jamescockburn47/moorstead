@@ -36,6 +36,7 @@ import { Milestones } from './milestones.js';
 import { Net } from './multiplayer.js';
 import { initTelemetry } from './telemetry.js';
 import { escHtml } from './escape.js';
+import { collideTrain } from './trainCollision.js';
 import { buildTrain } from './train.js';
 import { Rails } from './rails.js';
 import { RoadLayer } from './roads.js';
@@ -6433,7 +6434,12 @@ class Game {
       // player
       if (playing && !this.player.dead) {
         if (this.boat) this.updateBoat(dt);
-        else this.player.update(dt, this.input, this.audio, _season, _skyTime01Plus);
+        else {
+          const prev = Object.assign(this._beforeWalk ||= {}, this.player.pos);
+          this.player.update(dt, this.input, this.audio, _season, _skyTime01Plus);
+          collideTrain(this.world, this.player, prev, this.train);
+          for (const branch of this.branchTrains || []) collideTrain(this.world, this.player, prev, branch.train);
+        }
       } else if (!playing && this.state !== 'riding') {
         // UI open: physics still ticks but wi' no input
         this.player.update(dt, { keys: {}, jumpTapped: false }, this.audio, _season, _skyTime01Plus);

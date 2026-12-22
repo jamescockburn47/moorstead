@@ -1,4 +1,5 @@
 // Free Play trains — delegates schedule & wheel/rod kinematics to centralized src/trainSim.js.
+import { collideTrain } from '../trainCollision.js';
 import { buildTrain } from '../train.js';
 import { trainScheduleAt, poseTrainRake, TRAIN_RAKE_LENGTH } from '../trainSim.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
@@ -50,6 +51,9 @@ export class FreeplayTrains {
         for (const part of route.train.parts) part.group.traverse(object => { if (object.isLight) object.visible = false; });
       }
       poseTrainRake(route.train, geo, path, state, dt, scene);
+      if (!this.game.vehicles?.driving && !this.game.paused && this.game.ready) {
+        collideTrain(world, player, this.game._prevPos, route.train);
+      }
     }
   }
 

@@ -297,6 +297,14 @@ export class AudioEngine {
   // one struck bell = additive partials at bell ratios, each a sine with a near-
   // instant attack and a long exponential decay (higher partials die faster). The
   // tierce (1.2, the minor third) is what makes metal read as a *bell*.
+  chime(frequency, volume = .16) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.osc('sine', frequency, t, .64, volume);
+    this.osc('sine', frequency * 2.01, t, .31, volume * .4);
+    this.osc('sine', frequency * 3.55, t, .14, volume * .16);
+  }
+
   _bellStrike(f0, t0, dest) {
     if (!this.ctx) return;
     // [ratio, level, decay(s)] — hum, prime, tierce(min-3rd), quint(5th), nominal, + two upper

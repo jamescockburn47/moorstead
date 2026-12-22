@@ -7,6 +7,8 @@
 //   • Reserved empty seat in the decorated Victorian carriage (never sit inside another passenger).
 //   • Cold, hunger, fatigue, damage & inventory clutter completely turned off.
 import * as THREE from 'three';
+import { playExpressGame } from './expressGames.js';
+import { makeFatherChristmas } from './fatherChristmas.js';
 import { isSolid, isLiquid } from './defs.js';
 import { makeVillager, lookFromSpec, outfitSpecFor } from './entities.js';
 
@@ -149,7 +151,12 @@ export function dressLiveChristmasCarriage(g) {
     const spec = outfitSpecFor(cs.role, cs.id);
     spec.scale = Math.min(0.84, Math.max(0.76, (spec.scale || 1) * 0.80));
     const model = makeVillager(lookFromSpec(spec));
-    if (model.legs) for (const leg of model.legs) leg.visible = false;
+    // The shared rig stores both arms after the two legs.
+    for (const leg of model.legs.slice(0,2)) leg.visible = false;
+    for (const arm of model.legs.slice(2)) {
+      arm.rotation.x = -.54;
+      arm.position.z += .12;
+    }
     const matTrouser = new THREE.MeshLambertMaterial({ color: cs.legCol });
     const seatLegs = new THREE.Group();
     for (const lx of [-0.12, 0.12]) {
@@ -174,7 +181,7 @@ function makeFatherSign(subtitle) {
   const ctx = c.getContext('2d');
   if (!ctx) return null;
   ctx.clearRect(0, 0, 680, 148);
-  ctx.fillStyle = 'rgba(252, 246, 228, 0.97)';
+  ctx.fillStyle = '#102d2a';
   ctx.strokeStyle = '#1b5e32';
   ctx.lineWidth = 8;
   ctx.beginPath();
@@ -184,120 +191,28 @@ function makeFatherSign(subtitle) {
   ctx.strokeStyle = '#d4a63a';
   ctx.lineWidth = 3;
   ctx.strokeRect(24, 24, 632, 100);
-  ctx.fillStyle = '#164d29';
+  ctx.fillStyle = '#fff2ce';
   ctx.font = 'bold 36px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.fillText('🎄 Old Father Christmas', 340, 66);
-  ctx.fillStyle = '#8e1820';
+  ctx.fillStyle = '#edcb91';
   ctx.font = 'bold 26px Georgia, serif';
   ctx.fillText(subtitle || 'Press [E] or Click to Talk', 340, 106);
   const tex = new THREE.CanvasTexture(c);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
-  sp.scale.set(2.45, 0.53, 1);
+  sp.scale.set(2.18, 0.475, 1);
   sp.position.set(0, 2.48, 0);
   sp.renderOrder = 30;
   return sp;
 }
 
-// Authentic, jolly Victorian English Old Father Christmas (Dickensian c.1900 holly-green fur-trimmed robe,
-// lush holly-and-ivy crown wreath with crimson berries, friendly rosy smiling face & neatly tailored snowy beard,
-// glowing brass storm lantern, festive holly-trimmed walking staff & overflowing toy sack!).
 function buildFatherChristmas(subtitle) {
-  const spec = outfitSpecFor('villager', 'father-christmas-green');
-  spec.scale = 1.06;
-  spec.width = 1.12;
-  spec.skin = 0xf4c4a4;
-  spec.hair = 0xfafaf6;
-  spec.jumper = 0x185c30; // rich Victorian holly-green velvet robe
-  spec.skirt = 0x134a26;  // deep evergreen lower robe
-  spec.hat = null;
-  spec.cap = null;
-  spec.shawl = null;
-  const model = makeVillager(lookFromSpec(spec));
+  const model = makeFatherChristmas(1.06);
   const g = model.group;
-
-  const matGreen  = new THREE.MeshLambertMaterial({ color: 0x185c30 });
-  const matTrim   = new THREE.MeshLambertMaterial({ color: 0xf8f5ee }); // fluffy snowy white fur trim
-  const matBelt   = new THREE.MeshLambertMaterial({ color: 0x261a12 });
-  const matBrass  = new THREE.MeshPhongMaterial({ color: 0xe8bc42, specular: 0xfff6cc, shininess: 95 });
-  const matBeard  = new THREE.MeshLambertMaterial({ color: 0xfafaf6 });
-  const matCheek  = new THREE.MeshLambertMaterial({ color: 0xe68484 });
-  const matHolly  = new THREE.MeshLambertMaterial({ color: 0x1e6b38 });
-  const matBerry  = new THREE.MeshPhongMaterial({ color: 0xd02028, specular: 0xffc0c0, shininess: 90 });
-  const matFlame  = new THREE.MeshBasicMaterial({ color: 0xffe694 });
-  const matWood   = new THREE.MeshLambertMaterial({ color: 0x5c3a1e });
-  const matSack   = new THREE.MeshLambertMaterial({ color: 0x825c38 });
-  const matGift1  = new THREE.MeshLambertMaterial({ color: 0xb02028 });
-  const matGift2  = new THREE.MeshLambertMaterial({ color: 0xdca832 });
-
-  // Flowing holly-green mantle shoulders + lavish snowy fur collar, cuffs, vertical trim & floor hem
-  const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.42, 0.34, 10), matGreen);
-  mantle.position.set(0, 1.14, 0); g.add(mantle);
-  const furCollar = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.065, 7, 14), matTrim);
-  furCollar.rotation.x = Math.PI / 2; furCollar.position.set(0, 1.28, 0); g.add(furCollar);
-  const furStrip = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.96, 0.05), matTrim);
-  furStrip.position.set(0, 0.72, 0.21); g.add(furStrip);
-  const furHem = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.11, 10), matTrim);
-  furHem.position.set(0, 0.18, 0); g.add(furHem);
-  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.09, 0.40), matBelt);
-  belt.position.set(0, 0.86, 0); g.add(belt);
-  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.11, 0.06), matBrass);
-  buckle.position.set(0, 0.86, 0.21); g.add(buckle);
-
-  // Jolly rosy cheeks & softly sculpted snowy beard/moustache sitting cleanly BELOW his eyes & nose!
-  for (const sx of [-1, 1]) {
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 5), matCheek);
-    cheek.position.set(sx * 0.105, 1.46, 0.18); g.add(cheek);
-    const stache = new THREE.Mesh(new THREE.SphereGeometry(0.055, 7, 5), matBeard);
-    stache.scale.set(1.3, 0.6, 0.7);
-    stache.position.set(sx * 0.055, 1.41, 0.195); g.add(stache);
-  }
-  const beard = new THREE.Mesh(new THREE.SphereGeometry(0.165, 9, 7), matBeard);
-  beard.scale.set(1.0, 1.35, 0.78); beard.position.set(0, 1.26, 0.13); g.add(beard);
-
-  // Traditional Victorian holly-and-ivy crown wreath with gleaming crimson berries atop his white hair!
-  for (let k = 0; k < 12; k++) {
-    const a = (k / 12) * Math.PI * 2;
-    const lf = new THREE.Mesh(new THREE.SphereGeometry(0.058, 6, 4), matHolly);
-    lf.scale.set(1.2, 0.7, 1.0);
-    lf.position.set(Math.cos(a) * 0.215, 1.66, Math.sin(a) * 0.215); g.add(lf);
-    if (k % 2 === 0) {
-      const br = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 4), matBerry);
-      br.position.set(Math.cos(a) * 0.24, 1.68, Math.sin(a) * 0.24); g.add(br);
-    }
-  }
-  // Fur-trimmed holly-green hood resting neatly at the back of his crown
-  const hood = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.36, 10), matGreen);
-  hood.position.set(0, 1.78, -0.08); hood.rotation.x = -0.45; g.add(hood);
-  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), matTrim);
-  pom.position.set(0, 1.92, -0.22); g.add(pom);
-
-  // Glowing Victorian brass storm lantern held warmly in his right hand
-  if (model.arms && model.arms[1]) model.arms[1].rotation.x = -0.7;
-  const lan = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.075, 0.22, 6), matFlame);
-  lan.position.set(0.38, 0.98, 0.34); g.add(lan);
-  const lanCap = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.08, 6), matBrass);
-  lanCap.position.set(0.38, 1.13, 0.34); g.add(lanCap);
-  const light = new THREE.PointLight(0xffc868, 2.8, 15, 1.35);
-  light.position.set(0.38, 1.10, 0.40); g.add(light);
-
-  // Festive holly-trimmed walking staff + overflowing burlap sack of wrapped Victorian toys!
-  const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 1.75, 7), matWood);
-  staff.position.set(-0.42, 0.88, 0.16); g.add(staff);
-  const staffBell = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.09, 6), matBrass);
-  staffBell.position.set(-0.42, 1.72, 0.22); g.add(staffBell);
-
-  const sack = new THREE.Mesh(new THREE.SphereGeometry(0.30, 9, 7), matSack);
-  sack.scale.set(1.0, 1.15, 0.9); sack.position.set(-0.62, 0.30, -0.05); g.add(sack);
-  const g1 = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), matGift1);
-  g1.position.set(-0.56, 0.62, -0.02); g1.rotation.y = 0.4; g.add(g1);
-  const g2 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.15, 0.15), matGift2);
-  g2.position.set(-0.70, 0.58, -0.10); g2.rotation.y = -0.3; g.add(g2);
-
   const sign = makeFatherSign(subtitle);
   if (sign) g.add(sign);
 
-  g.userData.fatherModel = model;
+  g.userData.greeting = { arm: model.arms[0], lanternArm: model.arms[1], lamp: model.lamp, light: model.light };
   return g;
 }
 
@@ -361,6 +276,7 @@ export class ChristmasExpressController {
     this.session = session;
     this.active = true;
     this.found = new Set();
+    this.stamps = new Set();
     this.departuresConfirmed = new Set();
     this.completed = false;
     this.carolsMuted = false;
@@ -453,7 +369,7 @@ export class ChristmasExpressController {
     const pick = stList[this.stationIdx];
     if (pick) {
       const p0 = geo.samplePos(this.trainS);
-      const wantX = p0.x - p0.tz * 5.5, wantZ = p0.z + p0.tx * 5.5;
+      const wantX = p0.x + p0.tx * 12 + p0.tz * 2, wantZ = p0.z + p0.tz * 12 - p0.tx * 2;
       const fcSpot = this._findOpenSpot(wantX, wantZ, placedPts, 7.0, 4.0);
       const fc0 = buildFatherChristmas('The train will wait!');
       fc0.position.set(fcSpot.x + 0.5, fcSpot.y, fcSpot.z + 0.5);
@@ -462,7 +378,7 @@ export class ChristmasExpressController {
       this.fathers.push({ mesh: fc0, pos: fcVec, where: 'Pickering' });
       placedPts.push({ x: fcVec.x, z: fcVec.z });
 
-      const spSpot = this._findOpenSpot(fcSpot.x - p0.tx * 5.0, fcSpot.z - p0.tz * 5.0, placedPts, 3.8, 3.5);
+      const spSpot = this._findOpenSpot(fcSpot.x + p0.tx * 2 + p0.tz * 4, fcSpot.z + p0.tz * 2 - p0.tx * 4, placedPts, 3.8, 3.5);
       this.startSpawn = {
         x: spSpot.x + 0.5, y: spSpot.y + 0.2, z: spSpot.z + 0.5,
         yaw: Math.atan2(spSpot.x - fcSpot.x, spSpot.z - fcSpot.z),
@@ -580,6 +496,7 @@ export class ChristmasExpressController {
         <button class="express-hop"></button>
         <button class="express-talk">Father Christmas</button>
         <button class="express-skip"></button>
+        <button class="express-play"></button>
         <button class="express-music" aria-label="Toggle carols"></button>
       </div>
       <div class="express-help"></div>
@@ -594,6 +511,8 @@ export class ChristmasExpressController {
     this.departBtn = find('.express-skip');
     this.talkFatherBtn = find('.express-talk');
     this.musicBtn = find('.express-music');
+    this.playBtn = find('.express-play');
+    this.playBtn.onclick = () => playExpressGame(this, g.state === 'riding');
     this.help = find('.express-help');
     this.camDock = find('#xmas-camera-dock');
     this.camBtns = [...wrap.querySelectorAll('[data-view]')];
@@ -663,6 +582,12 @@ export class ChristmasExpressController {
     const nextName = this.stations[this.targetStationIdx]?.name;
     const label = (el, text) => { if (el.textContent !== text) el.textContent = text; };
     const hereP = this.hereParcel;
+    const onPlatform = !riding && this.routeCursor > 0 && !this.atWhitby;
+    this.playBtn.hidden = !moving && !onPlatform;
+    if (!this.playBtn.hidden) {
+      const won = this.stamps.has((moving ? 'bell' : 'post') + this.routeCursor);
+      label(this.playBtn, (won ? '★ ' : '') + (moving ? '♫ Bell game' : 'Sort mail'));
+    }
     const p = g.player.pos;
     const sp = !riding && g.world.gen.geo.samplePos(this.trainS);
     const far = sp && Math.hypot(p.x - sp.x, p.z - sp.z) > 18;
@@ -720,6 +645,8 @@ export class ChristmasExpressController {
   }
 
   _closeCard() {
+    this.endRound?.();
+    this.endRound = null;
     this.cardEl?.remove();
     this.cardEl = null;
     this._syncButtons();
@@ -747,9 +674,10 @@ export class ChristmasExpressController {
     if (this.atWhitby && this.game.state === 'playing') {
       this.completed = true;
       const gold = this.found.size === this.parcels.length;
+      const stamps = this.stamps.size ? '<br><strong>★ Souvenir stamps · ' + this.stamps.size + '/7</strong>' : '';
       const message = gold ? '<b>★ All three parcels delivered! ★</b><br>Every present is here in time for Christmas morning.'
         : 'The stationmaster sent the remaining mail ahead. Every parcel reached Whitby in time for Christmas!';
-      this._card('Happy Christmas from Moorstead', message +
+      this._card('Happy Christmas from Moorstead', message + stamps +
         '<br><br>Thank you for riding No. 1275 across the snowy Yorkshire Moors.<br><br><em>Love from James (45) and Henry (9)</em>',
         'Explore Whitby', 'Ride again', () => this.game.startChristmasExpress(), gold);
       return;
@@ -767,6 +695,7 @@ export class ChristmasExpressController {
     if (!p) return;
 
     if (g.train?.carriage?.group) dressLiveChristmasCarriage(g.train.carriage.group);
+    if (this.endRound && this.trainMode === 'dwell' && g.state === 'riding') this._closeCard();
     this._syncButtons();
 
     for (const pr of this.parcels) {
@@ -818,8 +747,14 @@ export class ChristmasExpressController {
         }
       }
       fc.mesh.rotation.y = Math.atan2(p.x - fc.pos.x, p.z - fc.pos.z);
-      const fm = fc.mesh.userData.fatherModel;
-      if (fm && fm.arms && fm.arms[0]) fm.arms[0].rotation.x = -0.55 - Math.sin(this._t * 3.0) * 0.22;
+      const { arm, lanternArm, lamp, light } = fc.mesh.userData.greeting;
+      const wave = Math.max(0, Math.cos(this._t * .95));
+      arm.rotation.x = -.27 - wave * 1.82;
+      arm.rotation.z = -.28 - wave * (.36 + .25 * Math.sin(this._t * 6));
+      lanternArm.rotation.x = -.41 + Math.sin(this._t * 1.6) * .055;
+      lamp.rotation.x = .41 - Math.sin(this._t * 1.6 - .4) * .065;
+      lamp.rotation.z = -.22;
+      light.intensity = 1.46 + .06 * Math.sin(this._t * 5);
       if (!this.completed && this.atWhitby && fc.where === 'Whitby' &&
           g.state === 'playing' && Math.hypot(p.x - fc.pos.x, p.z - fc.pos.z) < 4.2) {
         this.talkToFatherChristmas();
@@ -828,6 +763,7 @@ export class ChristmasExpressController {
   }
 
   dispose() {
+    this.endRound?.();
     this.active = false;
     if (this.game?.world) this.game.world.christmasSafeMode = false;
     if (this._onKey) { window.removeEventListener('keydown', this._onKey); this._onKey = null; }

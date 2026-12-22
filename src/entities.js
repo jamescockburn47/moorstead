@@ -1,5 +1,6 @@
 // Mobs (Swaledale sheep, grouse, hares, barghest, boggarts), item drops, particles.
 import * as THREE from 'three';
+import { makeFatherChristmas } from './fatherChristmas.js';
 import { B, I, BLOCKS, isSolid } from './defs.js';
 import { FARM_THRESHOLD } from './economy.js';
 import { moveEntity, boxCollides } from './physics.js';
@@ -257,13 +258,20 @@ function getProcTex(kind) {
     }
     // Front-only portrait details (strictly inside [0..64))
     ctx.fillStyle = 'rgb(156,126,104)';
-    ctx.fillRect(14, 20, 12, 3); ctx.fillRect(38, 20, 12, 3);      // expressive brows
+    for (const x of [10, 39]) {
+      ctx.fillRect(x, 20, 15, 3);
+      ctx.fillRect(x + 3, 18, 9, 2);
+      ctx.fillStyle = 'rgb(255,197,187)';
+      ctx.fillRect(x, 34, 13, 6);
+      ctx.fillStyle = 'rgb(156,126,104)';
+    }
     ctx.fillStyle = 'rgb(214,186,164)';
     ctx.fillRect(30, 26, 4, 12);                                   // nose bridge
     ctx.fillStyle = 'rgb(184,152,130)';
     ctx.fillRect(28, 38, 8, 2);                                    // subtle nose base shadow
-    ctx.fillStyle = 'rgb(176,118,104)';
-    ctx.fillRect(24, 45, 16, 3);                                   // warm smiling lips
+    ctx.fillStyle = 'rgb(130,65,61)';
+    ctx.fillRect(24, 45, 16, 3);
+    ctx.fillRect(21, 43, 4, 3); ctx.fillRect(39, 43, 4, 3);                                   // warm smiling lips
     ctx.fillStyle = 'rgb(206,144,128)';
     ctx.fillRect(26, 48, 12, 2);
   } else if (kind === 'fleece') {
@@ -1402,7 +1410,7 @@ function makeVillager(look) {
   }
   // expressive rounded eyes seated flush on the curved front of the sculpted head
   for (const x of [-0.075, 0.075]) {
-    const eye = nbox(0.052, 0.052, 0.03, 0x1a1816, null, 'head');
+    const eye = nbox(0.049, 0.056, 0.031, 0x261d1d, null, 'head');
     eye.position.set(x, 1.38, 0.185); g.add(eye);
   }
   // the wardrobe: role dress + seeded trimmings (≤4 boxes, see OUTFIT_BOXES)
@@ -1410,21 +1418,15 @@ function makeVillager(look) {
   return { group: outer, legs: legs.concat(arms), body, head };
 }
 
-// ---------- Merlin wizard extras ----------
-// Re-robes a freshly-built villager.  isFC = true → Victorian Father Christmas
-// (deep holly-green robe, white fur trim, green hood with white bobble).
-// isFC = false (default) → indigo wizard (gold trim, pointed hat with glowing orb).
-// Takes the whole villager model so it can restyle its parts.
-// s = look.scale (1.0 for a standard-height adult).
+// Winter Merlin shares the railway's model, including during a season change.
 function makeWizardExtras(model, s, isFC = false) {
-  const group   = model.group;
-
-  // Palette — wizard vs Father Christmas
-  const ROBE    = isFC ? 0x2f6e4f : 0x352a78; // holly green / deep indigo
-  const ROBE_DK = isFC ? 0x1e4d37 : 0x231b52; // darker green / darker indigo
-  const TRIM    = isFC ? 0xf2f2f2 : 0xc9a23a; // white fur / gold
-  const BEARD   = 0xeae6dc;                    // near-white beard (same both ways)
-  const GLOW    = isFC ? 0xa8e6c8 : 0xffe080;  // soft mint glow / warm gold glow
+  if (isFC) {
+    Object.assign(model, makeFatherChristmas(s));
+    return;
+  }
+  const group = model.group;
+  const ROBE = 0x352a78, ROBE_DK = 0x231b52;
+  const TRIM = 0xc9a23a, BEARD = 0xeae6dc, GLOW = 0xffe080;
 
   // 1) Re-robe the villager: body, arms and legs so no brown shows. The head
   //    (skin) stays as the face.  model.legs holds legs + arms. Materials are
@@ -1439,7 +1441,7 @@ function makeWizardExtras(model, s, isFC = false) {
   } catch (e) { /* fail-safe — base avatar still renders */ }
 
   // 2) A fuller robe over the body + a flared skirt, for a proper silhouette.
-  //    Wizard: cinched with a gold belt.  Father Christmas: white fur hem band.
+  //    Wizard: cinched with a gold belt.
   const torso = new THREE.Mesh(
     new THREE.BoxGeometry(0.62 * s, 0.72 * s, 0.44 * s),
     new THREE.MeshLambertMaterial({ color: ROBE, emissive: GLOW, emissiveIntensity: 0.22 }),
@@ -1450,36 +1452,11 @@ function makeWizardExtras(model, s, isFC = false) {
     new THREE.MeshLambertMaterial({ color: ROBE_DK, emissive: GLOW, emissiveIntensity: 0.12 }),
   );
   skirt.position.y = 0.33 * s; group.add(skirt);
-  // belt / hem trim (gold for wizard, white fur for FC)
   const belt = new THREE.Mesh(
     new THREE.BoxGeometry(0.66 * s, 0.09 * s, 0.48 * s),
-    isFC
-      ? new THREE.MeshLambertMaterial({ color: TRIM })
-      : new THREE.MeshLambertMaterial({ color: TRIM, emissive: TRIM, emissiveIntensity: 0.3 }),
+    new THREE.MeshLambertMaterial({ color: TRIM, emissive: TRIM, emissiveIntensity: 0.3 }),
   );
   belt.position.y = 0.6 * s; group.add(belt);
-  if (isFC) {
-    // white fur hem at the base of the skirt
-    const hem = new THREE.Mesh(
-      new THREE.BoxGeometry(0.86 * s, 0.10 * s, 0.56 * s),
-      new THREE.MeshLambertMaterial({ color: TRIM }),
-    );
-    hem.position.y = 0.06 * s; group.add(hem);
-    // white fur cuffs on sleeves (arms are the lower items in model.legs — recolour front face via overlay box)
-    for (const cx of [-0.38, 0.38]) {
-      const cuff = new THREE.Mesh(
-        new THREE.BoxGeometry(0.16 * s, 0.10 * s, 0.18 * s),
-        new THREE.MeshLambertMaterial({ color: TRIM }),
-      );
-      cuff.position.set(cx * s, 0.72 * s, 0); group.add(cuff);
-    }
-    // white fur collar at throat
-    const collar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.50 * s, 0.10 * s, 0.46 * s),
-      new THREE.MeshLambertMaterial({ color: TRIM }),
-    );
-    collar.position.y = 1.20 * s; group.add(collar);
-  }
 
   // 3) A proper full beard: stacked tapering boxes from the jaw to mid-chest,
   //    with a moustache so it meets the face cleanly.  (Head centre ~1.34s.)
@@ -1497,32 +1474,7 @@ function makeWizardExtras(model, s, isFC = false) {
   );
   tash.position.set(0, 1.26 * s, 0.21 * s); group.add(tash);
 
-  // 4) Hat.
-  if (isFC) {
-    // Victorian Father Christmas: a rounded hood/cap in green with a white fur brim
-    // band and a white wool bobble on top — no wizard star.
-    const hatBrim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62 * s, 0.10 * s, 0.62 * s),
-      new THREE.MeshLambertMaterial({ color: TRIM }),
-    );
-    hatBrim.position.y = 1.56 * s; group.add(hatBrim);
-    const hatCap = new THREE.Mesh(
-      new THREE.BoxGeometry(0.52 * s, 0.40 * s, 0.52 * s),
-      new THREE.MeshLambertMaterial({ color: ROBE, emissive: GLOW, emissiveIntensity: 0.18 }),
-    );
-    hatCap.position.y = 1.77 * s; group.add(hatCap);
-    const hatTop = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38 * s, 0.22 * s, 0.38 * s),
-      new THREE.MeshLambertMaterial({ color: ROBE }),
-    );
-    hatTop.position.y = 2.04 * s; group.add(hatTop);
-    // white wool bobble
-    const bobble = new THREE.Mesh(
-      new THREE.SphereGeometry(0.10 * s, 8, 8),
-      new THREE.MeshLambertMaterial({ color: TRIM }),
-    );
-    bobble.position.y = 2.20 * s; group.add(bobble);
-  } else {
+  {
     // Wizard: wide-brim pointed hat with a gold band and a glowing tip.
     const brim = new THREE.Mesh(
       new THREE.BoxGeometry(0.74 * s, 0.06 * s, 0.74 * s),

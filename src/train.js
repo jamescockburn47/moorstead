@@ -259,7 +259,7 @@ function buildLoco() {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.45), plate);
     p.position.set(s * 1.07, 2.0, -2.15); p.rotation.y = s * Math.PI / 2; g.add(p);
   }
-  return { group: g, wheels, rods, funnel: fn, length: 6.4 };
+  return { group: g, wheels, rods, funnel: fn, length: 6.4, halfWidth: 1.18, height: 3.52 };
 }
 
 function buildTender() {
@@ -303,7 +303,7 @@ function buildTender() {
       box(0.08, 0.08, 0.62, STEEL, g, s * 1.09, 0.68, wz);         // leaf spring
     }
   }
-  return { group: g, wheels, length: 3.6 };
+  return { group: g, wheels, length: 3.6, halfWidth: 1.14, height: 2.68 };
 }
 
 // A proper open coach: carmine/cream livery outside, but a honey-veneer
@@ -455,7 +455,7 @@ function buildCarriage() {
   }
   // seat anchor: t' game seats up to four riders at (±0.55, ±0.85) round t' middle bay
   const seat = new THREE.Vector3(0.55, 2.2, -0.85);
-  return { group: g, wheels, seat, length: 7.6 };
+  return { group: g, wheels, seat, length: 7.6, halfWidth: 1.29, height: 3.08 };
 }
 
 // An open 2-axle goods wagon: planked wooden body on iron solebars, carrying a heap
@@ -497,7 +497,7 @@ function buildWagon() {
   const tailMat = new THREE.MeshBasicMaterial({ color: 0xff2820 });
   const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.14), tailMat);
   tail.position.set(0.55, 1.24, -(L / 2 + 0.08)); g.add(tail);
-  return { group: g, wheels, length: 5.3 };
+  return { group: g, wheels, length: 5.3, halfWidth: 1.12, height: 2.14 };
 }
 
 // T' whole rake as articulated parts. Each part carries a chainage offset

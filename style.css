@@ -1283,3 +1283,19 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
 #xmas-express-hud { display:flex; flex-direction:column; align-items:center; gap:6px; padding-top:max(9px,env(safe-area-inset-top)); }
 #xmas-express-hud[hidden] { display:none; }
 .christmas-game .touch-hud:has(.touch-move[hidden]) .touch-look { width:100%; height:100%; }
+
+#xmas-express-hud .express-play { background:#663956; }
+.express-round { padding: 20px; }
+.express-round .round-options { display:flex; justify-content:center; gap:5px; margin-top:14px; }
+.express-round .round-options button { flex:1; padding:5px 2px; margin:0; min-width:0; font-size:clamp(12px,3.4vw,16px); }
+.express-round .round-options span { display:block; font-size:25px; }
+.express-round .round-options button.ringing { background:#ffcf54; color:#40210f; box-shadow:0 0 12px #ffc54d; }
+.express-round .round-options strong { color:#883328; border:3px double; padding:8px 12px; transform:rotate(-4deg); }
+.express-round .express-close { background:#902233; }
+.express-round .round-message { margin:10px auto; }
+.post-letter { margin:auto; border:1px solid #ba9c62; background:#fffefa; padding:8px; width:80%; box-shadow:0 3px 6px #532a151f; }
+@media (max-height:480px) {
+  .express-round { padding:8px; font-size:15px; max-height:96dvh; }
+  .express-round h2 { margin:3px; font-size:21px; }
+  .express-round .round-options,.express-round .round-message { margin:5px auto; }
+}
