@@ -1272,7 +1272,7 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   background:#fff5dd; color:#25312c; border:4px double #8c2933; border-radius:14px;
   text-align:center; font:17px/1.5 Georgia,serif; margin:auto;
 }
-.express-dialog::backdrop { background:#00121fc4; }
+.express-dialog::backdrop { background:#00121f78; }
 .express-dialog h2 { margin:10px 0; line-height:1.1; color:#124e3d; }
 .express-dialog button { margin:4px; }
 .express-dialog.express-gold { background:linear-gradient(120deg,#fbe6a8,#fffae8,#f9dd8a); border-color:#a37319; }
@@ -1418,46 +1418,50 @@ html.touch #stats { bottom: calc(env(safe-area-inset-bottom) + 68px); }
   .m-instructions .m-return { min-height:36px; padding-block:3px; }
 }
 
-/* The illustrated railway guide leaves the moving scene and camera controls live. */
+/* Compact lower-third Victorian story card — keeps the upper scenery wide open on mobile & desktop! */
 #xmas-express-hud .express-tour { background:#145446; color:#fff8dc; border-color:#ebc778; }
 #xmas-express-hud .express-tour[aria-pressed=true] { background:#ffe3a4; color:#183730; }
+#xmas-express-hud .express-draughts { background:#5a2634; color:#fff8dc; border-color:#e8b96a; }
 #express-stories {
-  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
-  display:grid; grid-template-columns:42% 1fr 40px; gap:16px; align-items:center;
-  width:min(810px,93vw); padding:14px; box-sizing:border-box;
-  border:4px double #976636; border-radius:5px; box-shadow:0 10px 32px #07121999;
-  background:linear-gradient(110deg,#efdab2,#fff5db 44%,#f6e6bf);
-  color:#202629; font:18px/1.32 Georgia,serif;
+  position:absolute; bottom:max(106px, calc(env(safe-area-inset-bottom) + 98px)); left:50%; transform:translateX(-50%);
+  display:grid; grid-template-columns:230px 1fr 34px; gap:12px; align-items:center;
+  width:min(740px,94vw); padding:9px 11px; box-sizing:border-box;
+  border:3px double #976636; border-radius:8px; box-shadow:0 8px 26px #07121999;
+  background:linear-gradient(110deg,#efdab2f0,#fff5dbf2 44%,#f6e6bff0);
+  color:#202629; font:15px/1.28 Georgia,serif;
 }
-.tour-art svg, .tour-art img { display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:cover; border:2px solid #b5893d; border-radius:3px; box-shadow:0 3px 12px #09131d55; box-sizing:border-box; }
-.tour-story small { display:block; font:bold 11px/1.18 Georgia,serif; letter-spacing:1px; text-transform:uppercase; color:#873623; }
-.tour-story strong { display:block; font-size:25px; color:#183b3d; margin:5px 0; line-height:1.05; }
-.tour-nav { display:grid; gap:9px; }
-#xmas-express-hud .tour-nav button { font:26px/1 Georgia,serif; padding:0; min-height:41px; }
+.tour-art svg, .tour-art img { display:block; width:100%; height:auto; aspect-ratio:16/9; object-fit:cover; border:2px solid #b5893d; border-radius:3px; box-shadow:0 2px 10px #09131d55; box-sizing:border-box; }
+.tour-story small { display:block; font:bold 10px/1.15 Georgia,serif; letter-spacing:.9px; text-transform:uppercase; color:#873623; }
+.tour-story strong { display:block; font-size:19px; color:#183b3d; margin:3px 0; line-height:1.08; }
+.tour-story span { display:block; }
+.tour-nav { display:grid; gap:5px; }
+#xmas-express-hud .tour-nav button { font:20px/1 Georgia,serif; padding:0; min-height:30px; min-width:30px; }
+#xmas-express-hud .tour-nav .tour-close { font:bold 13px/1 sans-serif; background:#5e2226; }
 @media (max-width:740px) and (min-height:501px) {
-  #express-stories { width:min(410px,92vw); grid-template-columns:1fr 36px; gap:10px; padding:10px; font-size:16px; }
-  .tour-art { grid-column:1/-1; width:min(100%,38vh); margin:auto; }
-  .tour-story strong { font-size:21px; }
+  #express-stories { width:min(440px,94vw); bottom:max(98px, calc(env(safe-area-inset-bottom) + 92px)); grid-template-columns:118px 1fr 30px; gap:8px; padding:7px 8px; font-size:12.5px; line-height:1.22; }
+  .tour-art { width:100%; margin:0; }
+  .tour-story strong { font-size:15px; margin:2px 0; }
+  .tour-story small { font-size:9px; letter-spacing:.4px; }
+  #xmas-express-hud .tour-nav button { min-height:26px; font-size:16px; }
 }
 @media (max-width:360px) {
   #xmas-express-hud .express-bar:has(.express-tour:not([hidden])) button { padding-inline:4px; }
 }
 @media (max-height:640px) and (max-width:740px) {
-  #express-stories { font-size:14px; line-height:1.16; gap:7px; padding:7px; }
-  .tour-art { width:min(100%,32vh); }
-  .tour-story strong { font-size:18px; margin:3px 0; }
-  .tour-story small { font-size:10px; letter-spacing:.35px; }
+  #express-stories { font-size:12px; line-height:1.18; gap:7px; padding:6px 8px; }
+  .tour-story strong { font-size:14.5px; margin:2px 0; }
+  .tour-story small { font-size:9px; letter-spacing:.3px; }
 }
 @media (max-height:500px) {
-  #express-stories { width:min(765px,96vw); font-size:clamp(13px,2vw,16px); line-height:1.15; grid-template-columns:32% 1fr 34px; gap:8px; padding:7px; }
+  #express-stories { width:min(680px,95vw); bottom:max(86px, calc(env(safe-area-inset-bottom) + 82px)); font-size:12px; line-height:1.16; grid-template-columns:148px 1fr 28px; gap:8px; padding:5px 8px; }
   .tour-art { width:100%; }
-  .tour-story strong { font-size:19px; margin:3px 0; }
-  .tour-story small { font-size:10px; letter-spacing:.5px; }
-  #xmas-express-hud .tour-nav button { min-height:34px; }
+  .tour-story strong { font-size:15.5px; margin:2px 0; }
+  .tour-story small { font-size:9.5px; letter-spacing:.4px; }
+  #xmas-express-hud .tour-nav button { min-height:24px; font-size:15px; }
   #xmas-express-hud:has(.express-tour:not([hidden])) .express-progress { flex-basis:auto; }
 }
 @media (max-height:500px) and (max-width:505px) {
-  #express-stories { grid-template-columns:1fr 34px; }
+  #express-stories { grid-template-columns:1fr 28px; }
   .tour-art { display:none; }
 }
 @media (max-height:360px) {

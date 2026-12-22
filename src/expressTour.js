@@ -61,11 +61,11 @@ function preload(art) {
 }
 
 export function mountTour(c, panel, button) {
-  let enabled = false, leg = 0, page = 0, since = 0, last = '';
+  let enabled = true, leg = 0, page = 0, since = 0, last = '';
   panel.innerHTML = `<div class="tour-art"></div><div class="tour-story" aria-live="polite" aria-atomic="true">
     <small></small><strong></strong><span></span></div>
-    <div class="tour-nav"><button aria-label="Previous story">‹</button><button aria-label="Next story">›</button></div>`;
-  const [prev, next] = panel.querySelectorAll('button');
+    <div class="tour-nav"><button aria-label="Previous story">‹</button><button aria-label="Next story">›</button><button class="tour-close" aria-label="Hide stories">✕</button></div>`;
+  const [prev, next, hideBtn] = panel.querySelectorAll('button');
   const artHost = panel.querySelector('.tour-art');
   function show(index) {
     const chapter = chapters[leg - 1];
@@ -84,6 +84,7 @@ export function mountTour(c, panel, button) {
   }
   prev.onclick = () => show(page - 1);
   next.onclick = () => show(page + 1);
+  hideBtn.onclick = () => setEnabled(false);
   function setEnabled(on) {
     enabled = !!on;
     if (enabled) {
@@ -106,7 +107,7 @@ export function mountTour(c, panel, button) {
     }
     if (button && button.getAttribute('aria-pressed') !== String(enabled)) {
       button.setAttribute('aria-pressed', String(enabled));
-      button.textContent = enabled ? 'Hide tour' : 'Guided tour';
+      button.textContent = enabled ? '📖 Stories: On' : '📖 Stories';
     }
     if (!active) return false;
     if (leg !== c.routeCursor) {

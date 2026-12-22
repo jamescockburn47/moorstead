@@ -469,9 +469,10 @@ export class ChristmasExpressController {
 
         if (this.routeCursor === 1) g.audio?.whistle?.(0.32);
         else g.audio?.chime?.(587, 0.14);
-        // Prompt the passenger to consciously choose their carriage activity when departing Pickering!
-        if (this.routeCursor === 1 && !this.activityChosen && !this.cardEl) {
-          this.openActivityChooser();
+        // Default to the Guided Victorian Stories & automatic scenic cameras on departure!
+        if (this.routeCursor === 1 && !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+          this.autoViews = true;
+          this.viewTime = 0;
         }
       }
     }
@@ -522,7 +523,9 @@ export class ChristmasExpressController {
         <button class="express-hop"></button>
         <button class="express-ticket-btn">Your ticket</button>
         <button class="express-skip"></button>
-        <button class="express-activity"></button>
+        <button class="express-tour" aria-controls="express-stories" hidden></button>
+        <button class="express-play"></button>
+        <button class="express-draughts"></button>
         <button class="express-music" aria-label="Toggle carols"></button>
         <button class="express-settings" aria-label="Journey settings">⚙</button>
       </div>
@@ -540,10 +543,12 @@ export class ChristmasExpressController {
     this.ticketBtn = find('.express-ticket-btn');
     find('.express-settings').onclick = () => this.showSettings();
     this.musicBtn = find('.express-music');
-    this.activityBtn = find('.express-activity');
-    this.activityBtn.onclick = () => this.openActivityChooser();
+    this.playBtn = find('.express-play');
+    this.playBtn.onclick = () => openMerrills(this);
+    this.draughtsBtn = find('.express-draughts');
+    this.draughtsBtn.onclick = () => openDraughts(this);
     this.help = find('.express-help');
-    this.syncTour = mountTour(this, find('#express-stories'), null);
+    this.syncTour = mountTour(this, find('#express-stories'), find('.express-tour'));
     this.camDock = find('#xmas-camera-dock');
     this.autoBtn = find('.express-auto');
     this.autoBtn.onclick = () => {
@@ -575,8 +580,8 @@ export class ChristmasExpressController {
       }
       if (e.code === 'KeyB') this._hop();
       else if (e.code === 'KeyE') this.atWhitby ? this.talkToFatherChristmas() : this.showTicket();
-      else if (e.code === 'KeyM') { this.activityChosen = 'merrills'; this.syncTour.setEnabled(false); openMerrills(this); }
-      else if (e.code === 'KeyD') { this.activityChosen = 'draughts'; this.syncTour.setEnabled(false); openDraughts(this); }
+      else if (e.code === 'KeyM') openMerrills(this);
+      else if (e.code === 'KeyD') openDraughts(this);
       else return;
       e.preventDefault();
     };
@@ -682,12 +687,9 @@ export class ChristmasExpressController {
     const nextName = this.stations[this.targetStationIdx]?.name;
     const label = (el, text) => { if (el.textContent !== text) el.textContent = text; };
     const hereP = this.hereParcel;
-    this.activityBtn.hidden = !riding && !this.activityChosen;
-    const actLabel = this.syncTour.isEnabled() && moving ? 'Switch activity'
-      : this.activityChosen === 'merrills' ? 'Merrills / Activity'
-      : this.activityChosen === 'draughts' ? 'Draughts / Activity'
-      : 'Journey activity';
-    label(this.activityBtn, actLabel);
+    label(this.playBtn, (this.match?.state.winner === null ? '♟️ Resume Merrills' : '♟️ Merrills') + (touch ? '' : ' [M]'));
+    label(this.draughtsBtn, (this.draughtsMatch?.last ? '♛ Resume Draughts' : '♛ Draughts') + (touch ? '' : ' [D]'));
+    this.draughtsBtn.hidden = !riding && !this.draughtsMatch?.last;
     const p = g.player.pos;
     const sp = !riding && g.world.gen.geo.samplePos(this.trainS);
     const far = sp && Math.hypot(p.x - sp.x, p.z - sp.z) > 18;
@@ -737,7 +739,7 @@ export class ChristmasExpressController {
     label(this.camDock.querySelector('small'), cameraHint);
     let hint = '';
     if (riding && moving && !touring && this.legElapsed < 14 && !this.cardEl) {
-      hint = 'Tap Journey activity to switch between Guided Stories, Merrills, or Victorian Draughts.';
+      hint = 'Choose 📖 Stories, ♟️ Merrills, or ♛ Draughts in the top bar — or soak up the snowy moors!';
     }
     if (riding && !moving) hint = this.atWhitby ? 'Step off for your postcard' : 'Step off to find the parcel. The train will wait.';
     if (!riding && !this.completed) {

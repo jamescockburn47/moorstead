@@ -141,29 +141,26 @@ try {
   assert.ok(trim>0 && trim<=14);
   await capture('choice42');
   const stories = page.locator('#express-stories');
-  const chooser = page.locator('dialog.activity-chooser');
-  await chooser.waitFor();
-  assert.ok(await stories.isHidden());
+  const tourButton = page.locator('.express-tour');
+  // Stories & pictures are ON by default on departure in a compact lower-third card leaving the snowy moors visible!
+  await stories.waitFor({ state: 'visible' });
+  assert.match(await tourButton.innerText(), /Stories: On/);
+  assert.match(await stories.innerText(), /Prince Albert & the Christmas Tree/);
+  await capture('dickens43');
   const tour = () => page.evaluate(() => {
     const c = game.christmasExpress;
     c.viewTime = 10;
     c.update(.01);
     return game.rideView;
   });
-  // Consciously choose the Guided Victorian Scenery & Stories tour from the carriage chooser!
-  await chooser.locator('[data-act="tour"]').tap();
-  await stories.waitFor({ state: 'visible' });
-  assert.match(await stories.innerText(), /Prince Albert & the Christmas Tree/);
-  await capture('dickens43');
   await page.getByRole('button', { name: 'Next story' }).tap();
   assert.match(await stories.innerText(), /Mistletoe & the Victorian Kissing Bough/);
   await page.getByRole('button', { name: 'Previous story' }).tap();
   assert.equal(await tour(), 'overhead');
   assert.equal(await tour(), 'driver');
   assert.equal(await tour(), 'seat');
-  // Also verify switching to Victorian English Draughts via the single Journey Activity button!
-  await page.locator('.express-activity').tap();
-  await chooser.locator('[data-act="draughts"]').tap();
+  // Obvious alternative game button: Victorian English Draughts
+  await page.locator('.express-draughts').tap();
   await page.locator('dialog.draughts').waitFor();
   await capture('draughts46');
   await page.evaluate(() => {
@@ -175,10 +172,7 @@ try {
   await page.locator('dialog.draughts .d-sq.movable').first().tap();
   await page.locator('dialog.draughts .d-sq.target').first().tap();
   await page.locator('dialog.draughts .express-close').tap();
-  const play = async () => {
-    await page.locator('.express-activity').tap();
-    await chooser.locator('[data-act="merrills"]').tap();
-  };
+  const play = () => page.locator('.express-play').tap();
   const point = i => page.locator('[data-point="' + i + '"]').tap();
   const match = () => page.evaluate(() => game.christmasExpress.match);
   await play();
@@ -202,9 +196,6 @@ try {
   assert.equal(savedMatch.state.turn,0);
   await page.keyboard.press('Escape');
   await page.locator('.merrills').waitFor({state:'detached'});
-  // Re-enable Guided Tour via the chooser so all 4 legs' stories are verified below
-  await page.locator('.express-activity').tap();
-  await chooser.locator('[data-act="tour"]').tap();
   assert.ok(await stories.isVisible());
 
   assert.deepEqual(await match(),savedMatch);
@@ -236,7 +227,7 @@ try {
     const slides = await page.evaluate(() => {
       const el=document.querySelector('#express-stories');
       const rect=el.getBoundingClientRect();
-      if(Math.abs(rect.x+rect.width/2-innerWidth/2)>3 || Math.abs(rect.y+rect.height/2-innerHeight/2)>6) throw Error('Off-centre story');
+      if(Math.abs(rect.x+rect.width/2-innerWidth/2)>4 || rect.top < innerHeight * 0.34 || rect.bottom > innerHeight) throw Error('Story card blocks upper train scenery');
       if(!game.audio.railPassenger) throw Error('Animal audio not gated on train');
       const items=[];
       for (let i=0;i<5;i++) {
@@ -271,8 +262,6 @@ try {
     if (leg === 1) {
       await page.locator('.express-skip').tap();
       await page.locator('.express-close').tap();
-      await page.locator('.express-activity').tap();
-      await chooser.locator('[data-act="tour"]').tap();
     }
     if (leg === 4) assert.equal(await page.evaluate(()=>game.christmasExpress.grotto.root.visible),false);
     await page.keyboard.press('b');
@@ -298,8 +287,6 @@ try {
       await reply(2);
       savedMatch = await match();
       await page.locator('.express-close').tap();
-      await page.locator('.express-activity').tap();
-      await chooser.locator('[data-act="tour"]').tap();
     }
     await page.evaluate(() => {
       const c = game.christmasExpress;
@@ -318,8 +305,6 @@ try {
       assert.deepEqual(await match(),savedMatch);
       assert.deepEqual(savedMatch.state.placed,[2,2]);
       await page.locator('.express-close').tap();
-      await page.locator('.express-activity').tap();
-      await chooser.locator('[data-act="tour"]').tap();
     }
   }
   await page.waitForFunction(()=>game.christmasExpress.grotto.root.visible);
