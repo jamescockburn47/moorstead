@@ -122,11 +122,26 @@ try {
   await assertSeat();
   const trim = await page.evaluate(()=>game.train.carriage.group.children.filter(o=>o.name==='Christmas trim').length);
   assert.ok(trim>0 && trim<=14);
-  await capture('seated40');
+  await capture('seated41');
+  assert.match(await page.locator('.express-help').innerText(), /Play Merrills/);
+  const tour = () => page.evaluate(() => {
+    const c=game.christmasExpress;
+    c.viewTime=10;
+    c.update(.01);
+    return game.rideView;
+  });
+  assert.equal(await tour(),'overhead');
+  assert.equal(await tour(),'driver');
+  assert.equal(await tour(),'seat');
   const play = () => page.locator('.express-play').tap();
   const point = i => page.locator('[data-point="'+i+'"]').tap();
   const match = () => page.evaluate(() => game.christmasExpress.match);
   await play();
+  assert.equal(await tour(),'seat');
+  await page.locator('.m-guide').tap();
+  await capture('rules41');
+  assert.match(await page.locator('.m-instructions').innerText(),/nine/);
+  await page.locator('.m-return').tap();
   const reply = n => page.waitForFunction(count => game.christmasExpress.match.state.placed[1]===count,n);
   await point(0);
   await reply(1);
@@ -138,6 +153,9 @@ try {
   await page.keyboard.press('Escape');
   await page.locator('[data-view=overhead]').tap();
   assert.equal(await page.evaluate(() => game.rideView), 'overhead');
+  assert.equal(await tour(),'overhead');
+  await page.locator('.express-auto').tap();
+  assert.equal(await tour(),'driver');
   await page.locator('[data-view=seat]').tap();
   await assertSeat();
   // Advance the real train controller without waiting for every rendered frame.
@@ -145,8 +163,12 @@ try {
     const state = await page.evaluate(() => {
       const c = game.christmasExpress, geo = game.world.gen.geo;
       if (game.state !== 'riding') throw Error('Lost the train');
+      if (c.legDuration < 42 || c.legCruiseV>11.51) throw Error('Rushed leg');
       for (let i=0; i<3000; i++) {
+        const previous = c.trainS, speed=c.trainV;
         c.stepTrain(.05, geo);
+        if (c.trainS < previous - 1e-6 || c.trainS - previous > .58 || Math.abs(c.trainV-speed)>.12)
+          throw Error('Abrupt movement');
         if (c.trainMode === 'dwell') break;
       }
       c.update(.016);
@@ -169,8 +191,14 @@ try {
       return pr._verifiedLoaded;
     }, null, {timeout: 90000});
     assert.match(await page.locator('.express-hop').innerText(),/Leave without parcel/);
+    const distance = await page.evaluate(()=>{
+      const c=game.christmasExpress, pr=c.hereParcel, p=game.player.pos;
+      return Math.hypot(pr.pos.x-p.x,pr.pos.z-p.z);
+    });
+    console.log('Parcel distance',distance);
+    assert.ok(distance>=13 && distance<=25);
+    await capture('parcel41-'+leg);
     if (leg === 1) {
-      await capture('levisham40');
       await play();
       assert.deepEqual(await match(),savedMatch);
       await point(savedMatch.state.board.indexOf(null));

@@ -1,3 +1,4 @@
+import { platformExit } from './expressParcel.js';
 import { isExpressPage } from './postcardLinks.js';
 // Moorstead — entry point and game orchestration.
 // (Storage keys an' t' save DB keep their owd 'moorcraft' names on purpose:
@@ -3599,14 +3600,18 @@ class Game {
     const geo = this.world?.gen?.geo;
     if (geo && this.christmasExpress?.active) {
       const sp = geo.samplePos(this.christmasExpress.trainS);
-      const sx = Math.round(sp.x - sp.tz * 4.2), sz = Math.round(sp.z + sp.tx * 4.2);
+      const {x:sx,z:sz} = platformExit(sp);
       const sy = this.world.gen.height(sx, sz) + 1;
       this.player.pos = { x: sx + 0.5, y: sy + 0.4, z: sz + 0.5 };
       const c = this.christmasExpress;
       const goal = c.atWhitby ? c.fathers.find(f => f.where === 'Whitby') : c.hereParcel;
       if (goal) {
         this.player.yaw = Math.atan2(this.player.pos.x - goal.pos.x, this.player.pos.z - goal.pos.z);
-        this.player.pitch = c.atWhitby ? 0 : -0.09;
+        if (!c.atWhitby) {
+          this.player.yaw += Math.sign(goal.along)*.22;
+          goal.exitYaw = this.player.yaw;
+        }
+        this.player.pitch = c.atWhitby ? 0 : .04;
       }
     }
     if (!this.christmasMode && !this.touch?.active) this.lockPointer();
@@ -5016,7 +5021,9 @@ class Game {
   }
 
   // switch the ride camera (1 on board · 2 driver · 3 overhead); re-faces forrard cleanly
-  setRideView(v) {
+  setRideView(v, automatic = false) {
+    if (this.state === 'riding' && this.christmasExpress?.active && !automatic)
+      this.christmasExpress.autoViews = false;
     if (this.state !== 'riding' || this.rideView === v) return;
     this.rideView = v;
     this.rideYawSet = false;
@@ -7288,7 +7295,7 @@ class Game {
       const audible = xmasActive
         ? !this.audio.muted && !this.christmasExpress.carolsMuted
         : (this.era !== ERA_VIKING && yuletide(this.season) && nearestVillageDist < 60);
-      const carolDist = xmasActive ? Math.min(nearestVillageDist, 26) : nearestVillageDist;
+      const carolDist = xmasActive ? 14 : nearestVillageDist;
       this.carolBox.setActive(audible, carolDist, this.sky.day);
     }
 

@@ -64,8 +64,10 @@ export function matchStatus({ state:s, capture, from, last }) {
 }
 
 const RULES = {
-  placing:'Take turns placing nine each. Three in a line is a mill: take a piece.',
-  moving:'Slide along the lines. With three left you can fly. Leave her two, or no move, to win.',
+  placing:'Take turns placing nine pieces each on empty dots. Line up three on one straight line to take a green piece.',
+  moving:'Move one step along a line. With just three pieces, jump to any empty dot. Block Green or leave her with two.',
+  gameover:'Start another match or return to the journey.',
+
 };
 
 export function openMerrills(c) {
@@ -79,6 +81,7 @@ export function openMerrills(c) {
       ['To place','On board','Taken'].map(t=>`<span><i></i>${t}</span>`).join('')}</div>`).join('')}</div>
     <p role="status"></p>
     <div class="m-rules"></div>
+    <button class="m-guide" aria-expanded="false">How to play</button>
     <button class="express-close">Back to journey</button>
     <button class="m-again">New match</button>
     </section>
@@ -88,7 +91,20 @@ export function openMerrills(c) {
         <g transform="translate(4 4)">${Array.from({length:6},(_,i)=>
           '<path transform="rotate('+i*60+')" d="M0 0V-.62 M-.16 -.45L0 -.3L.16 -.45"/>').join('')}</g>
       </svg>
-    </div>`;
+    </div>
+    <article class="m-instructions" hidden>
+      <h2>How to play Merrills</h2>
+      <div class="m-example" aria-label="A mill of three red pieces"><b>♥</b><b>♥</b><b>♥</b></div>
+      <ol>
+        <li><strong>Place.</strong> You’re red. Tap an empty dot, then Mrs Whitmore places a green piece. You each start with nine.</li>
+        <li><strong>Make a mill.</strong> Fill three dots on one straight line, like the row above. No bends or diagonals. Block her rows, too!</li>
+        <li><strong>Take one.</strong> Each new mill lets you remove a marked green piece. Pieces in mills are safe unless all her pieces are in mills.</li>
+        <li><strong>Move.</strong> Once both of you have placed all nine, tap a piece and slide it along a line to a neighbouring empty dot. With only three left, you can jump anywhere empty.</li>
+        <li><strong>Win.</strong> Leave her with just two pieces or no legal move. After placing, 50 moves without a mill means a draw.</li>
+      </ol>
+      <footer>The train waits at every station. Close the board to explore, then resume your match on the next leg.</footer>
+      <button class="m-return">Back to the board</button>
+    </article>`;
   const get = s => el.querySelector(s);
   const text = (node, t) => { if (node.textContent !== t) node.textContent = t; };
   const board = get('.m-board'), tallies = [...el.querySelectorAll('.m-score i')], status = get('p');
@@ -102,6 +118,17 @@ export function openMerrills(c) {
     board.appendChild(b);
     return b;
   });
+  const guide = get('.m-guide'), rules = get('.m-instructions');
+  function explain(show) {
+    rules.hidden = !show;
+    get('section').hidden = board.hidden = show;
+    guide.setAttribute('aria-expanded',String(show));
+    el.classList.toggle('reading',show);
+    (show ? get('.m-return') : guide).focus({preventScroll:true});
+    el.scrollTop = 0;
+  }
+  guide.onclick = () => explain(true);
+  get('.m-return').onclick = () => explain(false);
   let timer;
   c.match ??= newMatch();
   again.onclick = () => { c.match = newMatch(); render(); };
@@ -111,7 +138,8 @@ export function openMerrills(c) {
   c.updateMatch = () => {
     const moving = c.trainMode === 'run';
     const town = c.stations[moving ? c.targetStationIdx : c.stationIdx]?.name;
-    text(get('small'), (moving ? 'Next stop · ' : 'At ') + town);
+    const left = Math.ceil(c.legDuration - c.legElapsed);
+    text(get('small'), moving ? town + ' in ' + left + 's' : 'At ' + town + ' · Train waiting');
     text(close, !moving && c.game.state === 'riding' ? 'Back to the train' : 'Back to journey');
   };
   function advance(match) {
@@ -135,7 +163,7 @@ export function openMerrills(c) {
     const moves = over || thinking ? [] : capture || legalMoves(s);
     again.classList.toggle('m-off', !over);
     again.disabled = !over;
-    text(get('.m-rules'), RULES[s.phase]);
+    text(get('.m-rules'), capture ? 'Choose one marked green piece to remove. Pieces in mills are safe unless all her pieces are in mills.' : RULES[s.phase]);
     counts.forEach((n,i)=>[n.hand,n.board,n.taken].forEach((v,k)=>text(tallies[i*3+k], String(v))));
     text(status, matchStatus(m));
     buttons.forEach((b,i)=>{

@@ -23,7 +23,7 @@ import { CAROLS, rotationOrder } from './carols.js';
 
 const CAROL_BASE = '/music/carols/';
 const SOUNDFONT_BASE = '/music/soundfont/';
-const GAP_SECONDS = 4;            // a breath of quiet between carols
+const LOOKAHEAD = 5; // seconds scheduled on the audio clock, independent of rendering
 const FADE = 0.18;                // master-gain ramp, seconds — no clicks
 const VOL_SCALE = 0.36;           // gentle, atmospheric headroom — warm & never overwhelming
 
@@ -40,7 +40,8 @@ export class CarolBox {
     this._advanceTimer = null;    // setTimeout handle for the next carol
     this._fetchSeq = 0;           // incremented each time a new fetch cycle starts
     this._disposed = false;
-    this._extraOscs = [];         // handbell shimmer & sub-pedal voices for clean stop()
+    this._scores = new Map();
+    this._extraOscs = new Set();         // handbell shimmer & sub-pedal voices for clean stop()
     this._buildBus();
   }
 
@@ -53,7 +54,7 @@ export class CarolBox {
     this._warm.type = 'lowshelf'; this._warm.frequency.value = 220; this._warm.gain.value = 3.5;
     this._lp = ac.createBiquadFilter();
     this._lp.type = 'lowpass'; this._lp.frequency.value = 3600;
-    this._conv = ac.createConvolver(); this._conv.buffer = this._makeIR(3.8, 2.5);
+    this._conv = ac.createConvolver(); this._conv.buffer = this._makeIR(2.3, 2.1);
     this._wet = ac.createGain(); this._wet.gain.value = 0.46;   // warm distant stone-church air
     this._dry = ac.createGain(); this._dry.gain.value = 0.84;
     this._comp = typeof ac.createDynamicsCompressor === 'function' ? ac.createDynamicsCompressor() : null;
@@ -114,7 +115,7 @@ export class CarolBox {
       o.connect(g).connect(this.busIn);
       o.start(when);
       o.stop(when + ring / ratio + 0.04);
-      this._extraOscs.push(o);
+      this._track(o);
     }
   }
 
@@ -135,7 +136,7 @@ export class CarolBox {
     o.connect(g).connect(this.busIn);
     o.start(when);
     o.stop(when + hold + 0.3);
-    this._extraOscs.push(o);
+    this._track(o);
   }
 
   // Soft Victorian 4-part parish choir vocal layer ("ooh/aah" dual formant bandpass + gentle vibrato)
@@ -179,7 +180,7 @@ export class CarolBox {
     const stopAt = when + hold + 0.36;
     src1.start(when); src2.start(when); vib.start(when);
     src1.stop(stopAt); src2.stop(stopAt); vib.stop(stopAt);
-    this._extraOscs.push(src1, src2, vib);
+    this._track(src1); this._track(src2); this._track(vib);
   }
 
   // Load the church organ exactly once. The `nameToUrl` option overrides
@@ -204,105 +205,97 @@ export class CarolBox {
     return this._loading;
   }
 
-  // Drive from main.js once per frame.
-  //   audible : boolean — yuletide AND near a village (main.js owns the gate)
-  //   dist    : distance in blocks to the nearest village (for the volume fade)
-  //   daySeed : a stable per-day integer (e.g. sky.day) so the rotation is shared
+  _track(voice) {
+    this._extraOscs.add(voice);
+    voice.onended = () => this._extraOscs.delete(voice);
+  }
+
   setActive(audible, dist, daySeed) {
     if (this._disposed) return;
-    if (!audible) { this.stop(); return; }
-
-    // proximity fade — full near the village, silent past ~60 blocks (as before)
-    const vol = Math.max(0, 1 - dist / 60) * VOL_SCALE;
-    if (this.master) {
-      const t = this.ctx.currentTime;
-      this.master.gain.cancelScheduledValues(t);
-      this.master.gain.setTargetAtTime(vol, t, FADE);
+    if (!audible) {
+      if (this._running) this.stop();
+      return;
     }
-
-    // a new day → rebuild the shared order and resume from its head
     const seed = Math.floor(daySeed) | 0;
-    const newDay = (this._order === null || seed !== this._seed);
-    if (newDay) {
+    if (!this._order || seed !== this._seed) {
+      if (this._running) this.stop();
       this._order = rotationOrder(seed);
       this._seed = seed;
       this._idx = 0;
-      // cancel any in-flight advance so the next _playCurrent uses index 0
-      this._clearTimer();
-      this._running = false;
     }
-
-    if (!this._running) {
-      this._running = true;
-      // kick the organ load + first carol; if the load fails (or no gesture yet),
-      // clear _running so a later frame tries again
-      this.ensureInstrument()
-        .then(() => { if (this._running && !this._disposed) this._playCurrent(); })
-        .catch(() => { this._running = false; });
+    const vol = Math.max(0, 1 - dist / 60) * VOL_SCALE;
+    if (this._volume == null || Math.abs(vol - this._volume) > .002) {
+      this.master.gain.setTargetAtTime(vol, this.ctx.currentTime, FADE);
+      this._volume = vol;
     }
-  }
-
-  _carolFor(idx) {
-    const id = this._order[idx % this._order.length];
-    return CAROLS.find(c => c.id === id);
-  }
-
-  // Schedule every non-percussion note of the current carol through the organ,
-  // then arm a timer to advance to the next once it finishes (+ a short gap).
-  _playCurrent() {
-    if (!this._running || this._disposed || !this.inst) return;
-    const carol = this._carolFor(this._idx);
-    if (!carol) { this._running = false; return; }
-
+    if (this._running) return;
+    this._running = true;
     const seq = ++this._fetchSeq;
-    Midi.fromUrl(CAROL_BASE + carol.file).then(midi => {
-      if (seq !== this._fetchSeq) return;   // superseded by stop() or a newer cycle
-      if (!this._running || this._disposed || !this.inst) return;
-      const t0 = this.ctx.currentTime + 0.3;
-      let end = t0;
-      let lastBellT = -9, lastPedalT = -9, lastChoirT = -9;
-      for (const track of midi.tracks) {
-        if (track.instrument && track.instrument.percussion) continue;
-        for (const note of track.notes) {
-          const when = t0 + note.time;
-          const vel = Math.max(0.2, note.velocity);
-          this.inst.play(note.name, when, { duration: note.duration, gain: vel * 0.82 });
-          // Delicate Victorian handbell shimmer on high melody notes, soft parish choir voices
-          // on vocal-range harmonies, and warm organ sub-pedal on bass notes.
-          if (note.midi >= 69 && note.time - lastBellT >= 0.52) {
-            this._scheduleBellVoice(note.midi, when, note.duration, vel);
-            lastBellT = note.time;
-          } else if (note.midi <= 48 && note.time - lastPedalT >= 0.65) {
-            this._schedulePedalVoice(note.midi, when, note.duration, vel);
-            lastPedalT = note.time;
-          }
-          if (note.midi >= 55 && note.midi <= 74 && note.duration >= 0.30 && note.time - lastChoirT >= 0.28) {
-            this._scheduleChoirVoice(note.midi, when, note.duration, vel);
-            lastChoirT = note.time;
-          }
-          const done = when + note.duration;
-          if (done > end) end = done;
+    this._score(this._idx);
+    this.ensureInstrument().then(() => this._playCurrent(seq)).catch(() => {
+      if (seq === this._fetchSeq) this._advanceTimer = setTimeout(() => this.stop(), 3000);
+    });
+  }
+
+  // Cache at most the seven local scores. Flatten tracks in time order so
+  // bells, pedal and choir follow the whole arrangement across track boundaries.
+  _score(idx) {
+    const id = this._order[idx % this._order.length];
+    if (!this._scores.has(id)) {
+      const file = CAROLS.find(c => c.id === id).file;
+      this._scores.set(id, Midi.fromUrl(CAROL_BASE + file).then(midi => {
+        const notes = midi.tracks.filter(t => !t.instrument?.percussion)
+          .flatMap(t => t.notes).sort((a,b) => a.time - b.time);
+        if (!notes.length) throw Error('Empty carol');
+        const end = notes.reduce((max,n) => Math.max(max,n.time+n.duration),0);
+        return { notes, end };
+      }).catch(() => { this._scores.delete(id); return null; }));
+    }
+    return this._scores.get(id);
+  }
+
+  async _playCurrent(seq, start = 0, failures = 0) {
+    if (seq !== this._fetchSeq) return;
+    const score = await this._score(this._idx);
+    if (seq !== this._fetchSeq) return;
+    const next = (this._idx + 1) % this._order.length;
+    if (!score) {
+      this._idx = next;
+      if (failures+1 < this._order.length) return this._playCurrent(seq,start,failures+1);
+      this._advanceTimer = setTimeout(() => this._playCurrent(seq), 3000);
+      return;
+    }
+    this._score(next);
+    const { notes, end } = score;
+    const t0 = Math.max(start, this.ctx.currentTime + .18) - notes[0].time;
+    let i = 0, bell = -9, pedal = -9, choir = -9;
+    const pump = () => {
+      if (seq !== this._fetchSeq) return;
+      const now = this.ctx.currentTime;
+      while (i < notes.length && t0 + notes[i].time <= now + LOOKAHEAD) {
+        const n = notes[i++], when = t0 + n.time;
+        if (when < now - .08) continue; // never burst through stale notes on tab return
+        const vel = Math.max(.2,n.velocity);
+        this.inst.play(n.name,when,{duration:n.duration,gain:vel*.82});
+        if (n.midi >= 69 && n.time - bell >= .52) {
+          this._scheduleBellVoice(n.midi,when,n.duration,vel);
+          bell = n.time;
+        } else if (n.midi <= 48 && n.time - pedal >= .65) {
+          this._schedulePedalVoice(n.midi,when,n.duration,vel);
+          pedal = n.time;
+        }
+        if (n.midi >= 55 && n.midi <= 74 && n.duration >= .3 && n.time - choir >= .28) {
+          this._scheduleChoirVoice(n.midi,when,n.duration,vel);
+          choir = n.time;
         }
       }
-      // advance after the last note rings out, plus a breath of quiet
-      const waitMs = Math.max(1, (end - this.ctx.currentTime) + GAP_SECONDS) * 1000;
-      this._clearTimer();
-      this._advanceTimer = setTimeout(() => {
-        this._advanceTimer = null;
-        if (!this._running || this._disposed) return;
-        this._idx = (this._idx + 1) % this._order.length;
-        this._playCurrent();
-      }, waitMs);
-    }).catch(() => {
-      // a MIDI that won't load shouldn't wedge the rotation — skip on after a beat
-      this._clearTimer();
-      this._advanceTimer = setTimeout(() => {
-        this._advanceTimer = null;
-        if (!this._running || this._disposed) return;
-        this._idx = (this._idx + 1) % this._order.length;
-        this._playCurrent();
-      }, GAP_SECONDS * 1000);
-    });
+      if (i === notes.length && t0 + end <= now + LOOKAHEAD) {
+        this._idx = next;
+        // The organ release and church reverb ring under the next downbeat.
+        this._playCurrent(seq,t0 + end);
+      } else this._advanceTimer = setTimeout(pump, 350);
+    };
+    pump();
   }
 
   _clearTimer() {
@@ -316,7 +309,8 @@ export class CarolBox {
     this._running = false;
     this._fetchSeq++;
     for (const o of this._extraOscs) { try { o.stop(); o.disconnect(); } catch (e) {} }
-    this._extraOscs.length = 0;
+    this._extraOscs.clear();
+    this._volume = null;
     if (this.inst) { try { this.inst.stop(); } catch (e) { /* nowt playing */ } }
     if (this.master && this.ctx) {
       const t = this.ctx.currentTime;

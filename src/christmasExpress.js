@@ -13,6 +13,7 @@ import { postcardPath, postcardUrl } from './postcardLinks.js';
 import { makeGrotto } from './whitbyGrotto.js';
 import { openMerrills } from './expressMerrills.js';
 import { makeFatherChristmas } from './fatherChristmas.js';
+import { findMail, platformExit } from './expressParcel.js';
 import { isSolid, isLiquid } from './defs.js';
 import { makeVillager, lookFromSpec, outfitSpecFor } from './entities.js';
 
@@ -297,8 +298,9 @@ export class ChristmasExpressController {
     this.targetStationIdx = this.stationIdx;
     this.trainS = Math.max(12.2, stS[this.stationIdx] || 12.2);
     this.trainV = 0;
-    this.legCruiseV = 16.0;
-    this.legTotalDist = 490;
+    this.autoViews = !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    this.viewTime = 0;
+    this.legElapsed = this.legDuration = 0;
     this.trainMode = 'dwell';  // 'dwell' (waiting for player!) | 'run' (gliding to next stop)
 
 
@@ -383,12 +385,15 @@ export class ChristmasExpressController {
       const stIdx = stList.findIndex(s => s.name === ps.name);
       if (stIdx < 0 || stIdx >= this.stationS.length) continue;
       const sp = geo.samplePos(this.stationS[stIdx]);
-      const pSpot = this._findOpenSpot(sp.x - sp.tz * 7.5 + sp.tx * 3, sp.z + sp.tx * 7.5 + sp.tz * 3, placedPts, 7.0, 4.2);
+      const along = ps.id === 'goathland' ? -12 : 11;
+      const exit = platformExit(sp);
+      const pSpot = {x: exit.x - sp.tz*14 + sp.tx*along, z: exit.z + sp.tx*14 + sp.tz*along, y:sp.deck+1};
       const mesh = buildMailParcel(ps.col, ps.rib, ps.label);
+      mesh.visible = false;
       mesh.position.set(pSpot.x + 0.5, pSpot.y, pSpot.z + 0.5);
       this.root.add(mesh);
       const pVec = new THREE.Vector3(pSpot.x + 0.5, pSpot.y, pSpot.z + 0.5);
-      this.parcels.push({ ...ps, stIdx, stName: ps.name, pos: pVec, mesh, baseY: pSpot.y, _verifiedLoaded: false });
+      this.parcels.push({ ...ps, sp, exit, along, stIdx, stName: ps.name, pos: pVec, mesh, baseY: pSpot.y, _verifiedLoaded: false });
       placedPts.push({ x: pVec.x, z: pVec.z });
     }
 
@@ -446,9 +451,12 @@ export class ChristmasExpressController {
         this.targetStationIdx = this.routeStops[this.routeCursor];
         const len = geo.railPath().length;
         const destS = Math.min(len - 12.2, this.stationS[this.targetStationIdx]);
-        this.legTotalDist = Math.max(40, destS - this.trainS);
-        // Relaxed, atmospheric Victorian steam pace (~15–17 blocks/s) so passengers can soak up the snowy moors!
-        this.legCruiseV = 16.0;
+        // Seven seconds gathering speed and five braking. Integrating the
+        // two ramps leaves six seconds less than the full run at cruise.
+        this.legStart = this.trainS;
+        this.legElapsed = this.viewTime = 0;
+        this.legDuration = Math.max(42, (destS-this.trainS)/11.5 + 6);
+        this.legCruiseV = (destS-this.trainS)/(this.legDuration-6);
         this.trainMode = 'run';
 
         if (this.routeCursor === 1) g.audio?.whistle?.(0.32);
@@ -459,18 +467,23 @@ export class ChristmasExpressController {
     if (this.trainMode === 'run') {
       const len = geo.railPath().length;
       const destS = Math.min(len - 12.2, this.stationS[this.targetStationIdx]);
-      const rem = destS - this.trainS;
-      if (rem <= 0.35) {
+      const t = this.legElapsed = Math.min(this.legDuration, this.legElapsed+stepDt);
+      const left = this.legDuration-t, v = this.legCruiseV;
+      if (this.autoViews && riding && !this.cardEl) this.viewTime += stepDt;
+      if (left <= 0) {
         this.trainS = destS;
         this.trainV = 0;
         this.stationIdx = this.targetStationIdx;
         this.trainMode = 'dwell';
+      } else if (t<7) {
+        this.trainV = v*t/7;
+        this.trainS = this.legStart + this.trainV*t/2;
+      } else if (left<5) {
+        this.trainV = v*left/5;
+        this.trainS = destS - this.trainV*left/2;
       } else {
-        const cruise = this.legCruiseV || 16.0;
-        const brakeV = Math.sqrt(rem * 5.2);
-        const wantV = Math.min(cruise, Math.max(2.6, brakeV));
-        this.trainV += (wantV - this.trainV) * Math.min(1, stepDt * 1.8);
-        this.trainS = Math.min(destS, this.trainS + this.trainV * stepDt);
+        this.trainV = v;
+        this.trainS = this.legStart + v*(t-3.5);
       }
     } else {
       this.trainV = 0;
@@ -504,7 +517,7 @@ export class ChristmasExpressController {
       <div class="express-help"></div>
       <div id="xmas-camera-dock" hidden>
         <small></small>
-        <div><button data-view="seat"></button><button data-view="driver"></button><button data-view="overhead"></button></div>
+        <div><button class="express-auto" aria-label="Automatic camera changes">Auto</button><button data-view="seat"></button><button data-view="driver"></button><button data-view="overhead"></button></div>
       </div>`;
     const find = sel => wrap.querySelector(sel);
     this.hudEl = wrap;
@@ -518,6 +531,12 @@ export class ChristmasExpressController {
     this.playBtn.onclick = () => openMerrills(this);
     this.help = find('.express-help');
     this.camDock = find('#xmas-camera-dock');
+    this.autoBtn = find('.express-auto');
+    this.autoBtn.onclick = () => {
+      this.autoViews = !this.autoViews;
+      this.viewTime = 0;
+      this._syncButtons();
+    };
     this.camBtns = [...wrap.querySelectorAll('[data-view]')];
     this.camBtns.forEach(btn => btn.onclick = () => {
       g.setRideView(btn.dataset.view);
@@ -595,7 +614,7 @@ export class ChristmasExpressController {
     const nextName = this.stations[this.targetStationIdx]?.name;
     const label = (el, text) => { if (el.textContent !== text) el.textContent = text; };
     const hereP = this.hereParcel;
-    label(this.playBtn, (this.match?.state.winner === null ? 'Resume Merrills' : 'Merrills') + (touch ? '' : ' [M]'));
+    label(this.playBtn, (this.match?.state.winner === null ? 'Resume Merrills' : riding && moving ? 'Play Merrills' : 'Merrills') + (touch ? '' : ' [M]'));
     const p = g.player.pos;
     const sp = !riding && g.world.gen.geo.samplePos(this.trainS);
     const far = sp && Math.hypot(p.x - sp.x, p.z - sp.z) > 18;
@@ -607,9 +626,9 @@ export class ChristmasExpressController {
     label(this.ticketBtn, 'Your ticket' + (touch ? '' : ' [E]'));
     this.departBtn.hidden = !riding || moving || !hereP;
     if (!this.departBtn.hidden) label(this.departBtn, 'Depart for ' + this.stations[this.routeStops[this.routeCursor + 1]].name);
-    const secs = Math.max(1, Math.ceil((this.stationS[this.targetStationIdx] - this.trainS) / this.legCruiseV));
-    const statusLoc = moving ? (secs <= 3 ? 'Arriving at ' + nextName
-      : '→ ' + nextName + ' · ~' + (secs + 2) + 's') : stName;
+    const secs = Math.ceil(this.legDuration - this.legElapsed);
+    const statusLoc = moving ? (secs <= 4 ? 'Arriving at ' + nextName
+      : '→ ' + nextName + ' · ' + secs + 's') : stName;
     const music = g.audio.muted || this.carolsMuted || !g.audio.ctx || g.audio.ctx.state === 'suspended' ? 'Off'
       : g.carolBox?.inst ? 'On' : 'Loading…';
     label(this.musicBtn, '♫ ' + music);
@@ -631,22 +650,28 @@ export class ChristmasExpressController {
     }
     label(this.questPill, '🎁 ' + this.found.size + '/3 · ' + statusLoc + parcelGuide);
     this.camDock.hidden = !riding;
+    this.autoBtn.setAttribute('aria-pressed', String(this.autoViews));
     const compact = touch || window.innerWidth < 700;
     const views = compact ? ['Carriage', 'Engine', 'Sky'] : ['1 · Cosy Carriage', '2 · Engine Footplate', '3 · Moorland Sky View'];
     this.camBtns.forEach((btn, i) => {
       label(btn, views[i]);
       btn.setAttribute('aria-pressed', String(btn.dataset.view === g.rideView));
     });
-    const cameraHint = g.rideView === 'overhead' ? 'Sky view follows the train' :
+    const cameraHint = this.autoViews && moving ? 'Auto tour · Choose a view to keep it' :
+      g.rideView === 'overhead' ? 'Sky view follows the train' :
       touch ? 'Swipe to look around' : 'Drag to look around · Choose a view or press 1, 2, 3';
     label(this.camDock.querySelector('small'), cameraHint);
     let hint = '';
+    if (riding && moving && this.legElapsed < 13 && !this.cardEl) {
+      if (!this.match) hint = 'Pass the time with Mrs Whitmore. Play Merrills and make three in a row!';
+      else if (this.match.state.winner === null) hint = 'Mrs Whitmore kept your place. Resume Merrills whenever you like.';
+    }
     if (riding && !moving) hint = this.atWhitby ? 'Step off for your postcard' : 'Step off to find the parcel. The train will wait.';
     if (!riding && !this.completed) {
       if (this.routeCursor === 0) hint = touch ? 'Left stick to walk · Swipe on the right to look' :
         'WASD to walk · Click to look around · Esc frees the cursor';
       else if (this.atWhitby) hint = 'Father Christmas has a gift for you! '+(touch ? 'Tap the present.' : 'Press E to open it.');
-      else if (hereP) hint = 'Walk to the golden beacon. The train will wait.';
+      else if (hereP) hint = 'Look for the golden light. The train will wait.';
       else hint = 'Parcel collected! Board for ' + this.stations[this.routeStops[this.routeCursor + 1]].name;
     }
     label(this.help, hint);
@@ -677,6 +702,7 @@ export class ChristmasExpressController {
 
   _closeCard() {
     this.closeMatch?.();
+    this.viewTime = 0;
     this.closeMatch = null;
     this.cardEl?.remove();
     this.cardEl = null;
@@ -769,6 +795,13 @@ export class ChristmasExpressController {
     if (!p) return;
 
     if (g.train?.carriage?.group) dressLiveChristmasCarriage(g.train.carriage.group);
+    if (this.autoViews && this.trainMode === 'run' && g.state === 'riding' && !this.cardEl) {
+      if (this.viewTime >= 10 && this.legDuration-this.legElapsed > 4) {
+        this.viewTime = 0;
+        const tour = { seat:'overhead', overhead:'driver', driver:'seat' };
+        g.setRideView(tour[g.rideView] || 'seat', true);
+      }
+    }
     this.updateMatch?.();
     this._syncButtons();
 
@@ -776,24 +809,15 @@ export class ChristmasExpressController {
       if (pr.mesh.userData.sign) pr.mesh.userData.sign.visible =
         g.state === 'playing' && pr === this.hereParcel && this.trainMode === 'dwell';
       if (this.found.has(pr.id)) continue;
-      // Once this parcel's station chunks actually stream in, re-verify it isn't buried inside
-      // a generated tree, station shed, or roof — and snap it cleanly onto open snow beside the platform!
-      if (!pr._verifiedLoaded && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 42 && g.world?.gen?.geo) {
-        const cx = Math.floor(pr.pos.x), cz = Math.floor(pr.pos.z);
-        if (!g.world.isLoaded(cx, cz) || this._t < (pr.retryAt || 0)) continue;
-        // A walkable platform may have grass and be inside the town building buffer.
-        // Keep a clear original spot. Only apply the wider search to a blocked parcel.
-        const world = g.world;
-        const ground = world.gen.height(cx, cz);
-        let clear = isSolid(world.getBlock(cx, ground, cz));
-        for (let dy = 1; dy <= 5 && clear; dy++) {
-          const block = world.getBlock(cx, ground + dy, cz);
-          clear = !isSolid(block) && !isLiquid(block);
-        }
-        const open = clear ? { x: cx, y: ground + 1, z: cz }
-          : this._findOpenSpot(cx, cz, [], 6.5, 4.0, true);
-        if (!open) { pr.retryAt = this._t + 0.5; continue; }
+      if (!pr._verifiedLoaded && Math.hypot(p.x-pr.exit.x,p.z-pr.exit.z)<36 &&
+          g.world.isLoaded(pr.exit.x,pr.exit.z) && !(this._t < pr.retryAt)) {
+        const open = findMail(g.world,pr.sp,pr.along);
+        if (!open) { pr.retryAt = this._t + .5; continue; }
+        pr.mesh.visible = true;
+        const stillFacing = g.state === 'playing' && this.hereParcel === pr &&
+          g.player.yaw === pr.exitYaw && Math.hypot(p.x-pr.exit.x-.5,p.z-pr.exit.z-.5)<.8;
         pr.pos.set(open.x + 0.5, open.y, open.z + 0.5);
+        if (stillFacing) g.player.yaw = Math.atan2(p.x-pr.pos.x,p.z-pr.pos.z) + Math.sign(pr.along)*.22;
         pr.baseY = open.y;
         pr.mesh.position.copy(pr.pos);
         pr._verifiedLoaded = true;
@@ -844,7 +868,7 @@ export class ChristmasExpressController {
         ? this.parcels.find(pr => pr.stIdx === this.targetStationIdx) : this.hereParcel;
       const lamp = this.lamps[1];
       if (this.routeCursor > 0) this.lamps[0].intensity = 0;
-      lamp.intensity = parcel ? 2.6 : 0;
+      lamp.intensity = parcel?._verifiedLoaded ? 2.6 : 0;
       if (parcel) { lamp.position.copy(parcel.mesh.position); lamp.position.y += 1.2; }
     }
   }
