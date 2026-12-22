@@ -34,7 +34,8 @@ export function buildChristmas(ctx) {
   // Winter firs — one per village, whole festive season (no deep-snow gate)
   for (const v of (gen.geo.villages || [])) {
     if (Math.abs(v.x - cx) > RADIUS || Math.abs(v.z - cz) > RADIUS) continue;
-    const fp = chapelFirPlacement(world, v);
+    const blds = townBuildingsOf(gen, v);
+    const fp = chapelFirPlacement(world, v, blds);
     if (fp) {
       const g = buildFir(fine);
       g.position.set(fp.x + 0.5, gen.height(fp.x, fp.z) + 1, fp.z + 0.5);
@@ -65,7 +66,7 @@ export function buildChristmas(ctx) {
       // between the buildings round the parish tree, swaying gently. Up to 3
       // strings per village, ≤9 lanterns each (pooled meshes, no per-frame alloc).
       if (fine) {
-        const pairs = nearbyBuildingPairs(v, fp.x, fp.z, 3, 18);
+        const pairs = nearbyBuildingPairs({ ...v, buildings: blds }, fp.x, fp.z, 3, 18);
         for (let pi = 0; pi < pairs.length; pi++) {
           const [a, b] = pairs[pi];
           const ax = (a.x0 + a.x1) / 2, az = (a.z0 + a.z1) / 2;
@@ -122,7 +123,7 @@ export function buildChristmas(ctx) {
       for (const side of [-1, 1]) {
         const bx = fp.x + side * 3;
         const bz = fp.z + 2;
-        if (!clearOfBuildings(v, bx, bz, 1)) continue;
+        if (!clearOfBuildings(v, bx, bz, 1, blds)) continue;
         const by = gen.height(bx, bz) + 1;
         const brazier = buildBrazier(fine, side * 1.7);
         brazier.position.set(bx + 0.5, by, bz + 0.5);
@@ -151,11 +152,11 @@ export function buildChristmas(ctx) {
   // -- Church greenery (holly swags) on the chapel front wall              --
   for (const v of (gen.geo.villages || [])) {
     if (Math.abs(v.x - cx) > RADIUS || Math.abs(v.z - cz) > RADIUS) continue;
-    for (const b of (v.buildings || [])) {
+    for (const b of townBuildingsOf(gen, v)) {
       const midX = Math.floor((b.x0 + b.x1) / 2);
 
-      // ---- chapel: holly/ivy greenery swags along front wall ----
-      if (b.type === 'chapel') {
+      // ---- church / chapel: holly/ivy greenery swags along front wall ----
+      if (b.type === 'chapel' || b.type === 'church') {
         deckChapel(scene, objects, b, midX, gen);
         continue; // no wreath or generic window-glow on the chapel
       }
@@ -269,19 +270,27 @@ export function buildChristmas(ctx) {
 // so a valid site needs every cell within FIR_CLEAR of the trunk clear of ALL
 // building footprints — the old single-cell check let the canopy wedge into a
 // snicket between two walls (James's screenshot, 2026-07-03).
+function townBuildingsOf(gen, v) {
+  if (v && v.buildings && v.buildings.length) return v.buildings;
+  if (gen && gen.geo && typeof gen.geo._townBuildings === 'function') return gen.geo._townBuildings(v) || [];
+  return [];
+}
+
 const FIR_CLEAR = 4;
-function clearOfBuildings(v, x, z, r = FIR_CLEAR) {
-  return !(v.buildings || []).some(b =>
+function clearOfBuildings(v, x, z, r = FIR_CLEAR, buildings = null) {
+  const blds = buildings || v.buildings || [];
+  return !blds.some(b =>
     x >= b.x0 - r && x <= b.x1 + r && z >= b.z0 - r && z <= b.z1 + r);
 }
 
-// Re-site the parish fir to the chapel forecourt (south / z0 face).
-// Scans candidate cells south of the chapel front, picks the first open-ground
+// Re-site the parish fir to the church/chapel forecourt (south / z0 face).
+// Scans candidate cells south of the church/chapel front, picks the first open-ground
 // cell whose WHOLE canopy footprint clears every building. Falls back to the
 // green/open-ground scan (also clearance-checked) if the forecourt is hemmed in.
-function chapelFirPlacement(world, v) {
+function chapelFirPlacement(world, v, buildings = null) {
   const gen = world.gen;
-  const chapel = (v.buildings || []).find(b => b.type === 'chapel');
+  const blds = buildings || townBuildingsOf(gen, v);
+  const chapel = blds.find(b => b.type === 'church' || b.type === 'chapel');
   if (chapel) {
     const centreX = Math.floor((chapel.x0 + chapel.x1) / 2);
     // start FIR_CLEAR out so the canopy clears the chapel wall itself
@@ -289,7 +298,7 @@ function chapelFirPlacement(world, v) {
       for (let dx = -4; dx <= 4; dx++) {
         const x = centreX + dx;
         const z = chapel.z0 - dz; // south of the front (south = lower z in this world)
-        if (!clearOfBuildings(v, x, z)) continue;
+        if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) continue;
         const sy = gen.height(x, z);
         if (world.getBlock(x, sy + 1, z) === B.AIR) return { x, z };
       }
@@ -297,7 +306,7 @@ function chapelFirPlacement(world, v) {
     // chapel found but forecourt is hemmed in — fall back below
   }
   // fallback: green/path/any-open scan, same clearance rule
-  return firPlacement(world, v);
+  return firPlacement(world, v, blds);
 }
 
 // Return a deterministic open cell near the village for the fir — expanding
@@ -305,16 +314,15 @@ function chapelFirPlacement(world, v) {
 // toward the green/edge rather than wedging it between roofs.
 // Scans expanding rings with 16 angle steps per radius.
 // Pass 1 prefers green/closes/path kinds (open ground); pass 2 accepts any
-// non-building column so every village style (capital, cluster, longgreen,
-// clifftop) gets a fir even when no green/closes cell exists near centre.
-// The hash-gate from the old code is removed — it rejected ~65% of valid
-// candidates and caused most villages to return null. Iteration order is
-// fixed so the result is deterministic per seed without a hash gate.
-function firPlacement(world, v) {
+// non-building open cell (including real MoorsGeo towns where villageColumn returns null
+// for open ground) so every village gets a parish Christmas tree.
+function firPlacement(world, v, buildings = null) {
   const gen = world.gen;
+  const blds = buildings || townBuildingsOf(gen, v);
   const isPreferred = kind => kind === 'green' || kind === 'closes' || kind === 'path';
   const isOpen = (x, z, col) => {
-    if (!col || col.kind === 'building') return false;
+    if (col && (col.kind === 'building' || col.kind === 'farm')) return false;
+    if (!col && !isOpenGround(world, v, x, z, col)) return false;
     const sy = gen.height(x, z);
     return world.getBlock(x, sy + 1, z) === B.AIR;
   };
@@ -329,13 +337,13 @@ function firPlacement(world, v) {
       if (x === v.x && z === v.z) continue; // skip the stone cross
       const col = gen.geo.villageColumn(x, z);
       if (!col || !isPreferred(col.kind)) continue;
-      if (!clearOfBuildings(v, x, z)) continue;
+      if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) continue;
       if (!isOpen(x, z, col)) continue;
       return { x, z };
     }
   }
-  // Pass 2: any non-building open column (handles village styles where the
-  // centre is all closes with no explicit green/path near the cross).
+  // Pass 2: any non-building open column (handles real MoorsGeo towns & styles where
+  // villageColumn returns null on open ground or no explicit green exists near centre).
   for (let r = 4; r <= maxR; r++) {
     for (let ai = 0; ai < 16; ai++) {
       const angle = (ai / 16) * Math.PI * 2;
@@ -343,7 +351,7 @@ function firPlacement(world, v) {
       const z = v.z + Math.round(r * Math.sin(angle));
       if (x === v.x && z === v.z) continue;
       const col = gen.geo.villageColumn(x, z);
-      if (!clearOfBuildings(v, x, z)) continue;
+      if (!clearOfBuildings(v, x, z, FIR_CLEAR, blds)) continue;
       if (!isOpen(x, z, col)) continue;
       return { x, z };
     }
@@ -385,23 +393,28 @@ function addParlourTree(scene, objects, lit, b, groundY, fine = false) {
 
   const treeGroup = new THREE.Group();
 
-  const matLeaf  = new THREE.MeshLambertMaterial({ color: 0x2f5d3a }); // deep fir green
+  const matLeaf  = new THREE.MeshLambertMaterial({ color: 0x225132 }); // deep spruce green
   const matStar  = new THREE.MeshBasicMaterial({ color: 0xfff2b0 });   // pale gold, unlit (flickers)
+  const matCandle = new THREE.MeshBasicMaterial({ color: 0xffdf8a });
 
-  // Three stepped layers, each 0.3 tall — bottom→top: 3×3, 2×2, 1×1 footprint
-  // Each layer is a single flat box (rather than individual unit cubes) at this scale;
-  // the silhouette reads clearly from outside as a Christmas-tree outline.
-  const geoUnit = new THREE.BoxGeometry(1, 1, 1);
+  // Three tapered spruce whorls + tiny glowing candles — unmistakable tree silhouette behind glass.
   const layers = [
-    { yOff: 0.15, size: 0.55, h: 0.30 }, // base tier — widest
-    { yOff: 0.50, size: 0.38, h: 0.28 }, // mid
-    { yOff: 0.82, size: 0.22, h: 0.25 }, // top
+    { yOff: 0.22, r: 0.30, h: 0.34 },
+    { yOff: 0.50, r: 0.23, h: 0.30 },
+    { yOff: 0.76, r: 0.15, h: 0.28 },
   ];
-  for (const { yOff, size, h } of layers) {
-    const geo = new THREE.BoxGeometry(size, h, size * 0.5);
-    const m = new THREE.Mesh(geo, matLeaf);
+  for (let li = 0; li < layers.length; li++) {
+    const { yOff, r, h } = layers[li];
+    const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), matLeaf);
     m.position.set(0, yOff, 0);
+    m.rotation.y = li * 0.45;
     treeGroup.add(m);
+    for (const s of [-1, 1]) {
+      const c = new THREE.Mesh(new THREE.SphereGeometry(0.032, 5, 4), matCandle);
+      c.position.set(s * r * 0.72, yOff - 0.04, -r * 0.45);
+      c.userData.flicker = true;
+      treeGroup.add(c);
+    }
   }
 
   // Tiny star at the top — tagged flicker so the SeasonalLayer animates it
@@ -677,57 +690,113 @@ function buildRobin() {
 }
 
 // Build a blocky stepped-pyramid conifer Group, feet at y=0, total height ≈7.
-// Each green layer is ONE BLOCK TALL (BoxGeometry(1,1,1) unit cubes), footprint
-// shrinking by one block per side each layer up — a classic blocky voxel spruce.
-// Layer footprints bottom→top: 5×5, 4×4, 3×3, 2×2, 1×1, snow cap 1×1.
-// Green cube count: 25+16+9+4+1 = 55 + 1 snow = 56 total foliage cubes.
-// One shared green MeshLambertMaterial, one shared snow material — cheap.
+// Build a richly sculpted, authentic Victorian Yorkshire parish Norway spruce (~7.6 blocks tall):
+// oak stave planter barrel with wrought-iron hoops & holly rim, tapered spruce trunk,
+// 7 overlapping layered conifer whorls with radiating drooping pine boughs in 3 natural greens,
+// delicate sculpted snow cushions on bough tips (no clunky cube!), and full Victorian dressing.
 function buildFir(fine = false) {
   const g = new THREE.Group();
-  const matTrunk = new THREE.MeshLambertMaterial({ color: 0x5a4326 });
-  const matLeaf  = new THREE.MeshLambertMaterial({ color: 0x2f5d3a });
-  const matSnow  = new THREE.MeshLambertMaterial({ color: 0xdfeaf2 });
+  const matBark   = new THREE.MeshLambertMaterial({ color: 0x4b3420 });
+  const matOak    = new THREE.MeshLambertMaterial({ color: 0x6c4829 });
+  const matIron   = new THREE.MeshLambertMaterial({ color: 0x25272b });
+  const matSoil   = new THREE.MeshLambertMaterial({ color: 0x2b2016 });
+  const matHolly  = new THREE.MeshLambertMaterial({ color: 0x1d4d2a });
+  const matBerry  = new THREE.MeshLambertMaterial({ color: 0xb82026 });
+  const matGreens = [
+    new THREE.MeshLambertMaterial({ color: 0x193c26 }), // deep inner pine shadow
+    new THREE.MeshLambertMaterial({ color: 0x224f31 }), // rich Norway spruce
+    new THREE.MeshLambertMaterial({ color: 0x2b623c }), // sunlit outer bough tips
+  ];
+  const matSnow   = new THREE.MeshLambertMaterial({ color: 0xe8f1f8 });
 
-  // ---- trunk: one brown unit cube, y=0..1 ----
-  const trunk = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), matTrunk);
-  trunk.position.y = 0.5;
+  // ---- Victorian oak stave planter barrel + iron hoops + holly rim (y=0..0.88) ----
+  const tub = new THREE.Mesh(new THREE.CylinderGeometry(0.74, 0.56, 0.82, 10), matOak);
+  tub.position.y = 0.41;
+  g.add(tub);
+  for (const hy of [0.22, 0.66]) {
+    const hr = hy < 0.4 ? 0.62 : 0.72;
+    const hoop = new THREE.Mesh(new THREE.CylinderGeometry(hr + 0.02, hr + 0.02, 0.065, 10), matIron);
+    hoop.position.y = hy;
+    g.add(hoop);
+  }
+  const soil = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.68, 0.06, 10), matSoil);
+  soil.position.y = 0.80;
+  g.add(soil);
+  const berryGeo = new THREE.SphereGeometry(0.045, 5, 4);
+  const hollyGeo = new THREE.BoxGeometry(0.22, 0.07, 0.14);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const h = new THREE.Mesh(hollyGeo, matHolly);
+    h.position.set(Math.cos(a) * 0.68, 0.84, Math.sin(a) * 0.68);
+    h.rotation.set(0.18, -a, 0.12);
+    g.add(h);
+    const b = new THREE.Mesh(berryGeo, matBerry);
+    b.position.set(Math.cos(a) * 0.72, 0.88, Math.sin(a) * 0.72);
+    g.add(b);
+  }
+
+  // ---- Tapered spruce trunk (y=0.75..6.85) ----
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.30, 6.1, 8), matBark);
+  trunk.position.y = 3.80;
   g.add(trunk);
 
-  // ---- foliage: single-block-tall square layers, each layer one row of unit cubes.
-  // Layer 0 (y=1): 5×5  (half-width=2, x/z from -2 to +2)
-  // Layer 1 (y=2): 4×4  (hw=1.5, x/z offsets: -1.5,-0.5,+0.5,+1.5 → use -2,-1,0,1)
-  //   Note: 4×4 has no centre — offsets [-1.5, -0.5, 0.5, 1.5] from centre.
-  // Layer 2 (y=3): 3×3  (offsets -1, 0, +1)
-  // Layer 3 (y=4): 2×2  (offsets -0.5, +0.5)
-  // Layer 4 (y=5): 1×1  (offset 0,0)
-  // Snow cap (y=6): 1×1 snow material
-  //
-  // For even-sized layers (4×4, 2×2) cubes are centred at half-integer offsets
-  // so the layer itself is centred on x=0,z=0.
-  const geoUnit = new THREE.BoxGeometry(1, 1, 1);
-
-  const layers = [
-    { yb: 1, size: 5, snow: false },
-    { yb: 2, size: 4, snow: false },
-    { yb: 3, size: 3, snow: false },
-    { yb: 4, size: 2, snow: false },
-    { yb: 5, size: 1, snow: false },
-    { yb: 6, size: 1, snow: true  }, // snow-dusted peak
+  // ---- 7 layered Norway spruce whorls + radiating drooping pine boughs + snow cushions ----
+  const tiers = [
+    { y: 1.55, botR: 2.55, topR: 1.05, h: 1.40, fronds: 10, frondLen: 1.15, frondW: 0.62, snow: true },
+    { y: 2.45, botR: 2.22, topR: 0.90, h: 1.32, fronds: 9,  frondLen: 1.02, frondW: 0.56, snow: true },
+    { y: 3.30, botR: 1.88, topR: 0.74, h: 1.24, fronds: 8,  frondLen: 0.88, frondW: 0.50, snow: true },
+    { y: 4.10, botR: 1.52, topR: 0.58, h: 1.16, fronds: 8,  frondLen: 0.74, frondW: 0.44, snow: true },
+    { y: 4.85, botR: 1.16, topR: 0.42, h: 1.08, fronds: 7,  frondLen: 0.60, frondW: 0.38, snow: true },
+    { y: 5.55, botR: 0.82, topR: 0.26, h: 0.96, fronds: 6,  frondLen: 0.45, frondW: 0.32, snow: false },
+    { y: 6.22, botR: 0.50, topR: 0.04, h: 0.95, fronds: 5,  frondLen: 0.28, frondW: 0.22, snow: false },
   ];
 
-  for (const layer of layers) {
-    const mat = layer.snow ? matSnow : matLeaf;
-    const half = (layer.size - 1) / 2; // offset from centre to first/last cube centre
-    for (let xi = 0; xi < layer.size; xi++) {
-      for (let zi = 0; zi < layer.size; zi++) {
-        const cx = -half + xi; // cube centre x
-        const cz = -half + zi; // cube centre z
-        const m = new THREE.Mesh(geoUnit, mat);
-        m.position.set(cx, layer.yb + 0.5, cz);
-        g.add(m);
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const t = tiers[ti];
+    // Core tapered whorl
+    const whorl = new THREE.Mesh(
+      new THREE.CylinderGeometry(t.topR, t.botR, t.h, 9),
+      matGreens[ti % 2]
+    );
+    whorl.position.y = t.y;
+    whorl.rotation.y = ti * 0.42;
+    g.add(whorl);
+
+    // Individual radiating drooping pine boughs for organic feathery silhouette
+    const frondGeo = new THREE.ConeGeometry(t.frondW * 0.55, t.frondLen, 5);
+    const snowGeo = t.snow ? new THREE.ConeGeometry(t.frondW * 0.42, t.frondLen * 0.78, 5) : null;
+    for (let fi = 0; fi < t.fronds; fi++) {
+      const a = (fi / t.fronds) * Math.PI * 2 + ti * 0.55;
+      const rMid = t.botR * 0.76;
+      const bx = Math.cos(a) * rMid;
+      const bz = Math.sin(a) * rMid;
+      const by = t.y - t.h * 0.22 + ((fi % 2) * 0.09);
+
+      const bough = new THREE.Mesh(frondGeo, matGreens[(ti + fi) % matGreens.length]);
+      bough.position.set(bx, by, bz);
+      // Point outward radially and droop gently downward
+      bough.rotation.order = 'YXZ';
+      bough.rotation.y = Math.atan2(bx, bz);
+      bough.rotation.x = Math.PI * 0.5 + 0.24; // drooping ~14 deg below horizontal
+      g.add(bough);
+
+      // Tapered snow dusting nestled organically along the upper ridge of alternate pine boughs
+      if (snowGeo && fi % 2 === 0) {
+        const sn = new THREE.Mesh(snowGeo, matSnow);
+        sn.position.set(Math.cos(a) * (t.botR * 0.80), by + 0.10, Math.sin(a) * (t.botR * 0.80));
+        sn.rotation.order = 'YXZ';
+        sn.rotation.y = Math.atan2(bx, bz);
+        sn.rotation.x = Math.PI * 0.5 + 0.22;
+        sn.scale.set(0.88, 1.0, 0.36);
+        g.add(sn);
       }
     }
   }
+
+  // Slender spruce leader tip at apex (y=6.6..7.22)
+  const leader = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.72, 6), matGreens[2]);
+  leader.position.y = 6.86;
+  g.add(leader);
 
   dressFir(g, fine);
   // NOTE: buildPresents() is defined below but no longer called here.
@@ -803,123 +872,206 @@ function buildPresents(g) { // eslint-disable-line no-unused-vars
   }
 }
 
-// Dress the fir with Victorian ornaments re-fitted to the NEW half-size stepped tree:
-// foliage y=1..6, layer footprints 5×5/4×4/3×3/2×2/1×1/snowcap.
-// Outer edges (cube centres ± 0.5): layer0 edge at ±2.5, layer1 at ±2.0,
-// layer2 at ±1.5, layer3 at ±1.0, layer4/5 at ±0.5.
-// ~28 candles spread densely on perimeters of each layer, offset 0.3 proud
-// of the layer outer face so they show from outside.
+// Dress the sculpted Norway spruce with rich Victorian ornaments:
+// 36 beeswax candles on brass clip-on saucers, 34 glossy blown-glass baubles with brass caps,
+// hanging brass bells, crimson velvet ribbon bows, a sweeping 48-bead gilded garland,
+// and an ornate 8-pointed radiant Bethlehem star on a brass spire finial.
+function makeSoftGlowMaterial(colorHex, opacity) {
+  let map = null;
+  if (typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const ctx = c.getContext('2d');
+    if (ctx && typeof ctx.createRadialGradient === 'function') {
+      const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      grad.addColorStop(0.0, 'rgba(255,244,200,1)');
+      grad.addColorStop(0.35, 'rgba(255,204,104,0.55)');
+      grad.addColorStop(0.75, 'rgba(255,168,64,0.12)');
+      grad.addColorStop(1.0, 'rgba(255,150,40,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 64, 64);
+      map = new THREE.CanvasTexture(c);
+    }
+  }
+  return new THREE.SpriteMaterial({
+    color: colorHex,
+    map,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+}
+
 function dressFir(g, fine = false) {
   // --- materials -------------------------------------------------------
-  const matCandle  = new THREE.MeshBasicMaterial({ color: 0xffdf8a }); // warm candlelight
-  const matWax     = new THREE.MeshLambertMaterial({ color: 0xf6ecd4 }); // tallow taper
-  const matBrass   = new THREE.MeshLambertMaterial({ color: 0xc99c38 }); // brass holder & bells
-  const matSnowTip = new THREE.MeshLambertMaterial({ color: 0xe6f0f8 }); // snow-frosted boughs
-  const matStar    = new THREE.MeshBasicMaterial({ color: 0xfff4b8 }); // radiant Bethlehem star
-  const matHalo    = fine ? new THREE.MeshBasicMaterial({ color: 0xffc864, transparent: true, opacity: 0.24, depthWrite: false }) : null;
+  const matCandle = new THREE.MeshBasicMaterial({ color: 0xffe290 }); // warm candlelight
+  const matWax    = new THREE.MeshLambertMaterial({ color: 0xf8f0dc }); // beeswax taper
+  const matBrass  = new THREE.MeshPhongMaterial({ color: 0xd4a63a, specular: 0xfff0b8, shininess: 70 });
+  const matVelvet = new THREE.MeshLambertMaterial({ color: 0x9e1b24 }); // crimson velvet bows
+  const matStar   = new THREE.MeshBasicMaterial({ color: 0xfff5be }); // radiant Bethlehem star
+  const matHalo   = fine ? makeSoftGlowMaterial(0xffd27a, 0.58) : null;
+  const matStarHalo = fine ? makeSoftGlowMaterial(0xfff0a8, 0.72) : null;
   matCandle.userData.glimmer = true;
   matStar.userData.glimmer = true;
+
   const matBaubles = [
-    new THREE.MeshLambertMaterial({ color: 0xc42e2e }), // crimson glass
-    new THREE.MeshLambertMaterial({ color: 0xd9ad3c }), // burnished gold
-    new THREE.MeshLambertMaterial({ color: 0x2a7a52 }), // deep emerald
-    new THREE.MeshLambertMaterial({ color: 0x8a48b2 }), // royal plum
-    new THREE.MeshLambertMaterial({ color: 0x2d5da8 }), // midnight blue
+    new THREE.MeshPhongMaterial({ color: 0xc8222a, specular: 0xffd0d0, shininess: 95 }), // ruby glass
+    new THREE.MeshPhongMaterial({ color: 0xe2b236, specular: 0xfff4c2, shininess: 95 }), // antique gold
+    new THREE.MeshPhongMaterial({ color: 0x1e7d4c, specular: 0xc2ffdc, shininess: 90 }), // deep emerald
+    new THREE.MeshPhongMaterial({ color: 0x2658a8, specular: 0xc2d8ff, shininess: 90 }), // sapphire glass
+    new THREE.MeshPhongMaterial({ color: 0xc86428, specular: 0xffdcb8, shininess: 85 }), // burnished copper
+    new THREE.MeshPhongMaterial({ color: 0xdbe4ef, specular: 0xffffff, shininess: 100 }), // frosted silver
   ];
-  const matGarland = new THREE.MeshLambertMaterial({ color: 0xd4a63a }); // gilded tinsel festoon
 
-  // --- geometries (shared) ---------------------------------------------
-  const waxGeo     = new THREE.CylinderGeometry(0.032, 0.036, 0.16, 6);
-  const holderGeo  = new THREE.CylinderGeometry(0.065, 0.045, 0.04, 6);
-  const candleGeo  = new THREE.ConeGeometry(0.065, 0.20, 6);
-  const haloGeo    = fine ? new THREE.SphereGeometry(0.24, 6, 5) : null;
-  const baubleGeo  = new THREE.SphereGeometry(0.115, 7, 5);
-  const bellGeo    = new THREE.ConeGeometry(0.09, 0.14, 6);
-  const snowTipGeo = new THREE.BoxGeometry(0.55, 0.12, 0.55);
-  const garlandGeo = new THREE.BoxGeometry(0.16, 0.12, 0.16);
-  const starGeo    = new THREE.OctahedronGeometry(0.32);
+  // --- shared geometries -----------------------------------------------
+  const saucerGeo = new THREE.CylinderGeometry(0.085, 0.052, 0.032, 7);
+  const waxGeo    = new THREE.CylinderGeometry(0.028, 0.032, 0.17, 6);
+  const flameGeo  = new THREE.ConeGeometry(0.056, 0.19, 6);
+  const haloGeo   = fine ? new THREE.SphereGeometry(0.24, 6, 5) : null;
+  const baubleGeo = new THREE.SphereGeometry(0.115, 8, 6);
+  const capGeo    = new THREE.CylinderGeometry(0.036, 0.042, 0.04, 6);
+  const bellGeo   = new THREE.ConeGeometry(0.095, 0.15, 7);
+  const bowLoop   = new THREE.BoxGeometry(0.18, 0.09, 0.05);
+  const bowTail   = new THREE.BoxGeometry(0.06, 0.19, 0.04);
+  const beadGeo   = new THREE.SphereGeometry(0.065, 6, 5);
 
-  // --- candles + brass holders + snow-frosted boughs --------------------
+  // --- 36 beeswax candles on brass clip-on saucers ---------------------
   const candleTiers = [
-    { cy: 1.7, r: 2.8, n: 8 },
-    { cy: 2.7, r: 2.3, n: 7 },
-    { cy: 3.7, r: 1.8, n: 6 },
-    { cy: 4.7, r: 1.3, n: 5 },
-    { cy: 5.7, r: 0.8, n: 2 },
+    { cy: 1.48, r: 2.52, n: 9 },
+    { cy: 2.38, r: 2.18, n: 8 },
+    { cy: 3.24, r: 1.82, n: 7 },
+    { cy: 4.05, r: 1.46, n: 5 },
+    { cy: 4.82, r: 1.08, n: 4 },
+    { cy: 5.56, r: 0.72, n: 3 },
   ];
   for (let ti = 0; ti < candleTiers.length; ti++) {
     const { cy, r, n } = candleTiers[ti];
     for (let i = 0; i < n; i++) {
-      const angle = (i / n) * Math.PI * 2 + ti * 0.61;
+      const angle = (i / n) * Math.PI * 2 + ti * 0.58;
       const cx = Math.cos(angle) * r, cz = Math.sin(angle) * r;
-      const holder = new THREE.Mesh(holderGeo, matBrass);
-      holder.position.set(cx, cy - 0.16, cz);
-      g.add(holder);
+      const saucer = new THREE.Mesh(saucerGeo, matBrass);
+      saucer.position.set(cx, cy - 0.14, cz);
+      g.add(saucer);
       const wax = new THREE.Mesh(waxGeo, matWax);
-      wax.position.set(cx, cy - 0.06, cz);
+      wax.position.set(cx, cy - 0.04, cz);
       g.add(wax);
-      const m = new THREE.Mesh(candleGeo, matCandle);
-      m.position.set(cx, cy + 0.08, cz);
-      m.userData.flicker = true;
-      g.add(m);
+      const flame = new THREE.Mesh(flameGeo, matCandle);
+      flame.position.set(cx, cy + 0.10, cz);
+      flame.userData.flicker = true;
+      g.add(flame);
       if (fine && (i % 2 === 0)) {
-        const halo = new THREE.Mesh(haloGeo, matHalo);
-        halo.position.set(cx, cy + 0.08, cz);
+        const halo = new THREE.Sprite(matHalo);
+        halo.position.set(cx, cy + 0.11, cz);
+        halo.scale.setScalar(0.62);
         g.add(halo);
       }
-      if (ti < 4 && i % 2 === 1) {
-        const snow = new THREE.Mesh(snowTipGeo, matSnowTip);
-        snow.position.set(Math.cos(angle) * (r - 0.38), cy + 0.34, Math.sin(angle) * (r - 0.38));
-        g.add(snow);
+    }
+  }
+
+  // --- 34 glossy blown-glass baubles, brass bells & crimson velvet bows -
+  const ornamentTiers = [
+    { cy: 1.24, r: 2.48, n: 10 },
+    { cy: 2.12, r: 2.14, n: 8 },
+    { cy: 2.98, r: 1.78, n: 7 },
+    { cy: 3.80, r: 1.42, n: 5 },
+    { cy: 4.62, r: 1.04, n: 4 },
+  ];
+  for (let ti = 0; ti < ornamentTiers.length; ti++) {
+    const { cy, r, n } = ornamentTiers[ti];
+    for (let i = 0; i < n; i++) {
+      const angle = (i / n) * Math.PI * 2 + ti * 0.95 + 0.31;
+      const ox = Math.cos(angle) * r, oz = Math.sin(angle) * r;
+      const kind = (i + ti) % 5;
+      if (kind === 0) {
+        // Cast-brass Christmas bell
+        const bell = new THREE.Mesh(bellGeo, matBrass);
+        bell.position.set(ox, cy, oz);
+        g.add(bell);
+      } else if (kind === 3 && ti < 4) {
+        // Crimson velvet ribbon bow
+        const bow = new THREE.Group();
+        bow.position.set(ox, cy + 0.05, oz);
+        bow.rotation.y = Math.atan2(ox, oz);
+        const l1 = new THREE.Mesh(bowLoop, matVelvet);
+        l1.position.x = -0.07; l1.rotation.z = 0.25;
+        const l2 = new THREE.Mesh(bowLoop, matVelvet);
+        l2.position.x = 0.07; l2.rotation.z = -0.25;
+        const t1 = new THREE.Mesh(bowTail, matVelvet);
+        t1.position.set(-0.05, -0.11, 0); t1.rotation.z = 0.22;
+        const t2 = new THREE.Mesh(bowTail, matVelvet);
+        t2.position.set(0.05, -0.11, 0); t2.rotation.z = -0.22;
+        bow.add(l1, l2, t1, t2);
+        g.add(bow);
+      } else {
+        // Glossy glass bauble + brass crown cap
+        const bauble = new THREE.Mesh(baubleGeo, matBaubles[(ti * 3 + i) % matBaubles.length]);
+        bauble.position.set(ox, cy, oz);
+        g.add(bauble);
+        const cap = new THREE.Mesh(capGeo, matBrass);
+        cap.position.set(ox, cy + 0.115, oz);
+        g.add(cap);
       }
     }
   }
 
-  // --- baubles & brass bells -------------------------------------------
-  const baubleSpecs = [
-    { cy: 1.45, r: 2.72, n: 8 },
-    { cy: 2.45, r: 2.22, n: 6 },
-    { cy: 3.45, r: 1.72, n: 5 },
-    { cy: 4.45, r: 1.22, n: 4 },
-  ];
-  for (let ti = 0; ti < baubleSpecs.length; ti++) {
-    const { cy, r, n } = baubleSpecs[ti];
-    for (let i = 0; i < n; i++) {
-      const angle = (i / n) * Math.PI * 2 + ti * 1.1 + 0.4;
-      const isBell = (i + ti) % 4 === 0;
-      const m = new THREE.Mesh(isBell ? bellGeo : baubleGeo, isBell ? matBrass : matBaubles[(ti + i) % matBaubles.length]);
-      m.position.set(Math.cos(angle) * r, cy, Math.sin(angle) * r);
-      g.add(m);
-    }
-  }
-
-  // --- gilded garland: 24 beads in a descending helix ------------------
-  const GARLAND_N = 24;
+  // --- sweeping 48-bead gilded festoon garland with gentle catenary dip --
+  const GARLAND_N = 48;
   for (let i = 0; i < GARLAND_N; i++) {
     const t = i / (GARLAND_N - 1);
-    const angle = t * Math.PI * 5.0;
-    const y = 6.0 - t * 4.6;
-    const r = 0.65 + t * 2.15;
-    const m = new THREE.Mesh(garlandGeo, matGarland);
-    m.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
-    m.rotation.y = angle;
-    g.add(m);
+    const angle = t * Math.PI * 7.0;
+    const swagDip = Math.abs(Math.sin(t * Math.PI * 14)) * 0.16;
+    const y = 6.25 - t * 4.85 - swagDip;
+    const r = 0.42 + t * 2.12;
+    const bead = new THREE.Mesh(beadGeo, matBrass);
+    bead.position.set(Math.cos(angle) * r, y, Math.sin(angle) * r);
+    g.add(bead);
   }
 
-  // --- radiant multi-point Bethlehem star + bloom halo -----------------
-  const star = new THREE.Mesh(starGeo, matStar);
-  star.position.set(0, 7.15, 0);
-  star.userData.flicker = true;
-  g.add(star);
-  const star2 = new THREE.Mesh(starGeo, matStar);
-  star2.position.set(0, 7.15, 0);
-  star2.rotation.set(Math.PI / 4, Math.PI / 4, 0);
-  star2.scale.setScalar(0.82);
-  star2.userData.flicker = true;
-  g.add(star2);
+  // --- ornate 8-pointed radiant Bethlehem star on brass finial spire ----
+  const finial = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.05, 0.42, 6), matBrass);
+  finial.position.set(0, 7.22, 0);
+  g.add(finial);
+
+  const starGroup = new THREE.Group();
+  starGroup.position.set(0, 7.56, 0);
+  const longRayGeo = new THREE.OctahedronGeometry(0.14);
+  const shortRayGeo = new THREE.OctahedronGeometry(0.10);
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(0.20), matStar);
+  core.userData.flicker = true;
+  starGroup.add(core);
+  // 4 tall cardinal rays (N/S/E/W in XY & ZY cross planes so it reads 360°)
+  for (const rotY of [0, Math.PI * 0.5]) {
+    const vRay = new THREE.Mesh(longRayGeo, matStar);
+    vRay.scale.set(0.65, 3.1, 0.65);
+    vRay.rotation.y = rotY;
+    vRay.userData.flicker = true;
+    starGroup.add(vRay);
+    const hRay = new THREE.Mesh(longRayGeo, matStar);
+    hRay.scale.set(2.8, 0.65, 0.65);
+    hRay.rotation.y = rotY;
+    hRay.userData.flicker = true;
+    starGroup.add(hRay);
+    for (const diag of [Math.PI * 0.25, -Math.PI * 0.25]) {
+      const dRay = new THREE.Mesh(shortRayGeo, matStar);
+      dRay.scale.set(0.55, 2.2, 0.55);
+      dRay.rotation.order = 'YXZ';
+      dRay.rotation.y = rotY;
+      dRay.rotation.z = diag;
+      dRay.userData.flicker = true;
+      starGroup.add(dRay);
+    }
+  }
+  g.add(starGroup);
+
   if (fine) {
-    const starHalo = new THREE.Mesh(new THREE.SphereGeometry(0.68, 8, 6), matHalo);
-    starHalo.position.set(0, 7.15, 0);
+    const starHalo = new THREE.Sprite(matStarHalo);
+    starHalo.position.set(0, 7.56, 0);
+    starHalo.scale.setScalar(1.85);
     g.add(starHalo);
+    // Warm golden candlelight radiance illuminating baubles, boughs & nearby snow
+    const treeGlow = new THREE.PointLight(0xffb858, 2.2, 13, 1.4);
+    treeGlow.position.set(0, 3.6, 0);
+    g.add(treeGlow);
   }
 }

@@ -40,6 +40,7 @@ import { Rails } from './rails.js';
 import { RoadLayer } from './roads.js';
 import { HorizonSkirt } from './horizon.js';
 import { applyWorldAtmosphere, applyUnderwaterFog, isWithinMeshedView } from './environmentFrame.js';
+import { AdaptiveViewDistance } from './viewDistance.js';
 import { VillagePropsLayer } from './villageProps.js';
 import { FloraLayer } from './floraLayer.js';
 import { HearthLayer } from './hearthLayer.js';
@@ -369,6 +370,7 @@ class Game {
       cores: navigator.hardwareConcurrency ?? null,
     };
     const gfxOpen = decideTier(gfxSig);
+    this._viewDist = new AdaptiveViewDistance({ renderer: this.renderer, fine: gfxOpen.tier !== 'plain', ultra: this.gfxStored === 'ultra', freeplay: false });
     this.applyQuality(this.gfxStored === 'ultra' ? 'ultra' : gfxOpen.tier);
     // t' WebGPU adapter answers async — refine ONLY t' optimistic default (a
     // stored choice or a hard signal already settled it)
@@ -515,7 +517,8 @@ class Game {
       }
       this.sky.stars.material.size = ultra ? 2.2 : (fine ? 1.9 : 1.4); // brighter stars read at neet under Fine/Ultra
     }
-    if (this.world) this.world.renderDist = ultra ? 9 : 7;
+    const rd = this._viewDist ? this._viewDist.configure({ fine, ultra }) : (ultra ? 9 : 7);
+    if (this.world) this.world.renderDist = rd;
     // shadow/tone-mapping defines live in t' compiled programs — force a recompile
     this.scene.traverse(o => {
       const m = o.material;
@@ -1030,6 +1033,7 @@ class Game {
     retintAtlasForEra(this.era);
     this._seasonBucket = -1; // re-apply season tint cleanly on era switch
     this.world = new World(this.scene, seed, chunks);
+    if (this._viewDist) this.world.renderDist = this._viewDist.current;
     // T' held storm lantern counts as a BURNING light to owt that reads world.nearLight
     // (entities.js: lightWarded + spawn gating) — so in thi fist it wards boggarts AND
     // t' barghest, a step better than a torch, an' nowt dark rises close by its flame.
@@ -6209,7 +6213,13 @@ class Game {
         this._shadowFlagT = (this._shadowFlagT || 0) - dt;
         if (this._shadowFlagT <= 0) { this._shadowFlagT = 0.6; this.applyShadowFlags(true); }
       }
-      this.renderFrame(dt);
+      // Adaptive view distance: smoothly expand draw distance on fast computers and
+    // step down gently if frame times climb, so powerful PCs see far across the moors.
+    if (this.world && this._viewDist && this.state === 'playing') {
+      const nextRd = this._viewDist.update(this._dtEma * 1000, dt);
+      if (nextRd != null) this.world.renderDist = nextRd;
+    }
+    this.renderFrame(dt);
       return;
     }
 
@@ -7324,6 +7334,12 @@ class Game {
           else this.applyResolution();
         }
       }
+    }
+    // Adaptive view distance: smoothly expand draw distance on fast computers and
+    // step down gently if frame times climb, so powerful PCs see far across the moors.
+    if (this.world && this._viewDist && this.state === 'playing') {
+      const nextRd = this._viewDist.update(this._dtEma * 1000, dt);
+      if (nextRd != null) this.world.renderDist = nextRd;
     }
     this.renderFrame(dt);
   }

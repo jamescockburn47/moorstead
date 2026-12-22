@@ -110,14 +110,15 @@ export function computeAtmosphereRange({
   const open = openWeather * (1 - clamp01(gf * 3)) * (1 - clamp01(dr * 2.5));
   const blend = smoothstep(0.0, 0.28, open);
 
-  // Keep full haze occlusion strictly inside HorizonSkirt's outer rim so the sky seam is invisible
-  const maxOpenFar = Math.min(ultra ? 280 : 255, horizonOuter * 0.92);
-  const targetOpenFar = 128 + open * Math.max(0, maxOpenFar - 128);
+  // Keep full haze occlusion strictly inside HorizonSkirt's outer rim so the sky seam is invisible,
+  // while scaling smoothly out to 400+ blocks when adaptive renderDist expands on fast computers!
+  const maxOpenFar = Math.min(ultra ? 440 : 400, horizonOuter * 0.94);
+  const targetOpenFar = 148 + open * Math.max(0, maxOpenFar - 148);
   const far = plainFar + (targetOpenFar - plainFar) * blend;
 
-  // Keep foreground and near-middle distance crisp (never 28m milk, never 65m white wall)
+  // Keep foreground and wide middle-distance crisp (eliminates premature grey edge!)
   const activeMeshed = Math.min(meshedRadius != null ? meshedRadius : renderDist * CHUNK, renderDist * CHUNK);
-  const targetOpenNear = Math.min(far * 0.36, Math.max(52, activeMeshed * 0.62));
+  const targetOpenNear = Math.min(far * 0.42, Math.max(64, activeMeshed * 0.72));
   const near = plainNear + (targetOpenNear - plainNear) * blend;
 
   // Wide enough sky horizon gradient so tall middle-distance trees/ridges blend naturally into air

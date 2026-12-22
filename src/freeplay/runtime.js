@@ -8,6 +8,7 @@ import { retintAtlasForSeason } from '../textures.js';
 import { UnderwaterLayer } from '../underwater.js';
 import { HorizonSkirt } from '../horizon.js';
 import { updateSharedEnvironment } from '../environmentFrame.js';
+import { AdaptiveViewDistance } from '../viewDistance.js';
 import { seasonStateAtPhase } from '../season.js';
 import { FreeplayWorld } from './world.js';
 import { FreeplayScenery } from './scenery.js';
@@ -45,7 +46,8 @@ export class FreeplayGame {
     paintFutureAtlas(this.atlas);
     paintSandboxAtlas(this.atlas);
     paintSandboxAtlas(getMaterials()?.cutout?.map);
-    this.world=new FreeplayWorld(this.scene,FREEPLAY.seed);this.world.renderDist=settings.plain?4:6;
+    this.viewDist=new AdaptiveViewDistance({renderer:this.renderer,fine:!settings.plain,freeplay:true});
+    this.world=new FreeplayWorld(this.scene,FREEPLAY.seed);this.world.renderDist=this.viewDist.current;
     this.player=new Player(this.world);this.player.creative=true;this.player.god=true;this.player.fatigue=0;
     this.player.name=connection.auth.name;this.player.pitch=-.22;this.home();
     this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.time=.38;this.sky.gfx=settings.plain?'plain':'fine';
@@ -184,7 +186,7 @@ export class FreeplayGame {
   }
   setting(key,value){
     this.settings[key]=value;this.effects[key]=value;
-    if(key==='plain'){this.world.renderDist=value?4:6;this.effects.dispose();this.effects=new ExplosionEffects(this.scene,this.settings);this.unlockAudio();this.resize();}
+    if(key==='plain'){this.world.renderDist=this.viewDist.configure({fine:!value});this.effects.dispose();this.effects=new ExplosionEffects(this.scene,this.settings);this.unlockAudio();this.resize();}
     if(key==='muted'){this.audio?.setMuted(!!value);this.effects.audio?.setMuted?.(value);}
   }
   frame(now){
@@ -246,6 +248,7 @@ export class FreeplayGame {
         }
       }else if(this.ui.talkHint&&this.ui.talkHint.textContent!=='')this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.highlighter?.update(dt);this.map.update(dt);
+      if(this.ready&&!this.applying&&!this.paused){const nd=this.viewDist.update(raw,dt);if(nd!=null)this.world.renderDist=nd;}
       this.renderer.render(this.scene,this.camera);
       if(this.elapsed-this.lastPos>.25){
         this.lastPos=this.elapsed;
