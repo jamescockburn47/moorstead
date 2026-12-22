@@ -4646,11 +4646,17 @@ class Game {
         const psp = geo.samplePos(cc + distC * poseFwd);
         pg.position.x = psp.x;
         pg.position.z = psp.z;
-        const deck = psp.deck + 1;
-        pg.position.y = pg.position.y ? pg.position.y + (deck - pg.position.y) * Math.min(1, dt * 6) : deck;
-        if (Math.hypot(psp.tx, psp.tz) > 0.01) pg.rotation.y = Math.atan2(psp.tx * poseFwd, psp.tz * poseFwd); // local — bodies sit square
-        const ppitch = -Math.atan(psp.grade * poseFwd);
-        pg.rotation.x += (ppitch - pg.rotation.x) * Math.min(1, dt * 4);
+        const deck = (psp.sdeck ?? psp.deck) + 1;
+        pg.position.y = pg.position.y ? pg.position.y + (deck - pg.position.y) * Math.min(1, dt * 8) : deck;
+        const stx = psp.stx ?? psp.tx, stz = psp.stz ?? psp.tz;
+        if (Math.hypot(stx, stz) > 0.01) {
+          const targetYaw = Math.atan2(stx * poseFwd, stz * poseFwd);
+          const dy = Math.atan2(Math.sin(targetYaw - pg.rotation.y), Math.cos(targetYaw - pg.rotation.y));
+          pg.rotation.y = pg.userData._yawInit ? pg.rotation.y + dy * Math.min(1, dt * 10) : targetYaw;
+          pg.userData._yawInit = true;
+        }
+        const ppitch = -Math.atan((psp.sgrade ?? psp.grade) * poseFwd);
+        pg.rotation.x += (ppitch - pg.rotation.x) * Math.min(1, dt * 6);
         if (moving && part.wheels) {
           // the loco leads its travel direction both ways, so the wheels always roll
           // FORWARD on the schedule; only a player-driven loco reverses.
@@ -4791,10 +4797,16 @@ class Game {
         if (!pg.parent) { this.scene.add(pg); pg.rotation.order = 'YXZ'; }
         const psp = geo.samplePosOn(bt.path, cc + (part.offset + RAKE) * poseFwd);
         pg.position.x = psp.x; pg.position.z = psp.z;
-        const deck = psp.deck + 1;
-        pg.position.y = pg.position.y ? pg.position.y + (deck - pg.position.y) * Math.min(1, dt * 6) : deck;
-        if (Math.hypot(psp.tx, psp.tz) > 0.01) pg.rotation.y = Math.atan2(psp.tx * poseFwd, psp.tz * poseFwd); // local — bodies sit square
-        pg.rotation.x += (-Math.atan(psp.grade * poseFwd) - pg.rotation.x) * Math.min(1, dt * 4);
+        const deck = (psp.sdeck ?? psp.deck) + 1;
+        pg.position.y = pg.position.y ? pg.position.y + (deck - pg.position.y) * Math.min(1, dt * 8) : deck;
+        const stx = psp.stx ?? psp.tx, stz = psp.stz ?? psp.tz;
+        if (Math.hypot(stx, stz) > 0.01) {
+          const targetYaw = Math.atan2(stx * poseFwd, stz * poseFwd);
+          const dy = Math.atan2(Math.sin(targetYaw - pg.rotation.y), Math.cos(targetYaw - pg.rotation.y));
+          pg.rotation.y = pg.userData._yawInit ? pg.rotation.y + dy * Math.min(1, dt * 10) : targetYaw;
+          pg.userData._yawInit = true;
+        }
+        pg.rotation.x += (-Math.atan((psp.sgrade ?? psp.grade) * poseFwd) - pg.rotation.x) * Math.min(1, dt * 6);
         if (moving && part.wheels) for (const w of part.wheels) w.rotateZ(speed * dt / (w.userData.r || 0.62));
       }
       if (moving && bt.train.loco.rods) {

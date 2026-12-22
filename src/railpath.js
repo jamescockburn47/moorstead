@@ -279,22 +279,43 @@ export function samplePos(path, s) {
   const a = pts[lo], b = pts[hi];
   const ds = Math.max(b.s - a.s, 0.001);
   const t = (s - a.s) / ds;
-  // TWO tangents, for two different needs:
-  //  • tx,tz = the LOCAL segment direction — what the train BODIES square up to, so carriages sit
-  //    straight on the rail beneath them and never crab.
-  //  • stx,stz = a CENTRED-window tangent over ~±10 blocks — the path is a dense polyline whose
-  //    per-segment direction steps at every vertex, so the RIDE CAMERA reads this smoothed heading
-  //    instead, and the run feels continuous. Position is the exact lerp either way (rails don't move).
-  const W = 5;
-  const fa = pts[Math.max(0, lo - W)], fb = pts[Math.min(pts.length - 1, hi + W)];
-  const wtx = fb.x - fa.x, wtz = fb.z - fa.z, wl = Math.hypot(wtx, wtz) || 1;
+  // Smooth C1-continuous heading, elevation & slope over a centred window so trains
+  // and ride cameras glide like silk through curves and over gradients with zero jerking.
+  const W = 6;
+  const maxI = pts.length - 1;
+  const iA0 = Math.max(0, lo - W), iA1 = Math.max(0, Math.min(maxI, hi - W));
+  const iB0 = Math.min(maxI, lo + W), iB1 = Math.min(maxI, hi + W);
+  const fax = pts[iA0].x + (pts[iA1].x - pts[iA0].x) * t;
+  const faz = pts[iA0].z + (pts[iA1].z - pts[iA0].z) * t;
+  const fbx = pts[iB0].x + (pts[iB1].x - pts[iB0].x) * t;
+  const fbz = pts[iB0].z + (pts[iB1].z - pts[iB0].z) * t;
+  const wtx = fbx - fax, wtz = fbz - faz, wl = Math.hypot(wtx, wtz) || 1;
+
+  // Gaussian-smoothed continuous deck elevation + smooth slope
+  let dSum = 0, wSum = 0;
+  for (let o = -W; o <= W; o++) {
+    const j0 = Math.max(0, Math.min(maxI, lo + o));
+    const j1 = Math.max(0, Math.min(maxI, hi + o));
+    const dk = pts[j0].deck + (pts[j1].deck - pts[j0].deck) * t;
+    const w = Math.exp(-(o * o) / 14);
+    dSum += dk * w;
+    wSum += w;
+  }
+  const sdeck = dSum / wSum;
+  const faDeck = pts[iA0].deck + (pts[iA1].deck - pts[iA0].deck) * t;
+  const fbDeck = pts[iB0].deck + (pts[iB1].deck - pts[iB0].deck) * t;
+  const sSpan = Math.max(1, (pts[iB0].s - pts[iA0].s));
+  const sgrade = (fbDeck - faDeck) / sSpan;
+
   return {
     x: a.x + (b.x - a.x) * t,
     z: a.z + (b.z - a.z) * t,
     deck: a.deck + (b.deck - a.deck) * t,
-    tx: (b.x - a.x) / ds, tz: (b.z - a.z) / ds,   // local — bodies sit square to the rail
-    stx: wtx / wl, stz: wtz / wl,                 // smoothed — the camera's continuous heading
+    sdeck,
+    tx: (b.x - a.x) / ds, tz: (b.z - a.z) / ds,
+    stx: wtx / wl, stz: wtz / wl,
     grade: (b.deck - a.deck) / ds,
+    sgrade,
   };
 }
 

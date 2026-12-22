@@ -38,9 +38,10 @@ export function poseTrainRake(train, geo, path, state, dt, scene = null) {
     const p = geo.samplePosOn(path, lead + part.offset * forward);
     if (scene && !part.group.parent) scene.add(part.group);
     part.group.visible = true;
-    part.group.position.set(p.x, p.deck + 1, p.z);
+    part.group.position.set(p.x, (p.sdeck ?? p.deck) + 1, p.z);
     part.group.rotation.order = 'YXZ';
-    part.group.rotation.set(-Math.atan(p.grade * forward), Math.atan2(p.tx * forward, p.tz * forward), 0);
+    const tx = p.stx ?? p.tx, tz = p.stz ?? p.tz;
+    part.group.rotation.set(-Math.atan((p.sgrade ?? p.grade) * forward), Math.atan2(tx * forward, tz * forward), 0);
     if (state.moving) {
       for (const wheel of part.wheels || []) wheel.rotateZ(state.speed * dt / (wheel.userData.r || 0.62));
     }
