@@ -313,9 +313,8 @@ function buildCarriage() {
   const g = new THREE.Group();
   const W = 2.4, L = 7.2, HALF = W / 2;
 
-  // glazing: transparent so t' moor shows through, double-sided so it reads
-  // frae t' aisle an' frae out on t' line alike. THIS is what lets thee see out.
-  const glassMat = new THREE.MeshLambertMaterial({ color: GLASS, transparent: true, opacity: 0.16, side: THREE.DoubleSide });
+  // glazing: crystal-clear low-tint panes so the snowy Yorkshire moors shine through unobstructed!
+  const glassMat = new THREE.MeshLambertMaterial({ color: GLASS, transparent: true, opacity: 0.06, side: THREE.DoubleSide });
   const pane = (w, h, d, x, y, z) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glassMat);
     m.position.set(x, y, z); m.name = 'window'; m.userData.glass = true; g.add(m); return m;
@@ -325,19 +324,19 @@ function buildCarriage() {
   box(W, 0.22, L, IRON, g, 0, 1.0, 0);
   box(W - 0.14, 0.05, L - 0.14, CARPET, g, 0, 1.15, 0);
 
-  // three bays down t' coach — windows sit between t' seat-backs
+  // three grand panoramic picture-window bays down t' coach — tall & clear for moorland views
   const bayZ = [-2.2, 0, 2.2];                 // window + table centres
   const pillarZ = [-3.35, -1.1, 1.1, 3.35];    // mullions on t' seat-back lines
-  const winBot = 1.72, winTop = 2.5;           // big light straddles t' eye (2.2)
-  const topY = 2.66;                           // wee toplights above
+  const winBot = 1.58, winTop = 2.62;          // tall panoramic light straddling eye level (2.2)
+  const topY = 2.74;                           // wee toplights above
 
   for (const s of [-1, 1]) {
     const wx = s * HALF;
-    box(0.08, 0.62, L, CARMINE, g, wx, 1.41, 0);              // carmine dado (outside)
-    box(0.05, 0.58, L, WOOD, g, s * (HALF - 0.07), 1.41, 0);  // wood dado (inside)
-    box(0.10, 0.12, L, BRASS, g, wx, 1.74, 0);               // waist beading
-    box(0.08, 0.30, L, CARMINE, g, wx, 2.86, 0);             // crimson cantrail (NER single-tone)
-    box(0.05, 0.26, L, WOOD, g, s * (HALF - 0.06), 2.84, 0); // wood cant rail (inside)
+    box(0.08, 0.48, L, CARMINE, g, wx, 1.34, 0);              // carmine dado (outside)
+    box(0.05, 0.44, L, WOOD, g, s * (HALF - 0.07), 1.34, 0);  // wood dado (inside)
+    box(0.10, 0.08, L, BRASS, g, wx, 1.56, 0);                // waist beading
+    box(0.08, 0.24, L, CARMINE, g, wx, 2.90, 0);              // crimson cantrail (NER single-tone)
+    box(0.05, 0.20, L, WOOD, g, s * (HALF - 0.06), 2.88, 0);  // wood cant rail (inside)
     for (const pz of pillarZ) {                               // pillars: carmine out, wood in
       box(0.09, 1.2, 0.16, CARMINE, g, wx, 2.16, pz);
       box(0.06, 1.16, 0.13, WOOD, g, s * (HALF - 0.05), 2.16, pz);

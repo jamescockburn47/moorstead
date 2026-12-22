@@ -1735,8 +1735,9 @@ class Game {
 
     const canvas = this.renderer.domElement;
     canvas.addEventListener('mousedown', e => {
-      if (this.state !== 'playing') return;
+      if (this.state !== 'playing' && this.state !== 'riding' && this.state !== 'driving') return;
       if (document.pointerLockElement !== canvas) { if (!this.touch?.active) this.lockPointer(); return; }
+      if (this.state !== 'playing') return;
       this.mouseDown[e.button] = true;
       if (e.button === 2) { this.placeRepeat = 0.4; this.useItem(); }
       if (e.button === 0) { this.breakProgress = 0; this.attackOrMine(true); }
@@ -4705,7 +4706,9 @@ class Game {
     const x = csp.x, z = csp.z;
     let rotY = this.trainRot || 0, moving = false, speed = 0;
     if (Math.hypot(csp.tx, csp.tz) > 0.01) rotY = Math.atan2(csp.tx * poseFwd, csp.tz * poseFwd);
-    if (s.mode === 'run') { moving = true; speed = s.speed; }
+    const movedDist = this._prevTrainX != null ? Math.hypot(x - this._prevTrainX, z - this._prevTrainZ) : 0;
+    this._prevTrainX = x; this._prevTrainZ = z;
+    if (s.mode === 'run' && Math.abs(s.speed) > 0.08 && movedDist > 0.0005) { moving = true; speed = s.speed; }
     this.trainRot = rotY;
     this.trainState = { x, z, rotY, s };
 
@@ -6786,7 +6789,7 @@ class Game {
       // cooldown (it blocks requestPointerLock for ~1s after an exit), leaving the crosshair dead
       // with no obvious way back. Show a click-to-resume hint; a canvas click re-locks (mousedown).
       const _locked = document.pointerLockElement === this.renderer.domElement;
-      if (this.state === 'playing' && !this.touch?.active && !_locked) this._unlockT = (this._unlockT || 0) + dt;
+      if ((this.state === 'playing' || this.state === 'riding' || this.state === 'driving') && !this.touch?.active && !_locked) this._unlockT = (this._unlockT || 0) + dt;
       else this._unlockT = 0;
       if (this.ui.lockHint) this.ui.lockHint.classList.toggle('show', this._unlockT > 0.5);
       this.updateMining(dt);

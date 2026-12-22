@@ -330,15 +330,23 @@ export class ChristmasExpressController {
     this.cardEl = null;
     this._t = 0;
 
-    // Player-paced train controller: starts parked at Pickering (station 0) and WAITS at every stop!
+    // Player-paced train controller: Pickering -> Levisham -> Goathland -> Grosmont -> Whitby!
+    // Starts cleanly past RAKE (12) so wheels never spin in place at Pickering buffers.
     const rp = game.world?.gen?.geo?.railPath?.();
     const stS = rp?.stationS || [0];
     this.stationS = stS;
     this.stations = game.world?.gen?.geo?.railway?.() || [];
-    this.trainS = stS[0] || 0;
+    this.routeStops = [];
+    for (const want of ['Pickering', 'Levisham', 'Goathland', 'Grosmont', 'Whitby']) {
+      const idx = this.stations.findIndex(s => s.name === want);
+      if (idx >= 0) this.routeStops.push(idx);
+    }
+    if (this.routeStops.length < 2) this.routeStops = this.stations.map((_, i) => i);
+    this.routeCursor = 0;
+    this.stationIdx = this.routeStops[0] || 0;
+    this.targetStationIdx = this.stationIdx;
+    this.trainS = Math.max(12.2, stS[this.stationIdx] || 12.2);
     this.trainV = 0;
-    this.stationIdx = 0;       // current / last station index
-    this.targetStationIdx = 0; // next station to glide to
     this.trainMode = 'dwell';  // 'dwell' (waiting for player!) | 'run' (gliding to next stop)
     this._arrivedNotice = -1;
 
@@ -354,9 +362,9 @@ export class ChristmasExpressController {
     const stList = this.stations;
 
     // 1. Place Old Father Christmas right on Pickering Platform (Station 0) to welcome the visitor!
-    const pick = stList[0];
+    const pick = stList[this.stationIdx];
     if (pick) {
-      const p0 = geo.samplePos(this.stationS[0] || 0);
+      const p0 = geo.samplePos(this.trainS);
       const px = Math.round(p0.x - p0.tz * 5.2);
       const pz = Math.round(p0.z + p0.tx * 5.2);
       const py = gen.height(px, pz) + 1;
@@ -364,43 +372,42 @@ export class ChristmasExpressController {
       fc0.position.set(px + 0.5, py, pz + 0.5);
       this.root.add(fc0);
       this.fathers.push({ mesh: fc0, pos: new THREE.Vector3(px + 0.5, py, pz + 0.5), where: 'Pickering' });
-      // Position the player cleanly on Pickering platform facing Father Christmas & the waiting train!
       const spx = Math.round(p0.x - p0.tz * 4.0 - p0.tx * 4.5);
       const spz = Math.round(p0.z + p0.tx * 4.0 - p0.tz * 4.5);
       const spy = gen.height(spx, spz) + 1;
       this.startSpawn = { x: spx + 0.5, y: spy + 0.2, z: spz + 0.5, yaw: Math.atan2(px - spx, pz - spz) };
     }
 
-    // 2. Place 3 Yuletide Mail Parcels at the LATER stations (Levisham=1, Moorstead=2, Goathland=3) — NOT at Station 0!
-    const parcelStops = [
-      { stIdx: 1, id: 'levisham',  label: 'Levisham Yuletide Mail Sack',  col: 0x9e1c24, rib: 0xe6b83e },
-      { stIdx: 2, id: 'moorstead', label: 'Moorstead Brass Handbell Box', col: 0x185c30, rib: 0xe6b83e },
-      { stIdx: 3, id: 'goathland', label: 'Goathland Caroller Parcel',    col: 0x244888, rib: 0xf4e8c4 },
+    // 2. Place 3 Yuletide Mail Parcels along the scenic journey: Levisham, Goathland & Grosmont!
+    const parcelSpecs = [
+      { name: 'Levisham',  id: 'levisham',  label: 'Levisham Yuletide Mail Sack',  col: 0x9e1c24, rib: 0xe6b83e },
+      { name: 'Goathland', id: 'goathland', label: 'Goathland Caroller Parcel',    col: 0x185c30, rib: 0xe6b83e },
+      { name: 'Grosmont',  id: 'grosmont',  label: 'Grosmont Brass Handbell Box',  col: 0x244888, rib: 0xf4e8c4 },
     ];
-    for (const ps of parcelStops) {
-      if (ps.stIdx >= this.stationS.length) continue;
-      const sp = geo.samplePos(this.stationS[ps.stIdx]);
-      const px = Math.round(sp.x - sp.tz * 11 + sp.tx * 6);
-      const pz = Math.round(sp.z + sp.tx * 11 + sp.tz * 6);
+    for (const ps of parcelSpecs) {
+      const stIdx = stList.findIndex(s => s.name === ps.name);
+      if (stIdx < 0 || stIdx >= this.stationS.length) continue;
+      const sp = geo.samplePos(this.stationS[stIdx]);
+      const px = Math.round(sp.x - sp.tz * 10 + sp.tx * 5);
+      const pz = Math.round(sp.z + sp.tx * 10 + sp.tz * 5);
       const py = gen.height(px, pz) + 1;
       const mesh = buildMailParcel(ps.col, ps.rib);
       mesh.position.set(px + 0.5, py, pz + 0.5);
       this.root.add(mesh);
-      this.parcels.push({ ...ps, stName: stList[ps.stIdx]?.name || 'Station', pos: new THREE.Vector3(px + 0.5, py, pz + 0.5), mesh, baseY: py });
+      this.parcels.push({ ...ps, stIdx, stName: ps.name, pos: new THREE.Vector3(px + 0.5, py, pz + 0.5), mesh, baseY: py });
     }
 
-    // 3. Place Old Father Christmas awaiting your grand arrival beside Goathland's sculpted Christmas Tree!
-    const goath = (geo.villages || []).find(x => x.name === 'Goathland');
-    if (goath) {
-      const blds = typeof geo._townBuildings === 'function' ? geo._townBuildings(goath) : (goath.buildings || []);
-      const church = blds.find(b => b.type === 'church' || b.type === 'chapel');
-      const fx = church ? Math.floor((church.x0 + church.x1) / 2) + 3 : goath.x + 4;
-      const fz = church ? church.z0 - 5 : goath.z - 4;
+    // 3. Place Old Father Christmas awaiting your grand arrival at snowy WHITBY by the North Sea!
+    const whitbyIdx = stList.findIndex(s => s.name === 'Whitby');
+    if (whitbyIdx >= 0 && whitbyIdx < this.stationS.length) {
+      const ws = geo.samplePos(this.stationS[whitbyIdx]);
+      const fx = Math.round(ws.x - ws.tz * 5.5);
+      const fz = Math.round(ws.z + ws.tx * 5.5);
       const fy = gen.height(fx, fz) + 1;
-      const fcG = buildFatherChristmas('Bring All 3 Parcels · Press [E]');
-      fcG.position.set(fx + 0.5, fy, fz + 0.5);
-      this.root.add(fcG);
-      this.fathers.push({ mesh: fcG, pos: new THREE.Vector3(fx + 0.5, fy, fz + 0.5), where: 'Goathland' });
+      const fcW = buildFatherChristmas('Whitby Finale · Press [E]');
+      fcW.position.set(fx + 0.5, fy, fz + 0.5);
+      this.root.add(fcW);
+      this.fathers.push({ mesh: fcW, pos: new THREE.Vector3(fx + 0.5, fy, fz + 0.5), where: 'Whitby' });
     }
 
     g.scene.add(this.root);
@@ -413,12 +420,13 @@ export class ChristmasExpressController {
     const stepDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
     const riding = g.state === 'riding';
 
-    // If waiting at a station and player is aboard, advance to the next station once ready
+    // If waiting at a station and player is aboard, advance to the next stop on our Pickering -> Whitby route!
     if (this.trainMode === 'dwell' && riding) {
       const hereParcel = this.parcels.find(p => p.stIdx === this.stationIdx);
       const needsStopHere = hereParcel && !this.found.has(hereParcel.id);
-      if (!needsStopHere && this.stationIdx < this.stationS.length - 1) {
-        this.targetStationIdx = this.stationIdx + 1;
+      if (!needsStopHere && this.routeCursor < this.routeStops.length - 1) {
+        this.routeCursor++;
+        this.targetStationIdx = this.routeStops[this.routeCursor];
         this.trainMode = 'run';
         this._arrivedNotice = -1;
         const destName = this.stations[this.targetStationIdx]?.name || 'the next stop';
@@ -428,7 +436,8 @@ export class ChristmasExpressController {
     }
 
     if (this.trainMode === 'run') {
-      const destS = this.stationS[this.targetStationIdx];
+      const len = geo.railPath().length;
+      const destS = Math.min(len - 12.2, this.stationS[this.targetStationIdx]);
       const rem = destS - this.trainS;
       if (rem <= 0.25) {
         this.trainS = destS;
@@ -441,13 +450,14 @@ export class ChristmasExpressController {
           this._arrivedNotice = this.stationIdx;
           if (pr) {
             g.ui?.toast(`🚉 <b>Arrived at ${stName}!</b> Press <b>[B]</b> or click <b>Step Off</b> to find the glowing golden parcel — <b>the train will wait for you!</b>`, 9000);
+          } else if (stName === 'Whitby') {
+            g.ui?.toast(`⚓ <b>Welcome to snowy Whitby by the sea!</b> Press <b>[B]</b> to step off and meet <b>Old Father Christmas</b> on the platform!`, 10000);
           } else {
             g.ui?.toast(`🚉 <b>Arrived at ${stName}!</b> The Christmas Express rests at the platform.`, 6000);
           }
         }
       } else {
-        // Gentle, smooth acceleration & braking curve (max ~15 blocks/sec for scenic moorland views!)
-        const wantV = Math.min(15.5, Math.max(2.2, Math.sqrt(rem * 4.5)));
+        const wantV = Math.min(18.0, Math.max(2.4, Math.sqrt(rem * 5.0)));
         this.trainV += (wantV - this.trainV) * Math.min(1, stepDt * 1.8);
         this.trainS = Math.min(destS, this.trainS + this.trainV * stepDt);
       }
@@ -577,7 +587,7 @@ export class ChristmasExpressController {
         <h3 style="margin:10px 0 8px;font-size:26px;color:#8e1820;">“Ho ho! A Merry Christmastide to thee!”</h3>
         <p style="font-size:16px;line-height:1.55;margin:0 0 16px;">
           “Welcome to the snowy Yorkshire Moors! Climb aboard <b>N.E.R. No. 1275</b> whenever you’re ready — <b>she’s free for every soul tonight and will NEVER leave without you!</b><br/><br/>
-          Three Yuletide Mail parcels slipped onto the snow along the line at <b>Levisham</b>, <b>Moorstead</b>, and <b>Goathland</b>.
+          Three Yuletide Mail parcels slipped onto the snow along the line at <b>Levisham</b>, <b>Goathland</b>, and <b>Grosmont</b> — bring them all the way to me at snowy <b>Whitby</b> by the sea!
           ${nextP ? `Your next parcel awaits at <b>${nextP.stName}</b> — look for the glowing golden lantern beacon!` : ''}”
         </p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
@@ -606,7 +616,7 @@ export class ChristmasExpressController {
         <h2 style="margin:10px 0 6px;font-size:30px;color:#185c30;">Happy Christmas from Moorstead</h2>
         <div style="width:160px;height:2px;margin:10px auto 14px;background:linear-gradient(90deg,transparent,#c99a32,transparent);"></div>
         <p style="font-size:16px;line-height:1.5;margin:0 0 14px;">
-          You rode <b>N.E.R. No. 1275</b> across the snowy Yorkshire Moors from Pickering to Goathland and delivered all three Yuletide Mail parcels to Old Father Christmas!
+          You rode <b>N.E.R. No. 1275</b> all the way across the snowy Yorkshire Moors from <b>Pickering</b> through <b>Levisham</b>, <b>Goathland</b>, and <b>Grosmont</b> to <b>Whitby</b> by the sea, delivering all three Yuletide Mail parcels to Old Father Christmas!
         </p>
         <p style="font-size:16px;font-style:italic;color:#6e3a20;margin:0 0 20px;">Love from James (45) and Henry (9)</p>
         <button id="xmas-card-close" style="background:#8e1820;color:#fff7e2;border:2px solid #d4a63a;border-radius:8px;padding:9px 20px;font:700 14px Georgia,serif;cursor:pointer;">Keep Riding &amp; Exploring</button>
@@ -635,7 +645,7 @@ export class ChristmasExpressController {
         pr.mesh.visible = false;
         g.audio?.chime?.(784, 0.20);
         if (this.found.size >= this.parcels.length) {
-          g.ui?.toast(`🔔 Found <b>${pr.label}</b> (3/3)! Bring them to <b>Old Father Christmas</b> beside Goathland’s Christmas Tree (or press <b>[E]</b>)!`, 9000);
+          g.ui?.toast(`🔔 Found <b>${pr.label}</b> (3/3)! Climb back aboard <b>[B]</b> to ride on to snowy <b>Whitby</b> by the sea and meet Old Father Christmas!`, 9000);
         } else {
           const nextP = this.parcels.find(x => !this.found.has(x.id));
           g.ui?.toast(`🎁 Found <b>${pr.label}</b> (${this.found.size}/3)! Climb back aboard <b>[B]</b> to ride on to <b>${nextP?.stName || 'the next stop'}</b>!`, 8000);
