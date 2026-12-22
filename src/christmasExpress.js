@@ -301,18 +301,57 @@ function buildFatherChristmas(subtitle) {
   return g;
 }
 
-function buildMailParcel(colorHex, ribbonHex) {
+function makeParcelSign(label) {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 560; c.height = 116;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 560, 116);
+  ctx.fillStyle = 'rgba(252, 246, 228, 0.96)';
+  ctx.strokeStyle = '#c89428';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.roundRect(12, 12, 536, 92, 18);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#8e1820';
+  ctx.font = 'bold 32px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('🎁 ' + (label || 'Yuletide Mail Parcel'), 280, 54);
+  ctx.fillStyle = '#185c30';
+  ctx.font = 'bold 24px Georgia, serif';
+  ctx.fillText('Walk Here to Collect!', 280, 88);
+  const tex = new THREE.CanvasTexture(c);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+  sp.scale.set(2.3, 0.48, 1);
+  sp.position.set(0, 2.05, 0);
+  sp.renderOrder = 30;
+  return sp;
+}
+
+function buildMailParcel(colorHex, ribbonHex, label) {
   const g = new THREE.Group();
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.46, 0.56), new THREE.MeshLambertMaterial({ color: colorHex }));
-  box.position.y = 0.25; g.add(box);
-  const matRib = new THREE.MeshPhongMaterial({ color: ribbonHex, specular: 0xfff0c0, shininess: 75 });
-  const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.49, 0.09), matRib); r1.position.y = 0.25; g.add(r1);
-  const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.49, 0.59), matRib); r2.position.y = 0.25; g.add(r2);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.58, 0.72), new THREE.MeshLambertMaterial({ color: colorHex }));
+  box.position.y = 0.31; g.add(box);
+  const matRib = new THREE.MeshPhongMaterial({ color: ribbonHex, specular: 0xfff0c0, shininess: 85 });
+  const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.62, 0.11), matRib); r1.position.y = 0.31; g.add(r1);
+  const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.62, 0.76), matRib); r2.position.y = 0.31; g.add(r2);
+  // Tall, unmissable golden sky-beacon + warm point light so parcels are visible from anywhere at the station!
   const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.09, 0.22, 7.0, 8, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffe48e, transparent: true, opacity: 0.26, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.CylinderGeometry(0.14, 0.38, 22.0, 8, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xffe078, transparent: true, opacity: 0.36, side: THREE.DoubleSide, depthWrite: false })
   );
-  beam.position.y = 3.6; g.add(beam);
+  beam.position.y = 11.2; g.add(beam);
+  const core = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.12, 22.0, 6, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xfff8cc, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false })
+  );
+  core.position.y = 11.2; g.add(core);
+  const glow = new THREE.PointLight(0xffd268, 2.6, 16, 1.3);
+  glow.position.y = 1.2; g.add(glow);
+  const sign = makeParcelSign(label);
+  if (sign) g.add(sign);
   return g;
 }
 
@@ -322,6 +361,7 @@ export class ChristmasExpressController {
     this.session = session;
     this.active = true;
     this.found = new Set();
+    this.steppedOffAt = new Set();
     this.completed = false;
     this.carolsMuted = false;
     this.root = new THREE.Group();
@@ -351,7 +391,7 @@ export class ChristmasExpressController {
     this.targetStationIdx = this.stationIdx;
     this.trainS = Math.max(12.2, stS[this.stationIdx] || 12.2);
     this.trainV = 0;
-    this.legCruiseV = 24;
+    this.legCruiseV = 16.0;
     this.legTotalDist = 490;
     this.trainMode = 'dwell';  // 'dwell' (waiting for player!) | 'run' (gliding to next stop)
     this._arrivedNotice = -1;
@@ -381,8 +421,9 @@ export class ChristmasExpressController {
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
         const hy = gen.height(x + dx, z + dz);
         if (Math.abs(hy - sy) > 2) return false;
-        if (world.getBlock(x + dx, hy + 1, z + dz) !== B.AIR) return false;
-        if (world.getBlock(x + dx, hy + 2, z + dz) !== B.AIR) return false;
+        for (let dy = 1; dy <= 5; dy++) {
+          if (world.getBlock(x + dx, hy + dy, z + dz) !== B.AIR) return false;
+        }
       }
       return true;
     };
@@ -436,12 +477,12 @@ export class ChristmasExpressController {
       const stIdx = stList.findIndex(s => s.name === ps.name);
       if (stIdx < 0 || stIdx >= this.stationS.length) continue;
       const sp = geo.samplePos(this.stationS[stIdx]);
-      const pSpot = this._findOpenSpot(sp.x - sp.tz * 10 + sp.tx * 5, sp.z + sp.tx * 10 + sp.tz * 5, placedPts, 7.0, 4.5);
-      const mesh = buildMailParcel(ps.col, ps.rib);
+      const pSpot = this._findOpenSpot(sp.x - sp.tz * 7.5 + sp.tx * 3, sp.z + sp.tx * 7.5 + sp.tz * 3, placedPts, 7.0, 4.2);
+      const mesh = buildMailParcel(ps.col, ps.rib, ps.label);
       mesh.position.set(pSpot.x + 0.5, pSpot.y, pSpot.z + 0.5);
       this.root.add(mesh);
       const pVec = new THREE.Vector3(pSpot.x + 0.5, pSpot.y, pSpot.z + 0.5);
-      this.parcels.push({ ...ps, stIdx, stName: ps.name, pos: pVec, mesh, baseY: pSpot.y });
+      this.parcels.push({ ...ps, stIdx, stName: ps.name, pos: pVec, mesh, baseY: pSpot.y, _verifiedLoaded: false });
       placedPts.push({ x: pVec.x, z: pVec.z });
     }
 
@@ -467,22 +508,22 @@ export class ChristmasExpressController {
     const riding = g.state === 'riding';
 
     // If waiting at a station and player is aboard, advance to the next stop on our Pickering -> Whitby route!
+    // If the player already stepped off at this station and climbed back aboard, ALWAYS depart (never trap them!).
     if (this.trainMode === 'dwell' && riding) {
       const hereParcel = this.parcels.find(p => p.stIdx === this.stationIdx);
-      const needsStopHere = hereParcel && !this.found.has(hereParcel.id);
+      const needsStopHere = hereParcel && !this.found.has(hereParcel.id) && !this.steppedOffAt.has(this.stationIdx);
       if (!needsStopHere && this.routeCursor < this.routeStops.length - 1) {
         this.routeCursor++;
         this.targetStationIdx = this.routeStops[this.routeCursor];
         const len = geo.railPath().length;
         const destS = Math.min(len - 12.2, this.stationS[this.targetStationIdx]);
         this.legTotalDist = Math.max(40, destS - this.trainS);
-        // Pace EVERY leg to a lively, scenic 18–25 seconds (never a boring 60s wait!)
-        const targetSec = this.legTotalDist < 320 ? 18 : Math.min(25, 20 + (this.legTotalDist - 320) / 80);
-        this.legCruiseV = Math.min(36, Math.max(18, (this.legTotalDist / targetSec) * 1.18));
+        // Relaxed, atmospheric Victorian steam pace (~15–17 blocks/s) so passengers can soak up the snowy moors!
+        this.legCruiseV = 16.0;
         this.trainMode = 'run';
         this._arrivedNotice = -1;
         const destName = this.stations[this.targetStationIdx]?.name || 'the next stop';
-        g.ui?.toast(`🚂 <b>All aboard for ${destName}!</b> (~${Math.round(targetSec)}s) · Press <b>[1] Carriage · [2] Footplate · [3] Sky View</b> to switch cameras!`, 7000);
+        g.ui?.toast(`🚂 <b>All aboard for ${destName}!</b> Press <b>[1] Carriage · [2] Footplate · [3] Sky View</b> to soak up the snowy moors!`, 7000);
         g.audio?.chime?.(587, 0.14);
       }
     }
@@ -509,10 +550,10 @@ export class ChristmasExpressController {
           }
         }
       } else {
-        const cruise = this.legCruiseV || 24;
-        const brakeV = Math.sqrt(rem * Math.max(6.5, cruise * 0.44));
-        const wantV = Math.min(cruise, Math.max(3.2, brakeV));
-        this.trainV += (wantV - this.trainV) * Math.min(1, stepDt * 2.4);
+        const cruise = this.legCruiseV || 16.0;
+        const brakeV = Math.sqrt(rem * 5.2);
+        const wantV = Math.min(cruise, Math.max(2.6, brakeV));
+        this.trainV += (wantV - this.trainV) * Math.min(1, stepDt * 1.8);
         this.trainS = Math.min(destS, this.trainS + this.trainV * stepDt);
       }
     } else {
@@ -562,8 +603,10 @@ export class ChristmasExpressController {
     const g = this.game;
     this.hopBtn = mkBtn('🚂 Board Christmas Train (FREE!) [B]', () => {
       if (g.state === 'riding') {
-        if (this.trainMode === 'dwell' && this.trainV <= 0.1) g.dismountTrain?.();
-        else {
+        if (this.trainMode === 'dwell' && this.trainV <= 0.1) {
+          this.steppedOffAt.add(this.stationIdx);
+          g.dismountTrain?.();
+        } else {
           const dest = this.stations[this.targetStationIdx]?.name || 'the next station';
           g.ui?.toast(`🚂 Hold tight! Wait until N.E.R. No. 1275 stops at <b>${dest}</b> before stepping off.`, 4000);
         }
@@ -573,6 +616,14 @@ export class ChristmasExpressController {
       this._syncButtons();
     }, true);
     bar.appendChild(this.hopBtn);
+
+    this.departBtn = mkBtn('🚂 Continue to Next Stop', () => {
+      this.steppedOffAt.add(this.stationIdx);
+      if (g.state !== 'riding') g.boardNearestTrain?.();
+      this._syncButtons();
+    });
+    this.departBtn.style.display = 'none';
+    bar.appendChild(this.departBtn);
 
     this.talkFatherBtn = mkBtn('🎄 Talk to Father Christmas [E]', () => this.talkToFatherChristmas(), true);
     this.talkFatherBtn.style.background = 'linear-gradient(180deg,#1a6b36,#114a24)';
@@ -636,8 +687,12 @@ export class ChristmasExpressController {
       }
       if (e.code === 'KeyB') {
         e.preventDefault();
-        if (g.state === 'riding') g.dismountTrain?.();
-        else g.boardNearestTrain?.();
+        if (g.state === 'riding') {
+          if (this.trainMode === 'dwell' && this.trainV <= 0.1) this.steppedOffAt.add(this.stationIdx);
+          g.dismountTrain?.();
+        } else {
+          g.boardNearestTrain?.();
+        }
         this._syncButtons();
       } else if (e.code === 'KeyE') {
         e.preventDefault();
@@ -678,7 +733,32 @@ export class ChristmasExpressController {
       this.hopBtn.style.cursor = 'pointer';
     }
     const statusLoc = moving ? `En route → ${nextName}${etaText}` : `Waiting at ${stName}`;
-    this.questPill.textContent = `🎁 Parcels: ${this.found.size} / ${this.parcels.length} · ${statusLoc}`;
+    // Live compass + distance guide when on foot at a station with an uncollected parcel!
+    let parcelGuide = '';
+    const hereP = this.parcels.find(pr => pr.stIdx === this.stationIdx && !this.found.has(pr.id));
+    if (!riding && hereP && this.game.player?.pos) {
+      const p = this.game.player.pos;
+      const dx = hereP.pos.x - p.x, dz = hereP.pos.z - p.z;
+      const dist = Math.round(Math.hypot(dx, dz));
+      const worldAng = Math.atan2(dx, dz);
+      // Player looks along (-sin(yaw), -cos(yaw)); compute relative bearing for arrow
+      const lookAng = Math.atan2(-Math.sin(this.game.player.yaw || 0), -Math.cos(this.game.player.yaw || 0));
+      let rel = worldAng - lookAng;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      const arrows = ['↑', '↖', '←', '↙', '↓', '↘', '→', '↗'];
+      const arrow = arrows[((Math.round(rel / (Math.PI / 4)) % 8) + 8) % 8];
+      parcelGuide = ` · ${arrow} Parcel ${dist}m`;
+    }
+    this.questPill.textContent = `🎁 Parcels: ${this.found.size} / ${this.parcels.length} · ${statusLoc}${parcelGuide}`;
+    if (this.departBtn) {
+      const canSkip = riding && !moving && hereP && this.routeCursor < this.routeStops.length - 1;
+      this.departBtn.style.display = canSkip ? 'inline-block' : 'none';
+      if (canSkip) {
+        const nextStopName = this.stations[this.routeStops[this.routeCursor + 1]]?.name || 'Next Stop';
+        this.departBtn.textContent = `🚂 Depart for ${nextStopName}`;
+      }
+    }
     if (this.camDock) {
       this.camDock.style.display = riding ? 'flex' : 'none';
       const curView = this.game.rideView || 'seat';
@@ -773,9 +853,27 @@ export class ChristmasExpressController {
 
     for (const pr of this.parcels) {
       if (this.found.has(pr.id)) continue;
+      // Once this parcel's station chunks actually stream in, re-verify it isn't buried inside
+      // a generated tree, station shed, or roof — and snap it cleanly onto open snow beside the platform!
+      if (!pr._verifiedLoaded && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 42 && g.world?.gen?.geo) {
+        const cx = Math.floor(pr.pos.x), cz = Math.floor(pr.pos.z);
+        const gy = g.world.gen.height(cx, cz);
+        let blocked = false;
+        for (let dy = 1; dy <= 5; dy++) {
+          if (g.world.getBlock(cx, gy + dy, cz) !== B.AIR) { blocked = true; break; }
+        }
+        if (blocked) {
+          const sp = g.world.gen.geo.samplePos(this.stationS[pr.stIdx]);
+          const open = this._findOpenSpot(sp.x - sp.tz * 6.5, sp.z + sp.tx * 6.5, [], 6.5, 4.0);
+          pr.pos.set(open.x + 0.5, open.y, open.z + 0.5);
+          pr.baseY = open.y;
+          pr.mesh.position.set(pr.pos.x, pr.baseY, pr.pos.z);
+        }
+        pr._verifiedLoaded = true;
+      }
       pr.mesh.position.y = pr.baseY + Math.sin(this._t * 2.4 + pr.pos.x) * 0.14;
       pr.mesh.rotation.y += dt * 0.9;
-      if (g.state !== 'riding' && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 2.8 && Math.abs(p.y - pr.pos.y) < 3.5) {
+      if (g.state !== 'riding' && Math.hypot(p.x - pr.pos.x, p.z - pr.pos.z) < 3.2 && Math.abs(p.y - pr.pos.y) < 4.0) {
         this.found.add(pr.id);
         pr.mesh.visible = false;
         g.audio?.chime?.(784, 0.20);
