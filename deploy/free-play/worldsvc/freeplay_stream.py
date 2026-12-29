@@ -38,11 +38,11 @@ class Peer:
             pass
 
 
-async def send_snapshot(peer, store, players, pilots=None):
+async def send_snapshot(peer, store, players, pilots=None, clock=None):
     state = store.state()
     await peer.send({"type": "init", "protocol": PROTOCOL, "freeplay": True,
                      "contentVersion": CONTENT_VERSION, "minContentVersion": CONTENT_VERSION,
-                     "room": ROOM, "seed": SEED, **state, "players": players,
+                     "room": ROOM, "seed": SEED, **state, "players": players, "clock": clock,
                      "limits": {"maxCells": MAX_CELLS, "maxChunks": MAX_CHUNKS,
                                 "maxEdit": MAX_EDIT, "maxBuild": MAX_BUILD,
                                 "maxVehicles": MAX_VEHICLES, "maxVehicleCells": MAX_VEHICLE_CELLS,

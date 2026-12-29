@@ -20,6 +20,8 @@ import { FreeplayPeers } from './peers.js';
 import { FREEPLAY } from './config.js';
 import { bombById } from './catalogue.js';
 import { FreeplayMap } from './map.js';
+import { FreeplaySleep } from './sleep.js';
+import { sunSeason } from './day-clock.js';
 import { paintFutureAtlas } from './future-blocks.js';
 import { paintSandboxAtlas, registerSandboxBlocks } from './sandbox-blocks.js';
 import { ActiveBlocksController } from './active-blocks.js';
@@ -31,8 +33,12 @@ import { FreeplayNpcChat } from './npc-chat.js';
 import { FreeplayNpcAiMind } from './npc-ai-mind.js';
 import { FreeplayHighlighter } from './highlighter.js';
 import { NpcDoorController, isDoorBlock, isClosedDoor, isDoubleDoorAt } from './doors.js';
+import { villageClock } from './npc-brain.js';
 import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
 import { rememberLocalProfile, normalizeProfile } from './npc-profile.js';
+
+// Extra soft light after dark, so there is still something to see when building at night.
+const NIGHT_LIFT=.45;
 
 export class FreeplayGame {
   constructor(ui,connection,settings) {
@@ -50,8 +56,8 @@ export class FreeplayGame {
     this.world=new FreeplayWorld(this.scene,FREEPLAY.seed);this.world.renderDist=this.viewDist.current;
     this.player=new Player(this.world);this.player.creative=true;this.player.god=true;this.player.fatigue=0;
     this.player.name=connection.auth.name;this.player.pitch=-.22;this.home();
-    this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.time=.38;this.sky.gfx=settings.plain?'plain':'fine';
-    this.season=seasonStateAtPhase(.37);retintAtlasForSeason(this.season);
+    this.sky=new Sky(this.scene,this.camera);this.sky.forceClear=true;this.sky.gfx=settings.plain?'plain':'fine';
+    this.season=seasonStateAtPhase(.37);this.sunSeason=sunSeason(this.season);retintAtlasForSeason(this.season);
     this.scenery=new FreeplayScenery(this);this.effects=new ExplosionEffects(this.scene,settings);
     this.audio=new AudioEngine();this.audio.setMuted(!!settings.muted);
     this.activeBlocks=new ActiveBlocksController(this);
@@ -70,6 +76,7 @@ export class FreeplayGame {
     this.highlighter=new FreeplayHighlighter(this);this.population.highlighter=this.highlighter;
     this.vehicles=new FreeplayVehicles(this);
     this.battle=new FreeplayBattle(this);
+    this.sleep=new FreeplaySleep(this);
     this.resize=()=>{this.renderer.setPixelRatio(Math.min(devicePixelRatio,settings.plain?1:1.5));this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();};
     window.addEventListener('resize',this.resize);this.resize();
     this.onLost=e=>{e.preventDefault();this.ui.report('Graphics paused. Reload to return to the saved world.');this.pause(true);};
@@ -214,7 +221,10 @@ export class FreeplayGame {
       if(this.effects.applyShake)this.effects.applyShake(this.camera.position);
       this.camera.updateMatrixWorld();
       const fine=!this.settings.plain;
-      this.sky.gfx=fine?'fine':'plain';this.sky.time=.38;this.sky.update(dt,p.pos,this.season);this.sky.time=.38;
+      this.sky.gfx=fine?'fine':'plain';this.sleep.update(dt);const day=this.connection.dayClock.total(),time=day%1;
+      this.sky.day=Math.floor(day);this.sky.time=time;this.sky.update(dt,p.pos,this.sunSeason);this.sky.day=Math.floor(day);this.sky.time=time;
+      this.sky.ambient.intensity+=NIGHT_LIFT*(1-this.sky.sol.dayness);
+      this.population.villageClock=villageClock(day);
       const cpos=this.camera.position;
       const env=updateSharedEnvironment({
         world:this.world,scene:this.scene,sky:this.sky,horizon:this.horizon,
@@ -259,7 +269,7 @@ export class FreeplayGame {
     this.frameId=requestAnimationFrame(time=>this.frame(time));
   }
   snapshot(){return{ready:this.ready,paused:this.paused,applying:!!this.applying,queued:this.transactions.length,epoch:this.connection.epoch,revision:this.connection.revision,
-    player:{...this.player.pos,health:this.player.health,flying:this.player.flying},overrides:this.world.overrides.size,chunks:this.world.chunks.size,
+    day:this.connection.dayClock.total(),player:{...this.player.pos,health:this.player.health,flying:this.player.flying},overrides:this.world.overrides.size,chunks:this.world.chunks.size,
     meshes:[...this.world.chunks.values()].filter(c=>c.meshes).length,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,
     battle:this.battle.state,battlePlayer:this.battle.me,
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
@@ -267,6 +277,6 @@ export class FreeplayGame {
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

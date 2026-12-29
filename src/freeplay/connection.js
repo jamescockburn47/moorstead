@@ -3,6 +3,7 @@ import { integer, validCells, validHistory, validPosition, versioned } from './p
 import { OverrideStore } from './terrain-overrides.js';
 import { validVehicle, validPose, MAX_VEHICLES } from './vehicle-data.js';
 import { validBattleState, validBattleEvent } from './battle-protocol.js';
+import { DayClock } from './day-clock.js';
 import { validNpc, legacyRoleFor, MAX_NPCS } from './npc-catalogue.js';
 
 export class FreeplayConnection {
@@ -11,6 +12,7 @@ export class FreeplayConnection {
     this.auth = auth; this.callbacks = callbacks; this.Socket = Socket;
     this.epoch = 0; this.revision = 0; this.connected = false; this.pending = null;
     this.active = true; this.attempt = 0; this.stage = null; this.history = []; this.checkpoint = false;
+    this.dayClock = new DayClock();
     this.legacyNpcSpawn = false; this.lastNpcSpawn = null; this.npcRetryTimer = null;
   }
   connect() {
@@ -68,7 +70,7 @@ export class FreeplayConnection {
       case 'init': {
         if (m.protocol !== FREEPLAY.protocol || m.contentVersion !== FREEPLAY.contentVersion || m.minContentVersion !== FREEPLAY.contentVersion || m.freeplay !== true || m.room !== FREEPLAY.room || m.seed !== FREEPLAY.seed
           || !validHistory(m.history) || !Array.isArray(m.players) || m.players.length > 16) throw new Error('Wrong world');
-        this.epoch = m.epoch; this.revision = m.revision;
+        this.epoch = m.epoch; this.revision = m.revision; this.clock(m);
         this.startStage(m, true); this.history = m.history; this.checkpoint = m.checkpoint === true;
         this.callbacks.peers?.(m.players.filter(validPosition)); break;
       }
@@ -173,7 +175,7 @@ export class FreeplayConnection {
         if(m.epoch===this.epoch&&validBattleEvent(m.event))this.callbacks.battle?.(m);break;
       case 'leave': if (typeof m.pid === 'string') this.callbacks.leave?.(m.pid); break;
       case 'join': if (m.epoch === this.epoch && validPosition(m)) this.callbacks.peer?.(m); break;
-      case 'pong': break;
+      case 'pong': this.clock(m); break; // also carries sleep votes: see PROTOCOL.md
       default: throw new Error('Unknown free-play protocol message');
     }
   }
@@ -215,6 +217,14 @@ export class FreeplayConnection {
     if (point) this.lastPosition = point;
     if (!point || !this.connected || this.socket?.readyState !== 1) return;
     this.socket.send(JSON.stringify({ type: 'pos', epoch: this.epoch, x: point.x, y: point.y, z: point.z, yaw: point.yaw }));
+  }
+  clock(m) {
+    if (!Number.isFinite(m.clock) || m.clock < 0) return;
+    if (this.callbacks.clock) this.callbacks.clock(m); else this.dayClock.sync(m.clock);
+  }
+  sleep(sleeping) {
+    if (!this.connected || !this.dayClock.shared || this.socket?.readyState !== 1) return false;
+    this.socket.send(JSON.stringify({ type: 'sleep', sleeping })); return true;
   }
   vehicle(type,fields){
     if(!this.connected||this.stage||this.socket?.readyState!==1)return false;

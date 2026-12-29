@@ -49,6 +49,7 @@ export class FreeplayUI {
     button(top, 'Guide', () => this.open('help'));
     button(top, 'Menu', () => this.open('menu'));
     this.resetButton=button(top,'Full reset',()=>this.open(this.resetKind||'reset'),'fp-danger');
+    this.sleep = button(this.hud, '💤 Sleep', () => actions.sleep?.(), 'fp-sleep-button'); this.sleep.hidden = true;
     this.crosshair = element('div', 'fp-crosshair', '+', this.hud);
     this.talkHint = element('div', 'fp-talk-hint', '', this.hud);
     const bottom = element('div', 'fp-bottom', null, this.hud);
@@ -140,7 +141,7 @@ export class FreeplayUI {
   menu() {
     element('p', '', 'Infinite supplies and health. No chores. Everything here belongs to this separate free-play world.', this.panelContent);
     button(this.panelContent,'How to play',()=>this.open('help'),'fp-primary');
-    element('p', '', 'WASD: walk · drag/mouse: look · F: fly · Space: up/jump · Shift: down · Z: faster/turbo · B: build · X: bombs · G: weapons · K: plant Base Flag · H: return to Base · R: rotate build · M: map', this.panelContent);
+    element('p', '', 'WASD: walk · drag/mouse: look · F: fly · Space: up/jump · Shift: down · Z: faster/turbo · B: build · X: bombs · G: weapons · K: plant Base Flag · H: return to Base · R: rotate build · M: map and time of day · N: sleep at night', this.panelContent);
     if(!this.actions.battleLocked?.()){
       button(this.panelContent, '🚩 Set Base Flag here (K)', () => { this.actions.setBase?.(); this.panel.close(); }, 'fp-base-btn');
       button(this.panelContent, this.actions.hasBase?.() ? '🏠 Return to flagged base (H)' : 'Back to village (H)', () => { this.actions.home(); this.panel.close(); });

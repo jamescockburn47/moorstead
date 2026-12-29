@@ -33,7 +33,7 @@ const ui=new FreeplayUI(root,{
   fly:()=>game?.fly(),use:()=>game?.use(),break:()=>game?.break(),
   select:value=>game?.actions.choose(value),
   undo:()=>game?.send('undo'),reset:()=>game?.send('reset',{confirm:true}),restore:()=>game?.send('restore',{confirm:true}),
-  home:()=>game?.home(),setBase:()=>game?.homeBase?.plantHere(),hasBase:()=>!!game?.homeBase?.pos,history:()=>connection?.history||[],checkpoint:()=>connection?.checkpoint||false,
+  sleep:()=>game?.sleep.toggle(),home:()=>game?.home(),setBase:()=>game?.homeBase?.plantHere(),hasBase:()=>!!game?.homeBase?.pos,history:()=>connection?.history||[],checkpoint:()=>connection?.checkpoint||false,
   reconnect:()=>connection?.reconnect(),settings:()=>settings,
   setting:(key,value)=>{
     game?.setting(key,value);settings[key]=value;
@@ -57,7 +57,7 @@ function start(){
       if(!current())return;
       const text={connecting:'Joining…',syncing:'Receiving world…',saving:'Saving…',ready:'Shared · ∞ health · ∞ supplies',offline:'Offline · reconnecting',denied:'Login required',replaced:'Playing on another device'}[state]||state;
       ui.connectionState=state;ui.status(text);
-      if(['connecting','offline','denied','replaced'].includes(state)){ui.resetVote({voters:[]});peerCache=[];game?.peers.replace([]);game?.vehicles.disconnected();game?.battle.disconnected();}
+      if(['connecting','offline','denied','replaced'].includes(state)){ui.resetVote({voters:[]});peerCache=[];game?.peers.replace([]);game?.vehicles.disconnected();game?.battle.disconnected();game?.sleep.disconnected();}
       if(state==='offline')ui.message('Connection lost. Changes wait until the saved world reconnects.');
       if(state==='denied'){ui.login.hidden=false;ui.hud.hidden=true;ui.loginError('Enter thi free-play code again.');}
     },
@@ -67,6 +67,7 @@ function start(){
     peer:value=>{if(current())game?.peers.put(value);},leave:id=>{if(current())game?.peers.remove(id);},
     vehicle:value=>{if(current())game?.vehicles.event(value);},
     battle:value=>{if(current())game?.battle.receive(value);},
+    clock:value=>{if(!current())return;if(game)game.sleep.event(value);else connection.dayClock.sync(value.clock);},
     resetVote:value=>{if(current())ui.resetVote(value);},
     transaction:transfer=>{
       if(!current())return;

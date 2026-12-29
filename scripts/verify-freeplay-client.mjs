@@ -104,6 +104,7 @@ await import('./verify-freeplay-battle-flow.mjs');
 await import('./verify-freeplay-vehicle-selection.mjs');
 await import('./verify-freeplay-vehicle-kits.mjs');
 await import('./verify-freeplay-reset.mjs');
+await import('./verify-freeplay-day.mjs');
 await import('./verify-freeplay-help.mjs');
 await import('./verify-freeplay-npcs.mjs');
 await import('./verify-freeplay-conveyor.mjs');

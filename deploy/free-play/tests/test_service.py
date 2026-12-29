@@ -108,7 +108,7 @@ class ServiceTests(unittest.TestCase):
             james.send_json(gravity)
             self.assertTrue(james.receive_json()["duplicate"])
             henry.send_json({"type": "ping"})
-            self.assertEqual(henry.receive_json(), {"type": "pong"})
+            self.assertEqual(henry.receive_json()["type"], "pong")
 
     def test_two_players_real_atom_batched_reconnect_undo(self):
         with self.socket(self.henry) as henry, self.socket(self.james) as james:
@@ -189,7 +189,7 @@ class ServiceTests(unittest.TestCase):
                     old.receive_json()
                 self.assertEqual(closed.exception.code, 4004)
                 new.send_json({"type": "ping"})
-                self.assertEqual(new.receive_json(), {"type": "pong"})
+                self.assertEqual(new.receive_json()["type"], "pong")
 
     def test_failed_delivery_still_announces_leave(self):
         async def broken_send(value):
@@ -232,7 +232,7 @@ class ServiceTests(unittest.TestCase):
         with self.socket(self.henry) as henry:
             self.start(henry)
             henry.send_json({"type": "ping"})
-            self.assertEqual(henry.receive_json(), {"type": "pong"})
+            self.assertEqual(henry.receive_json()["type"], "pong")
             henry.send_json(self.command("blast", bomb="atom", center=[0, 30, 0], radius=9999))
             self.assertEqual(henry.receive_json()["code"], "shape")
             henry.send_text(" " * 16385)

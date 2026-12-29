@@ -3,6 +3,7 @@
 // Shared across ALL Moorstead worlds (1900, c. 900 AD Viking Age, Title Preview, and Free Play).
 import * as THREE from 'three';
 import { B, CHUNK, WATER_LEVEL } from './defs.js';
+import { moonPhase } from './sky.js';
 import { HORIZON_SPAN, horizonInnerRadius } from './horizon.js';
 import {
   setCamPos, setWaterTime, setFlowAmp, setRippleAmp, setFallAmp,
@@ -241,11 +242,16 @@ export function updateSharedEnvironment({
   setFallAmp(fine ? 0.85 : 0);
   setRippleAmp(fine ? 0.05 : 0);
   setFresnel(fine ? 0.35 : 0);
-  setGlitter(fine ? 0.75 : 0);
-  setLampGlow(0.18);
+  const dayness = sky?.sol?.dayness ?? 1;
+  // The moon takes over the water glint from the sun once it is the brighter lamp.
+  const moonGlint = sky?.lun ? clamp01((-(sky.sol?.sunAlt ?? 1) - 0.02) * 6) * clamp01((sky.lun.alt + 0.05) * 8)
+    * (0.5 - 0.5 * Math.cos(moonPhase(sky.day) * Math.PI * 2)) * 0.45 : 0;
+  setGlitter(fine ? Math.max(0.75 * dayness, moonGlint) : 0);
+  // Lamps barely show by day and glow fully at night.
+  setLampGlow(0.18 + (1 - dayness) * 0.82);
   setSwayAmp(fine ? 0.06 : 0.04);
   if (fine && sky?.sol?.dir) {
-    const sd = sky.sol.dir;
+    const sd = moonGlint > 0.75 * dayness ? sky.lun.dir : sky.sol.dir;
     const hl = Math.hypot(sd[0], sd[2]) || 1;
     setSunAzim(sd[0] / hl, sd[2] / hl);
     setSunLow(clamp01(1 - Math.max(0, sd[1]) * 1.1));

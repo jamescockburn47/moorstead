@@ -1,4 +1,5 @@
 import { fitMap, projectMap, mapHeading, peerGuidance } from './map-math.js';
+import { describeTime } from './day-clock.js';
 
 const distanceText = value => value >= 1000 ? (value / 1000).toFixed(1) + ' km' : Math.round(value) + ' m';
 const textNode = (tag, parent, text, className = '') => {
@@ -26,6 +27,7 @@ export class FreeplayMap {
   }
   open(parent) {
     this.mode = 'together';
+    this.time = textNode('p', parent, '', 'fp-map-time');
     const controls = textNode('div', parent, '', 'fp-map-controls');
     for (const [mode, label] of [['together', 'Find each other'], ['nearby', 'Nearby']]) {
       const button = textNode('button', controls, label); button.type = 'button';
@@ -66,6 +68,8 @@ export class FreeplayMap {
   draw() {
     if (!this.canvas?.isConnected) return;
     const g = this.game, peers = this.positions(), player = g.player.pos;
+    const now = describeTime(g.connection.dayClock.total()).text;
+    if (this.time.textContent !== now) this.time.textContent = now;
     const basePos = g.homeBase?.pos;
     const flags=Object.entries(g.battle?.state?.ctf?.flags||{}).filter(([,flag])=>flag).map(([team,flag])=>({...flag,team}));
     const frame = fitMap(this.mode === 'together' ? [player, ...peers, ...flags, ...(basePos ? [basePos] : [])] : [player], {width:640,height:420,padding:48,minSpan:192});
