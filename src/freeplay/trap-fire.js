@@ -1,12 +1,12 @@
 // Fire cages: the bars burn, and anybody touching them catches fire until a few seconds after
-// they get away. The bars are ordinary shared blocks, so every browser works out for itself
+// they get away. A cage sprung by a trap burns away after a while and lets them go. The bars are ordinary shared blocks, so every browser works out for itself
 // who is alight and nothing extra is sent. Being on fire looks alarming but never hurts.
 import * as THREE from 'three';
 import { B, isSolid } from '../defs.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { FIRE_BARS_ID } from './trap-blocks.js';
 
-export const BURN_SECONDS = 3;
+export const BURN_SECONDS = 3, CAGE_SECONDS = 5;
 const RANGE = 28, MAX_FLAMES = 90, CHECK = .15, SCAN = .5;
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const OUTER = new THREE.Color(0xff6a14), INNER = new THREE.Color(0xffe27a);
@@ -17,8 +17,9 @@ export function touchesFire(world, pos) {
 }
 
 export class TrapFire {
-  constructor(game) {
-    this.game = game; this.alight = new Map(); this.bars = []; this.time = 0; this.checkIn = 0; this.scanIn = 0; this.crackle = 0;
+  constructor(traps) {
+    this.traps = traps; this.game = traps.active.game; this.cages = [];
+    const { game } = this; this.alight = new Map(); this.bars = []; this.time = 0; this.checkIn = 0; this.scanIn = 0; this.crackle = 0;
     const shape = new THREE.LatheGeometry([[0, 0], [.13, .06], [.18, .17], [.14, .32], [.06, .48], [0, .66]].map(at => new THREE.Vector2(...at)), 7);
     this.mesh = new THREE.InstancedMesh(shape, new THREE.MeshBasicMaterial({ transparent: true, opacity: .85, depthWrite: false }), MAX_FLAMES * 2);
     this.mesh.name = 'freeplay-trap-fire'; this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.visible = false;
@@ -46,12 +47,36 @@ export class TrapFire {
       const known = this.alight.get(key), until = touchesFire(g.world, pos) ? this.time + BURN_SECONDS : known?.until ?? 0;
       if (until <= this.time) continue;
       seen.add(key); this.alight.set(key, { pos, h, hw, until });
-      if (!known && key === 'me') { g.ui.message('🔥 Whoosh! Thou’rt on fire! Get away from the bars, or jump in some water.'); this.whoosh(); }
+      if (!known && key === 'me') { g.ui.message('🔥 Whoosh! Thou’rt on fire! Water will put it out.'); this.whoosh(); }
     }
     const was = this.playerAlight;
     for (const key of this.alight.keys()) if (!seen.has(key)) this.alight.delete(key);
     if (was && !this.playerAlight) g.ui.message('💨 Phew! The fire has gone out.');
     g.ui.hud?.classList?.toggle('fp-burning', this.playerAlight);
+  }
+
+  // The browser that sprang a cage also takes it away. Kept through a dropped connection, and
+  // tried again until the bars have really gone, so nobody is left shut in.
+  sprung(edits) { this.cages.push({ cells: edits.map(([x, y, z]) => [x, y, z]), left: CAGE_SECONDS }); }
+
+  burnAway(dt) {
+    const { world } = this.game;
+    this.cages = this.cages.filter(cage => {
+      if ((cage.left -= dt) > 0 || !this.traps.idle()) return true;
+      const bars = () => cage.cells.filter(([x, y, z]) => world.getBlock(x, y, z) === FIRE_BARS_ID);
+      if (!bars().length) return false;
+      cage.left = 3;
+      this.traps.queue(0, () => {
+        const left = bars();
+        if (!left.length) return true;
+        if (!this.game.send('edit', { edits: left.map(at => [...at, B.AIR]) })) return false;
+        for (const [x, y, z] of left) this.traps.puff(x + .5, y + .5, z + .5, 0xff7a1a, 3, 2);
+        this.game.activeBlocks?._beep(320, 60, .4, .12, 'sawtooth');
+        this.game.ui.message('💥 Crash! The fire cage has burnt away!');
+        return true;
+      });
+      return true;
+    });
   }
 
   whoosh() { this.game.activeBlocks?._beep(140, 620, .45, .11, 'sawtooth'); }
@@ -75,7 +100,7 @@ export class TrapFire {
   }
 
   update(dt) {
-    const g = this.game; this.time += dt;
+    const g = this.game; this.time += dt; this.burnAway(dt);
     if ((this.scanIn -= dt) <= 0) { this.scanIn = SCAN; this.scan(); }
     if ((this.checkIn -= dt) <= 0) { this.checkIn = CHECK; this.check(); }
     if (this.playerAlight && (this.crackle -= dt) <= 0) { this.crackle = .12 + Math.random() * .25; g.activeBlocks?._beep(900 + Math.random() * 900, 200, .04, .035, 'square'); }

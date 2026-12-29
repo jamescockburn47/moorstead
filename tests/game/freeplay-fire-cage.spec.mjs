@@ -3,7 +3,7 @@ import { prepare, login, state, settled } from './freeplay-helpers.mjs';
 import { freeplayFixtureOptions } from '../../scripts/playtest-options.mjs';
 
 // Place the trap with the ordinary controls, drop onto it, and look from both players' screens.
-test('fire cage trap: shuts a player in burning bars, the other player sees it, and it goes out afterwards', async ({ page, context }, testInfo) => {
+test('fire cage trap: shuts a player in burning bars, the other player sees it, then it burns away', async ({ page, context }, testInfo) => {
   test.setTimeout(240000);
   const errors = await prepare(page);
   const other = await context.browser().newContext({ viewport: { width: 960, height: 600 }, serviceWorkers: 'block', baseURL: testInfo.project.use.baseURL });
@@ -26,21 +26,19 @@ test('fire cage trap: shuts a player in burning bars, the other player sees it, 
     await act('Place');
     const built = (await state(page)).revision, top = ground;
     await page.waitForTimeout(1200); expect((await state(page)).revision, 'safe to build').toBe(built);
+    await view(james, X + 4, top + 4, Z + 6.5, .52, -.28); await james.waitForTimeout(1000);
     await page.getByRole('button', { name: /^Fly/ }).click(); await settled(page, built + 1);
     await expect(page.locator('.fp-hud.fp-burning')).toBeVisible();
     expect(await page.evaluate(([x, y, z]) => window.moorsteadTest.cell(x, y, z), [X + 1, top + 1, Z])).toBe(238);
-    await page.waitForTimeout(800); await page.screenshot({ path: testInfo.outputPath('inside.png') });
-    await view(james, X + 4, top + 4, Z + 6.5, .52, -.28);
+    await page.screenshot({ path: testInfo.outputPath('inside.png') });
     await expect.poll(async () => (await state(james)).alight, { timeout: 20000 }).toBeGreaterThan(0);
-    await james.waitForTimeout(1500); await james.screenshot({ path: testInfo.outputPath('outside.png') });
-    // Out of the cage: the flames die down, for both of them.
-    await view(page, X + 12, top + 6, Z + 12, .8, -.4);
+    await james.screenshot({ path: testInfo.outputPath('outside.png') });
+    // The cage burns away by itself, for both of them, and the flames die down.
+    const left = who => who.evaluate(([x, y, z]) => { let n = 0; for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) for (let h = 0; h <= 2; h++) if (window.moorsteadTest.cell(x + i, y + h, z + k) === 238) n++; return n; }, [X, top + 1, Z]);
+    await expect.poll(() => left(page), { timeout: 60000 }).toBe(0); await expect.poll(() => left(james), { timeout: 20000 }).toBe(0);
+    await james.screenshot({ path: testInfo.outputPath('burnt-away.png') });
     await expect(page.locator('.fp-hud.fp-burning')).toHaveCount(0, { timeout: 60000 });
-    // A monster in its place.
-    await page.evaluate(([x, y, z]) => window.moorsteadTest.monster(2, x + .5, y, z + .5), [X, top + 1, Z]);
-    await view(page, X + 3.5, top + 3.6, Z + 5, .55, -.3);
-    await expect.poll(async () => (await state(page)).alight, { timeout: 20000 }).toBeGreaterThan(0);
-    await page.waitForTimeout(1500); await page.screenshot({ path: testInfo.outputPath('monster.png') });
+    expect(await page.evaluate(([x, y, z]) => window.moorsteadTest.cell(x, y, z), [X, top, Z]), 'the trap is ready again').toBe(237);
     expect(errors).toEqual([]); expect(otherErrors).toEqual([]);
   } finally { await other.close(); }
 });

@@ -19,7 +19,7 @@ export const TRAP_BLOCKS = Object.freeze([
   { id: CAGE_ID, tile: 154, name: 'Cage trap', cat: 'trap', description: 'Clang! An iron cage springs up around whoever steps on it. Break a bar to escape.' },
   { id: SHEEP_ID, tile: 155, name: 'Sheep trap', cat: 'trap', description: 'Baa! Three sheep drop out of the sky onto whoever steps on it.' },
   { id: BARS_ID, tile: 156, name: 'Cage bars', cat: 'trap', description: 'Solid iron bars. The cage trap makes these, and you can build your own jail with them.' },
-  { id: FIRE_CAGE_ID, tile: 157, name: 'Fire cage trap', cat: 'trap', light: true, description: 'Whoosh! A burning cage springs up around whoever steps on it and sets them on fire. It looks fierce but nobody gets hurt. Break a bar to escape.' },
+  { id: FIRE_CAGE_ID, tile: 157, name: 'Fire cage trap', cat: 'trap', light: true, description: 'Whoosh! A burning cage springs up around whoever steps on it and sets them on fire. After a few seconds the cage burns away and they run off. It looks fierce but nobody gets hurt.' },
   { id: FIRE_BARS_ID, tile: 158, name: 'Fire bars', cat: 'trap', light: true, description: 'Burning iron bars. Anyone who touches them catches fire for a few seconds. The fire cage trap makes these, or build with them yourself.' },
 ]);
 

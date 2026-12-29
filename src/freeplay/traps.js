@@ -81,7 +81,7 @@ export class TrapController {
   constructor(active) {
     this.active = active;
     this.folk = new FolkTraps(this);
-    this.fire = new TrapFire(active.game);
+    this.fire = new TrapFire(this);
     this.clear();
   }
 
@@ -195,10 +195,12 @@ export class TrapController {
       this.ignore = { spot: feet.join(','), left: 15 };
       // Stand them in the middle of the block so no bar lands on top of them.
       if (shove) { p.pos.x = feet[0] + 0.5; p.pos.z = feet[2] + 0.5; this.hold(p, 1.2, 0); }
-      say(id === CAGE_ID ? 'Clang! Caged! Break a bar to get out.' : '🔥 Whoosh! A fire cage! Break a bar to get out.'); active._beep(900, 180, 0.35, 0.13, 'square');
+      say(id === CAGE_ID ? 'Clang! Caged! Break a bar to get out.' : '🔥 Whoosh! A fire cage! It will burn away soon.'); active._beep(900, 180, 0.35, 0.13, 'square');
       this.queue(0, () => {
         const edits = cage();
-        return !edits.length || g.send('edit', { edits });
+        if (edits.length && !g.send('edit', { edits })) return false;
+        if (id === FIRE_CAGE_ID) this.fire.sprung(edits);
+        return true;
       });
     } else if (id === SHEEP_ID) {
       say('Baa! Look up!');

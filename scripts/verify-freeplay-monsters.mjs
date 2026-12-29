@@ -148,10 +148,11 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   assert.equal(m.mood, MOOD.caged); assert.equal(r.monsters.victim.hearts, 5); assert.equal(r.world.getBlock(Math.floor(m.pos.x) + 1, TOP, Math.floor(m.pos.z)), BARS_ID);
 }
 
-{ // A fire cage holds a monster alight, through the morning too.
+{ // A fire cage sets a monster alight, then burns away: it chases again by night and hides by day.
   const r = rig(); r.noMore(); for (let z = -4; z <= 4; z++) r.world.set(5, FLOOR, z, FIRE_CAGE_ID);
-  const m = r.put('boggart', 9); assert(r.run(15, () => m.mood === MOOD.caged)); r.game.sleep.night = false; r.run(12);
-  assert.equal(m.mood, MOOD.caged); assert.deepEqual(r.monsters.own, [m]); assert(r.active.traps.fire.alight.has(m)); assert.equal(m.health, 2);
+  const m = r.put('boggart', 9); assert(r.run(15, () => m.mood === MOOD.caged)); r.run(.5);
+  assert(r.active.traps.fire.alight.has(m)); assert(r.run(8, () => m.mood !== MOOD.caged), 'let go'); assert.equal(m.health, 2);
+  r.game.sleep.night = false; r.run(12); assert.equal(r.monsters.own.length, 0);
 }
 
 { // Caught ones stay caught: through the morning, from far away, and after coming back.

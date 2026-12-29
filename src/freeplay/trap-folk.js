@@ -93,6 +93,7 @@ export class FolkTraps {
         if (!m.pos || Math.hypot(m.pos.x - feet[0] - 0.5, m.pos.z - feet[2] - 0.5) > 0.6) return true;
         const edits = cage();
         if (edits.length && !g.send('edit', { edits })) return false;
+        if (id === FIRE_CAGE_ID) traps.fire.sprung(edits);
         m.recovery = 2;
         return true;
       });

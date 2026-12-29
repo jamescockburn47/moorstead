@@ -93,12 +93,14 @@ for (const [role, profile] of [...FOLK.map(f => [f, null]), ['villager', { ageGr
   // Breaking one side frees them.
   if (role === 'farmer') { r.world.set(1, TOP, 0, B.AIR); r.world.set(1, TOP + 1, 0, B.AIR); r.walk(4); assert(r.m.pos.x > 1.5, 'let out'); }
 }
-// 4b. A fire cage holds them alight, and they stop burning once let out.
+// 4b. A fire cage holds them alight, then burns away and lets them go.
 for (const role of FOLK) {
-  const r = rig(role), { alight } = r.active.traps.fire; r.put(-1.5); r.world.set(0, FLOOR, 0, FIRE_CAGE_ID); r.walk(4);
-  assert.equal(r.sent.length, 1, `${role}: one fire cage`); assert(r.sent[0].edits.every(e => e[3] === FIRE_BARS_ID));
-  assert(alight.has(r.m), `${role} on fire`); r.run(6); assert(alight.has(r.m) && Math.floor(r.m.pos.x) === 0, `${role} still in there`);
-  assert(r.said.some(t => /set off a fire cage/.test(t))); r.put(9); r.run(4); assert(!alight.has(r.m), `${role} no longer alight`);
+  const r = rig(role), { alight } = r.active.traps.fire; r.put(-1.5); r.world.set(0, FLOOR, 0, FIRE_CAGE_ID);
+  let burnt = false; r.watch(() => { burnt ||= alight.has(r.m); });
+  r.walk(9); r.watch(null);
+  assert.equal(r.sent.length, 2, `${role}: one fire cage, up and gone`); assert(r.sent[0].edits.every(e => e[3] === FIRE_BARS_ID));
+  assert(burnt, `${role} on fire`); assert(r.sent[1].edits.every(e => e[3] === B.AIR));
+  assert(r.said.some(t => /set off a fire cage/.test(t))); r.walk(6, 9); assert(r.m.pos.x > 1.5, `${role} let go (${r.m.pos.x})`); assert(!alight.has(r.m), `${role} no longer alight`);
 }
 // 5. Trick floor drops them in the pit; sheep fall in a flock of three, and the trap then rests.
 {

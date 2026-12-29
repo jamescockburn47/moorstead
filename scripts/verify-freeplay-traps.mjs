@@ -8,7 +8,7 @@ import { SANDBOX_BLOCKS, registerSandboxBlocks, sandboxTilePixels } from '../src
 import { ActiveBlocksController } from '../src/freeplay/active-blocks.js';
 import { buildShape } from '../src/freeplay/build-shapes.js';
 import { TRAP_BLOCKS, TRAP_PARTS, PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID, FIRE_CAGE_ID, FIRE_BARS_ID } from '../src/freeplay/trap-blocks.js';
-import { BURN_SECONDS } from '../src/freeplay/trap-fire.js';
+import { BURN_SECONDS, CAGE_SECONDS } from '../src/freeplay/trap-fire.js';
 import { planCage, planTrickFloor, trapsUnderfoot } from '../src/freeplay/traps.js';
 
 registerSandboxBlocks();
@@ -147,11 +147,15 @@ function rig() {
   r.step(0.5); r.run(2);
   assert.equal(r.sent.length, 1); assert.equal(r.sent[0].edits.length, 21); assert(r.sent[0].edits.every(e => e[3] === FIRE_BARS_ID));
   assert(fire.playerAlight && fire.mesh.visible && fire.mesh.count > 60 && fire.mesh.count <= 180, `flames (${fire.mesh.count})`);
-  r.run(8); assert(fire.playerAlight, 'burns as long as the cage stands'); assert.equal(r.player.health, 20, 'nobody is hurt');
-  r.input.keys.KeyW = r.input.keys.Space = true; r.run(2); r.input.keys = {};
-  assert(Math.hypot(r.player.pos.x - 0.5, r.player.pos.z - 0.5) < 0.5, 'cannot get out'); assert.equal(r.sent.length, 1, 'one cage');
-  r.step(6.5); r.run(1); assert(fire.playerAlight, 'still smouldering'); r.run(BURN_SECONDS); assert(!fire.playerAlight, 'burnt out');
-  r.step(0.5); r.run(.3); assert(fire.playerAlight); r.world.set(9, FLOOR + 1, 0, B.WATER); r.step(9.5); r.run(.3); assert(!fire.playerAlight, 'water puts it out');
+  r.input.keys.KeyW = r.input.keys.Space = true; r.run(1.5); r.input.keys = {};
+  assert(Math.hypot(r.player.pos.x - 0.5, r.player.pos.z - 0.5) < 0.5, 'cannot get out yet'); assert.equal(r.sent.length, 1, 'one cage');
+  r.world.set(1, FLOOR + 1, 0, B.PLANKS); r.game.connection.pending = 'busy'; r.active.clearRiders(); r.run(CAGE_SECONDS);
+  assert.equal(r.sent.length, 1); r.game.connection.pending = null; r.run(1);
+  assert.equal(r.sent.length, 2, 'burns away, even after a dropped connection'); assert(r.sent[1].edits.length === 20 && r.sent[1].edits.every(e => e[3] === B.AIR));
+  assert.equal(r.world.getBlock(1, FLOOR + 1, 0), B.PLANKS, 'only its own bars go'); assert.equal(r.world.getBlock(0, FLOOR, 0), FIRE_CAGE_ID, 'the trap is still there for next time');
+  assert(fire.playerAlight, 'still smouldering'); r.run(BURN_SECONDS); assert(!fire.playerAlight, 'burnt out'); assert.equal(r.player.health, 20, 'nobody is hurt');
+  r.run(12); assert.equal(r.sent.length, 2, 'does not go off again under somebody standing still'); assert.equal(fire.cages.length, 0);
+  r.world.set(6, FLOOR + 1, 0, FIRE_BARS_ID); r.step(7.5); r.run(.3); assert(fire.playerAlight, 'touching loose bars'); r.run(9); assert.equal(r.world.getBlock(6, FLOOR + 1, 0), FIRE_BARS_ID, 'built bars stay'); r.world.set(9, FLOOR + 1, 0, B.WATER); r.step(9.5); r.run(.3); assert(!fire.playerAlight, 'water puts it out');
   r.step(100.5); r.run(1); assert(!fire.mesh.visible, 'nothing drawn far away'); r.active.dispose(); assert(!fire.mesh.parent);
   const p = rig(); p.world.set(0, FLOOR - 1, 0, FIRE_CAGE_ID); p.world.set(0, FLOOR, 0, PLATE_ID); p.step(0.5, 0.5, FLOOR + 0.001); p.run(1);
   assert.equal(p.sent.length, 1, 'a pressure plate sets it off too');
