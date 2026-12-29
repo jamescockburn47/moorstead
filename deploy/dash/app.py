@@ -330,8 +330,19 @@ def _mint_ws_token(code, acct_id, room, name):
 # ---------------- login ----------------
 @app.post("/auth/claim")
 async def claim(req: Request):
+    return await _claim_for_room(req)
+
+
+@app.post("/auth/freeplay-claim")
+async def freeplay_claim(req: Request):
+    return await _claim_for_room(req, "family-freeplay")
+
+
+async def _claim_for_room(req: Request, required_room=None):
     try:
         d = await req.json()
+        if not isinstance(d, dict):
+            return {"ok": False, "err": "bad request"}
     except Exception:
         return {"ok": False, "err": "bad request"}
     code = str(d.get("code", "")).strip().lower()[:40]
@@ -345,6 +356,9 @@ async def claim(req: Request):
     accounts = _load(ACCOUNTS_F, {})
     entry = codes.get(code)
     acct = accounts.get(code)
+    if required_room and (not isinstance(entry, dict) or entry.get("room") != required_room
+                          or (acct and acct.get("room") != required_room)):
+        return {"ok": False, "err": "That invite is not for this Free Play world."}
     if acct is None:
         if not name:
             return {"ok": False, "err": "Tell us thi name an' all."}
@@ -353,7 +367,7 @@ async def claim(req: Request):
     elif name:
         acct["name"] = name  # whoever holds t' code owns t' name
     base = _room_for_code(code, entry, acct)
-    acct["room"] = _pick_room(base, acct.get("room"))
+    acct["room"] = required_room or _pick_room(base, acct.get("room"))
     if pid and PID_RE.match(pid) and pid not in acct["pids"]:
         acct["pids"] = (acct["pids"] + [pid])[-6:]
     acct["last"] = time.time()
@@ -377,7 +391,8 @@ async def claim(req: Request):
             "room": room,
             "acct": acct_id,
             "token": token,
-            "daemon": daemon}
+            "daemon": daemon,
+            **({"edition": "freeplay"} if required_room else {})}
 
 
 @app.post("/api/setroom")

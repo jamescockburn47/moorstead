@@ -6,6 +6,8 @@ Moorstead is a browser game with a self-hosted multiplayer backend. If you find 
 
 - **Invite codes** (`word-word-NN` format) — they are live credentials.
 - **`moorstead keys.md`**, `handout.txt`, `codes.json`, `accounts.json`, `ws_tokens.json` from the EVO.
+- Player data from the EVO: `players.json`, `sessions.json`, `visits.json`, `feedback.json`, `brain_memory/`, `world/` saves and logs.
+- The villager brain's model files (`*.gguf`, `*.safetensors`) and fine-tuning data.
 - API keys, tunnel tokens, Tailscale keys, or WhatsApp session material.
 
 The parish ledger mints session tokens at login; old tokens are invalidated when codes rotate.

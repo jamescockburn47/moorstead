@@ -24,15 +24,15 @@ The public client and the backend services deploy **separately**.
 npx vercel deploy --prod --yes
 ```
 
-Vercel rebuilds from local source — a `git push` does **not** deploy. Verify live: fetch the homepage, read the `assets/index-*.js` hash, grep that bundle for a string unique to your change. Browsers cache hard — Ctrl+Shift+R to see it. (The EVO also keeps a static mirror at `~/moorstead/game`, but it is dormant; Vercel is canonical.)
+A push or merge to `main` also builds and deploys automatically through the Vercel GitHub integration. Verify live: fetch the homepage, read the `assets/index-*.js` hash, grep that bundle for a string unique to your change. Browsers cache hard — Ctrl+Shift+R to see it. (The EVO also keeps a static mirror at `~/moorstead/game`, but it is dormant; Vercel is canonical.)
 
-**Backend services → the EVO box** (`ssh evo-tailscale`, passwordless sudo). Only `clint-body/` is in this repo; the others live on the EVO under `~/moorstead/`. Always `cp x x.bak-YYYYMMDD-tag` before overwriting, and smoke-test after restart.
+**Backend services → the EVO box** (`ssh evo-tailscale`, passwordless sudo). The source for all of them is in this repo; the running copies live on the EVO under `~/moorstead/`, and merging here does **not** update them. Always `cp x x.bak-YYYYMMDD-tag` before overwriting, and smoke-test after restart.
 
 | Service | Source | Deploy |
 | --- | --- | --- |
 | Merlin (in-world wizard) | `clint-body/` (in repo) | `scp clint-body/{clint_body.py,npc_facts.py,game-facts.json}` → `~/moorstead/clint-body/`, then `sudo systemctl restart clint-body clint-body-bairns` |
-| Villager brain (FastAPI :8010) | `~/moorstead/yorkshire_bot/brain/` (**not** in repo) | edit working copies under `C:\Users\James\moorstead-evo-work\brain\`, `scp` back, `sudo systemctl restart moorstead-brain` |
-| Relay (worldsvc :8096) | `deploy/world/server.py` → EVO `~/moorstead/worldsvc/` | `scp` + `sudo systemctl restart moorstead-world` |
+| Villager brain (FastAPI :8010) | `deploy/yorkshire_bot/` → EVO `~/moorstead/yorkshire_bot/` (model files are **not** in repo) | see `deploy/yorkshire_bot/README.md`, then `sudo systemctl restart moorstead-brain` |
+| Relay (worldsvc :8096) | `deploy/world/server.py`, `epoch_gate.py` + `deploy/free-play/worldsvc/` → EVO `~/moorstead/worldsvc/` | `scp` + `sudo systemctl restart moorstead-world` |
 | Dashboard (parish ledger, LAN-only :8095) | `deploy/dash/app.py` → EVO `~/moorstead/dash/` | `scp` + `sudo systemctl restart moorstead-dash` |
 
 `deploy/ship.ps1` does the client build + EVO mirror + Vercel in one go (it hangs off home LAN — see the `moorcraft-evo-stack` memory for the manual Tailscale path). Full host/port/tunnel detail is in `deploy/README.md`.

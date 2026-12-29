@@ -7,7 +7,7 @@
 >   - `/ws` → multiplayer **relay** `moorstead-world` (**:8096**).
 >   - `/dash/*` → **dashboard** `moorstead-dash` (**:8095**, LAN/Tailscale-only; only `/ping`, `/auth/claim`, `/visit`, `/request-invite`, and `/feedback` are tunnelled).
 >   - **Merlin** = `clint-body` + `clint-body-bairns` services.
-> - **Editing the off-repo services** (brain, relay, dash): keep local working copies under `C:\Users\James\moorstead-evo-work\`, edit + test there, `cp x x.bak-YYYYMMDD-tag` on the EVO, `scp` back, `sudo systemctl restart <service>`, smoke-test. `ssh evo-tailscale`, passwordless sudo.
+> - **Editing the backend services** (brain, relay, dash): the code is in this repo (`deploy/yorkshire_bot`, `deploy/world`, `deploy/free-play/worldsvc`, `deploy/dash`). Edit + test here, `cp x x.bak-YYYYMMDD-tag` on the EVO, `scp` back, `sudo systemctl restart <service>`, smoke-test. `ssh evo-tailscale`, passwordless sudo.
 > - **Debug:** client loads but login/chat fails ⇒ check `systemctl is-active sovren-cloudflared` FIRST (login `/dash` + relay `/ws` both ride the tunnel).
 >
 > Day-to-day deploy table: repo `README.md`. Canonical host/port/model detail: the `moorcraft-evo-stack` memory. The walkthrough below is the original from-scratch install (Ollama, Caddy :8080) — keep it for a rebuild, not daily deploys.

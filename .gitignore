@@ -16,3 +16,17 @@ finetune/
 .worktrees/
 
 tests/.artifacts/
+
+# live server data and villager-brain model files: public repo, never commit
+brain_memory/
+*.gguf
+*.safetensors
+*.bak-*
+.env
+deploy/dash/*.json
+deploy/dash/*.txt
+deploy/world/*.log
+deploy/yorkshire_bot/brain/moors-data.json
+deploy/yorkshire_bot/brain/items.json
+deploy/yorkshire_bot/brain/timetable.json
+deploy/yorkshire_bot/brain/timetable-fixture.json
