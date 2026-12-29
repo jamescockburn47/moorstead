@@ -9,7 +9,7 @@ export const SHEEP_ID = 235;
 export const BARS_ID = 236;
 
 export const TRAP_BLOCKS = Object.freeze([
-  { id: PLATE_ID, tile: 150, name: 'Pressure plate', cat: 'trap', kind: 'cutout', plate: true, description: 'Sets off whatever it touches: TNT, a fuse line, fireworks or any trap. Works bare, or hidden under one block. Goes off when a player stands on it.' },
+  { id: PLATE_ID, tile: 150, name: 'Pressure plate', cat: 'trap', kind: 'cutout', plate: true, description: 'Sets off whatever it touches: TNT, a fuse line, fireworks or any trap. Works bare, or hidden under one block. Goes off when a player, villager or animal stands on it.' },
   { id: TRICK_FLOOR_ID, tile: 151, name: 'Trick floor', cat: 'trap', description: 'Looks like floorboards, but it drops away with every trick floor block joined to it. Dig a pit underneath first!' },
   { id: SPRING_ID, tile: 152, name: 'Spring trap', cat: 'trap', description: 'Boing! Flings whoever steps on it high into the air, back the way they came.' },
   { id: STICKY_ID, tile: 153, name: 'Sticky trap', cat: 'trap', description: 'Gooey glue! Holds your feet for five seconds. Tap jump to wriggle free faster.' },

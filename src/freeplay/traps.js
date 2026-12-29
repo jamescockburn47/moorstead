@@ -1,5 +1,6 @@
-// Free Play traps. A trap goes off when THIS player steps onto it, so each browser springs
-// its own player's traps; block changes, blasts and sheep then go through the shared server.
+// Free Play traps. Each browser springs the traps its own player steps on, and trap-folk.js
+// does the same for villagers and animals; block changes, blasts and sheep then go through
+// the shared server.
 // Placing a trap never sets it off: only arriving on a new spot does (see stepOnto).
 import { B, isSolid, isCutout } from '../defs.js';
 import { planWaterFillAfterEdits } from '../waterFlow.js';
@@ -8,6 +9,7 @@ import { FUSE_ID, TNT_ID } from './fuse-block.js';
 import {
   PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID,
 } from './trap-blocks.js';
+import { FolkTraps } from './trap-folk.js';
 
 const FIREWORKS_ID = 217;
 const STEP_TRAPS = new Set([TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID]);
@@ -58,12 +60,13 @@ export function planTrickFloor(world, x, y, z) {
 }
 
 // Waist-high bars, corner posts and a roof: too small to climb out of, open at eye level.
-// Only fills empty space, so it never eats somebody's build.
-export function planCage(world, x, y, z) {
-  const edits = [];
-  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 0; dy <= 2; dy++) {
+// Only fills empty space, so it never eats somebody's build. `tall` lifts the roof for a
+// rider on horseback; `small` closes the gap a baby could crawl through.
+export function planCage(world, x, y, z, { tall = false, small = false } = {}) {
+  const edits = [], roof = tall ? 3 : 2;
+  for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 0; dy <= roof; dy++) {
     const corner = dx !== 0 && dz !== 0, side = (dx !== 0) !== (dz !== 0);
-    if (!(dy === 2 || corner || (side && dy === 0))) continue;
+    if (!(dy === roof || corner || (side && (dy === 0 || small)))) continue;
     const cy = y + dy;
     if (cy < 1 || cy > 63) continue;
     const id = world.getBlock(x + dx, cy, z + dz);
@@ -75,6 +78,7 @@ export function planCage(world, x, y, z) {
 export class TrapController {
   constructor(active) {
     this.active = active;
+    this.folk = new FolkTraps(this);
     this.clear();
   }
 
@@ -82,6 +86,7 @@ export class TrapController {
     this.jobs = []; this.gap = 0; this.pin = null; this.fling = null;
     this.spot = null; this.airborne = 0; this.ignore = null;
     this.quiet = 1; // arriving in the world on top of a trap does not count as stepping on it
+    this.folk.clear();
   }
 
   idle() {
@@ -136,6 +141,7 @@ export class TrapController {
       else if (this.standing(p, g.input?.keys)) { this.airborne = 0; this.stepOnto(p); }
       else if ((this.airborne += dt) > 0.12) this.spot = null;
     }
+    if (!g.paused && g.ready) this.folk.update(dt, this.quiet > 0);
     this.runJobs(dt);
   }
 
@@ -155,30 +161,16 @@ export class TrapController {
 
   spring(id, x, y, z, feet) {
     const { active } = this, g = active.game, p = g.player, say = text => g.ui.message(text);
-    const still = () => g.world.getBlock(x, y, z) === id;
     // The battle server owns where a soldier stands, so traps do not shove players in a war.
     const shove = !g.battle?.me;
     if (id === TNT_ID) {
       say('Click… uh oh!');
-      this.queue(TNT_DELAY, () => {
-        if (!still()) return true;
-        if (!active.triggerTNT(x, y, z)) return false;
-        if (shove && !p.flying) { p.vel.y = 15; p.onGround = false; }
-        return true;
-      });
-    } else if (id === FUSE_ID) this.queue(0, () => !still() || active.triggerFuse(x, y, z));
+      this.queueTNT(x, y, z, TNT_DELAY, () => { if (shove && !p.flying) { p.vel.y = 15; p.onGround = false; } });
+    } else if (id === FUSE_ID) this.queueFuse(x, y, z);
     else if (id === FIREWORKS_ID) { say('Surprise!'); for (let i = 0; i < 3; i++) active.launchFirework(x, Math.max(y, feet[1]), z); }
     else if (id === TRICK_FLOOR_ID) {
       say('Creak… the floor gives way!');
-      active._beep(240, 70, 0.3, 0.12, 'sawtooth');
-      this.queue(0.12, () => {
-        const edits = planTrickFloor(g.world, x, y, z);
-        if (!edits.length) return true;
-        if (!g.send('edit', { edits })) return false;
-        if (p.flying) g.fly?.();
-        this.puff(x + 0.5, y + 1, z + 0.5, 0xa97c4a);
-        return true;
-      });
+      this.queueTrickFloor(x, y, z, () => { if (p.flying) g.fly?.(); });
     } else if (id === SPRING_ID && shove) {
       if (p.flying) g.fly?.();
       const speed = Math.hypot(p.vel.x, p.vel.z);
@@ -205,10 +197,42 @@ export class TrapController {
       });
     } else if (id === SHEEP_ID) {
       say('Baa! Look up!');
-      const center = [feet[0], Math.min(63, Math.max(1, feet[1])), feet[2]];
-      for (const [dx, dz] of [[2, 1], [-2, 2], [0, -3]]) {
-        this.queue(0, () => g.send('weapon', { weapon: 'sheep', center, origin: [center[0] + dx, center[1] + 14, center[2] + dz] }));
-      }
+      this.queueSheep(feet);
+    }
+  }
+
+  // Shared-world effects, whoever set them off. Each gives up quietly if the trap has gone.
+  queueTNT(x, y, z, delay, after) {
+    const { active } = this;
+    this.queue(delay, () => {
+      if (active.game.world.getBlock(x, y, z) !== TNT_ID) return true;
+      if (!active.triggerTNT(x, y, z)) return false;
+      after?.();
+      return true;
+    });
+  }
+
+  queueFuse(x, y, z) {
+    this.queue(0, () => this.active.game.world.getBlock(x, y, z) !== FUSE_ID || this.active.triggerFuse(x, y, z));
+  }
+
+  queueTrickFloor(x, y, z, after) {
+    const g = this.active.game;
+    this.active._beep(240, 70, 0.3, 0.12, 'sawtooth');
+    this.queue(0.12, () => {
+      const edits = planTrickFloor(g.world, x, y, z);
+      if (!edits.length) return true;
+      if (!g.send('edit', { edits })) return false;
+      after?.();
+      this.puff(x + 0.5, y + 1, z + 0.5, 0xa97c4a);
+      return true;
+    });
+  }
+
+  queueSheep(feet) {
+    const center = [feet[0], Math.min(63, Math.max(1, feet[1])), feet[2]];
+    for (const [dx, dz] of [[2, 1], [-2, 2], [0, -3]]) {
+      this.queue(0, () => this.active.game.send('weapon', { weapon: 'sheep', center, origin: [center[0] + dx, center[1] + 14, center[2] + dz] }));
     }
   }
 

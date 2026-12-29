@@ -108,3 +108,4 @@ await import('./verify-freeplay-help.mjs');
 await import('./verify-freeplay-npcs.mjs');
 await import('./verify-freeplay-conveyor.mjs');
 await import('./verify-freeplay-traps.mjs');
+await import('./verify-freeplay-traps-folk.mjs');
