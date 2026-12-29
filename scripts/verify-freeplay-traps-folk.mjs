@@ -8,7 +8,7 @@ import { registerSandboxBlocks } from '../src/freeplay/sandbox-blocks.js';
 import { ActiveBlocksController } from '../src/freeplay/active-blocks.js';
 import { FreeplayPopulation } from '../src/freeplay/population.js';
 import { bombById } from '../src/freeplay/catalogue.js';
-import { PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID } from '../src/freeplay/trap-blocks.js';
+import { PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID, FIRE_CAGE_ID, FIRE_BARS_ID } from '../src/freeplay/trap-blocks.js';
 import { planCage } from '../src/freeplay/traps.js';
 
 registerSandboxBlocks();
@@ -92,6 +92,13 @@ for (const [role, profile] of [...FOLK.map(f => [f, null]), ['villager', { ageGr
   assert.equal(r.sent.length, 1);
   // Breaking one side frees them.
   if (role === 'farmer') { r.world.set(1, TOP, 0, B.AIR); r.world.set(1, TOP + 1, 0, B.AIR); r.walk(4); assert(r.m.pos.x > 1.5, 'let out'); }
+}
+// 4b. A fire cage holds them alight, and they stop burning once let out.
+for (const role of FOLK) {
+  const r = rig(role), { alight } = r.active.traps.fire; r.put(-1.5); r.world.set(0, FLOOR, 0, FIRE_CAGE_ID); r.walk(4);
+  assert.equal(r.sent.length, 1, `${role}: one fire cage`); assert(r.sent[0].edits.every(e => e[3] === FIRE_BARS_ID));
+  assert(alight.has(r.m), `${role} on fire`); r.run(6); assert(alight.has(r.m) && Math.floor(r.m.pos.x) === 0, `${role} still in there`);
+  assert(r.said.some(t => /set off a fire cage/.test(t))); r.put(9); r.run(4); assert(!alight.has(r.m), `${role} no longer alight`);
 }
 // 5. Trick floor drops them in the pit; sheep fall in a flock of three, and the trap then rests.
 {

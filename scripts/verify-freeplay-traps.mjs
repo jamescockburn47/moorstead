@@ -7,14 +7,15 @@ import { OverrideStore } from '../src/freeplay/terrain-overrides.js';
 import { SANDBOX_BLOCKS, registerSandboxBlocks, sandboxTilePixels } from '../src/freeplay/sandbox-blocks.js';
 import { ActiveBlocksController } from '../src/freeplay/active-blocks.js';
 import { buildShape } from '../src/freeplay/build-shapes.js';
-import { TRAP_BLOCKS, TRAP_PARTS, PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID } from '../src/freeplay/trap-blocks.js';
+import { TRAP_BLOCKS, TRAP_PARTS, PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID, FIRE_CAGE_ID, FIRE_BARS_ID } from '../src/freeplay/trap-blocks.js';
+import { BURN_SECONDS } from '../src/freeplay/trap-fire.js';
 import { planCage, planTrickFloor, trapsUnderfoot } from '../src/freeplay/traps.js';
 
 registerSandboxBlocks();
 const TNT = 213, FUSE = 229, FLOOR = 20;
 
 // Rows: append-only IDs, unique tiles, complete art, usable as brush material.
-assert.deepEqual(TRAP_BLOCKS.map(r => r.id), [230, 231, 232, 233, 234, 235, 236]);
+assert.deepEqual(TRAP_BLOCKS.map(r => r.id), [230, 231, 232, 233, 234, 235, 236, 237, 238]);
 assert.equal(new Set(SANDBOX_BLOCKS.map(r => r.tile)).size, SANDBOX_BLOCKS.length, 'atlas tiles are unique');
 for (const row of TRAP_BLOCKS) {
   const px = sandboxTilePixels(row.id);
@@ -139,6 +140,22 @@ function rig() {
   assert.equal(r.sent.length, 1);
   assert(planCage(r.world, 0, 62, 0).every(e => e[1] <= 63), 'stays inside the world');
 }
+// 8b. A fire cage is a cage that burns: alight inside, flames shown, no harm, out soon after leaving or at once in water.
+{
+  const r = rig(), fire = r.active.traps.fire; r.run(1); assert(!fire.mesh.visible);
+  r.world.set(0, FLOOR, 0, FIRE_CAGE_ID); r.run(1); assert.equal(r.sent.length, 0, 'safe to build');
+  r.step(0.5); r.run(2);
+  assert.equal(r.sent.length, 1); assert.equal(r.sent[0].edits.length, 21); assert(r.sent[0].edits.every(e => e[3] === FIRE_BARS_ID));
+  assert(fire.playerAlight && fire.mesh.visible && fire.mesh.count > 60 && fire.mesh.count <= 180, `flames (${fire.mesh.count})`);
+  r.run(8); assert(fire.playerAlight, 'burns as long as the cage stands'); assert.equal(r.player.health, 20, 'nobody is hurt');
+  r.input.keys.KeyW = r.input.keys.Space = true; r.run(2); r.input.keys = {};
+  assert(Math.hypot(r.player.pos.x - 0.5, r.player.pos.z - 0.5) < 0.5, 'cannot get out'); assert.equal(r.sent.length, 1, 'one cage');
+  r.step(6.5); r.run(1); assert(fire.playerAlight, 'still smouldering'); r.run(BURN_SECONDS); assert(!fire.playerAlight, 'burnt out');
+  r.step(0.5); r.run(.3); assert(fire.playerAlight); r.world.set(9, FLOOR + 1, 0, B.WATER); r.step(9.5); r.run(.3); assert(!fire.playerAlight, 'water puts it out');
+  r.step(100.5); r.run(1); assert(!fire.mesh.visible, 'nothing drawn far away'); r.active.dispose(); assert(!fire.mesh.parent);
+  const p = rig(); p.world.set(0, FLOOR - 1, 0, FIRE_CAGE_ID); p.world.set(0, FLOOR, 0, PLATE_ID); p.step(0.5, 0.5, FLOOR + 0.001); p.run(1);
+  assert.equal(p.sent.length, 1, 'a pressure plate sets it off too');
+}
 // 9. Sheep come one command at a time, from a legal height.
 {
   const r = rig(); r.world.set(0, FLOOR, 0, SHEEP_ID); r.step(0.5); r.run(2);
@@ -151,4 +168,4 @@ function rig() {
   assert.equal(r.sent.length, 0); r.step(3.5); r.step(0.5); r.run(2); assert.equal(r.sent.length, 3);
   assert.equal(trapsUnderfoot(r.world, { x: 3.5, y: FLOOR + 1.001, z: 0.5 }).traps.length, 0);
 }
-console.log('PASS freeplay traps: safe building, buried TNT, fuse link, trick floor, spring, sticky, cage, sheep and arrival grace');
+console.log('PASS freeplay traps: safe building, buried TNT, fuse link, trick floor, spring, sticky, cage, fire cage, sheep and arrival grace');

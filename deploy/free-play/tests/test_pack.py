@@ -42,10 +42,10 @@ class PackTests(unittest.TestCase):
         self.assertEqual(self.cells(), before)
 
     def test_trap_blocks_are_accepted_and_the_next_id_is_not(self):
-        for block in range(230, 237):
+        for block in range(230, 239):
             validate_command(self.command("edit", edits=[[block, 10, 0, block]]))
             validate_command(self.build("floor", block=block))
-        for command in (self.command("edit", edits=[[0, 10, 0, 237]]), self.build("floor", block=237)):
+        for command in (self.command("edit", edits=[[0, 10, 0, 239]]), self.build("floor", block=239)):
             with self.assertRaises(Refused):
                 validate_command(command)
 

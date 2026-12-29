@@ -89,3 +89,4 @@
 @media(max-width:700px){.fp-sleep-button{top:170px;right:12px}}
 .fp-sleep[hidden]{display:none}.fp-sleep strong{font-size:30px}.fp-sleep p{margin:0;font-size:17px}
 .fp-sleep-deep{background:#060c1c}.fp-sleep-deep button{visibility:hidden}
+.fp-burning::before{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,rgba(255,96,16,.55),rgba(255,170,40,.16) 32%,transparent 60%)}

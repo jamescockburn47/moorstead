@@ -274,7 +274,7 @@ export class FreeplayGame {
   snapshot(){return{ready:this.ready,paused:this.paused,applying:!!this.applying,queued:this.transactions.length,epoch:this.connection.epoch,revision:this.connection.revision,
     day:this.connection.dayClock.total(),player:{...this.player.pos,health:this.player.health,flying:this.player.flying},overrides:this.world.overrides.size,chunks:this.world.chunks.size,
     meshes:[...this.world.chunks.values()].filter(c=>c.meshes).length,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,
-    battle:this.battle.state,battlePlayer:this.battle.me,monsters:this.monsters.stats(),
+    battle:this.battle.state,battlePlayer:this.battle.me,monsters:this.monsters.stats(),alight:this.activeBlocks.traps.fire.alight.size,
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
     effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){

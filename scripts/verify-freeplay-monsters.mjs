@@ -10,7 +10,7 @@ import { registerSandboxBlocks, DOOR_CLOSED_ID } from '../src/freeplay/sandbox-b
 import { ActiveBlocksController } from '../src/freeplay/active-blocks.js';
 import { FreeplayPopulation } from '../src/freeplay/population.js';
 import { NpcDoorController, isDoorBlock } from '../src/freeplay/doors.js';
-import { SPRING_ID, STICKY_ID, CAGE_ID, BARS_ID } from '../src/freeplay/trap-blocks.js';
+import { SPRING_ID, STICKY_ID, CAGE_ID, BARS_ID, FIRE_CAGE_ID } from '../src/freeplay/trap-blocks.js';
 import { FreeplayMonsters } from '../src/freeplay/monsters.js';
 import { FreeplayConnection } from '../src/freeplay/connection.js';
 import { FREEPLAY } from '../src/freeplay/config.js';
@@ -146,6 +146,12 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   const r = rig(); r.noMore(); for (let z = -4; z <= 4; z++) r.world.set(5, FLOOR, z, CAGE_ID);
   const m = r.put('boggart', 9); assert(r.run(15, () => m.mood === MOOD.caged), 'caged'); r.run(10);
   assert.equal(m.mood, MOOD.caged); assert.equal(r.monsters.victim.hearts, 5); assert.equal(r.world.getBlock(Math.floor(m.pos.x) + 1, TOP, Math.floor(m.pos.z)), BARS_ID);
+}
+
+{ // A fire cage holds a monster alight, through the morning too.
+  const r = rig(); r.noMore(); for (let z = -4; z <= 4; z++) r.world.set(5, FLOOR, z, FIRE_CAGE_ID);
+  const m = r.put('boggart', 9); assert(r.run(15, () => m.mood === MOOD.caged)); r.game.sleep.night = false; r.run(12);
+  assert.equal(m.mood, MOOD.caged); assert.deepEqual(r.monsters.own, [m]); assert(r.active.traps.fire.alight.has(m)); assert.equal(m.health, 2);
 }
 
 { // Caught ones stay caught: through the morning, from far away, and after coming back.

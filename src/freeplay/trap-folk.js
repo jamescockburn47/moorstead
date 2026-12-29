@@ -3,14 +3,14 @@
 // the browser whose player is nearest: two players watching never doubles a blast or a flock.
 import { TNT_ID, FUSE_ID } from './fuse-block.js';
 import { nearbySurface } from './population-ground.js';
-import { TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID } from './trap-blocks.js';
-import { trapsUnderfoot, planCage, TNT_DELAY, STICKY_SECONDS, JOB_PATIENCE } from './traps.js';
+import { TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, FIRE_CAGE_ID } from './trap-blocks.js';
+import { trapsUnderfoot, planCage, barsOf, TNT_DELAY, STICKY_SECONDS, JOB_PATIENCE } from './traps.js';
 
 export const FOLK_RANGE = 48; // only near a player, so nothing goes off unseen across the moor
 const SAME_TRAP_REST = 12, SHARED_REST = 20;
 const TRAP_NAMES = new Map([[TNT_ID, 'a TNT trap'], [FUSE_ID, 'a fuse'], [217, 'the fireworks'], [TRICK_FLOOR_ID, 'a trick floor'],
-  [SPRING_ID, 'a spring trap'], [STICKY_ID, 'a sticky trap'], [CAGE_ID, 'a cage trap'], [SHEEP_ID, 'a sheep trap']]);
-const SHOUTS = new Map([[SPRING_ID, 'Wheeee!'], [STICKY_ID, 'Ey up, I’m stuck!'], [CAGE_ID, 'Let me out!'],
+  [SPRING_ID, 'a spring trap'], [STICKY_ID, 'a sticky trap'], [CAGE_ID, 'a cage trap'], [SHEEP_ID, 'a sheep trap'], [FIRE_CAGE_ID, 'a fire cage']]);
+const SHOUTS = new Map([[SPRING_ID, 'Wheeee!'], [STICKY_ID, 'Ey up, I’m stuck!'], [CAGE_ID, 'Let me out!'], [FIRE_CAGE_ID, 'Me breeches are on fire!'],
   [SHEEP_ID, 'Is it raining sheep?'], [TRICK_FLOOR_ID, 'Whoa!'], [TNT_ID, 'What was that click?']]);
 
 export class FolkTraps {
@@ -83,8 +83,8 @@ export class FolkTraps {
     // From here on the shared world changes. In a war these would count as the player's own shots.
     // Only one browser runs each monster, so its traps need no other referee.
     if (g.battle?.me || (!m.monster && !this.nearestPlayer(x, z))) return;
-    if (id === CAGE_ID) {
-      const cage = () => this.clearOfPlayers(planCage(g.world, ...feet, { tall: m.h > 2, small: m.h < 1 }));
+    if (id === CAGE_ID || id === FIRE_CAGE_ID) {
+      const cage = () => this.clearOfPlayers(planCage(g.world, ...feet, { tall: m.h > 2, small: m.h < 1, bars: barsOf(id) }));
       if (!cage().length || !this.ready(key, SHARED_REST)) return;
       catchIt(); centre(); m.recovery = JOB_PATIENCE; // held until the bars arrive, however busy the server is
       active._beep(900, 180, 0.35, 0.08, 'square');

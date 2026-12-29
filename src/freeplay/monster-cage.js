@@ -2,14 +2,14 @@
 // the page is closed. They are kept by the browser that caught them, not by the server.
 import { B, isSolid } from '../defs.js';
 import { isDoorBlock } from './doors.js';
-import { BARS_ID } from './trap-blocks.js';
+import { isCageBars } from './trap-blocks.js';
 import { MONSTERS, MAX_ROWS } from './monster-kinds.js';
 
 export const MAX_KEPT = 30;
 const BIGGEST_JAIL = 81, RECHECK = .4, SAVE_EVERY = 1, KEY = 'moorstead-freeplay-caught-v1';
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-function inCage(world, x, y, z) { return SIDES.every(([dx, dz]) => world.getBlock(x + dx, y, z + dz) === BARS_ID); }
+function inCage(world, x, y, z) { return SIDES.every(([dx, dz]) => isCageBars(world.getBlock(x + dx, y, z + dz))); }
 
 // Shut in by a pit, a jail or any walls a monster cannot climb. It can step up one block, drop
 // any distance and open doors and gates, so those are ways out.

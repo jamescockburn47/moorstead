@@ -7,12 +7,13 @@ import { planWaterFillAfterEdits } from '../waterFlow.js';
 import { appendUnsupportedCutouts } from '../blockRules.js';
 import { FUSE_ID, TNT_ID } from './fuse-block.js';
 import {
-  PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID,
+  PLATE_ID, TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, BARS_ID, FIRE_CAGE_ID, FIRE_BARS_ID,
 } from './trap-blocks.js';
 import { FolkTraps } from './trap-folk.js';
+import { TrapFire } from './trap-fire.js';
 
 const FIREWORKS_ID = 217;
-const STEP_TRAPS = new Set([TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID]);
+const STEP_TRAPS = new Set([TRICK_FLOOR_ID, SPRING_ID, STICKY_ID, CAGE_ID, SHEEP_ID, FIRE_CAGE_ID]);
 const SET_OFF_BY_PLATE = new Set([TNT_ID, FUSE_ID, FIREWORKS_ID, ...STEP_TRAPS]);
 const SIDES = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const MAX_EDITS = 64;
@@ -62,7 +63,8 @@ export function planTrickFloor(world, x, y, z) {
 // Waist-high bars, corner posts and a roof: too small to climb out of, open at eye level.
 // Only fills empty space, so it never eats somebody's build. `tall` lifts the roof for a
 // rider on horseback; `small` closes the gap a baby could crawl through.
-export function planCage(world, x, y, z, { tall = false, small = false } = {}) {
+export const barsOf = trap => trap === FIRE_CAGE_ID ? FIRE_BARS_ID : BARS_ID;
+export function planCage(world, x, y, z, { tall = false, small = false, bars = BARS_ID } = {}) {
   const edits = [], roof = tall ? 3 : 2;
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 0; dy <= roof; dy++) {
     const corner = dx !== 0 && dz !== 0, side = (dx !== 0) !== (dz !== 0);
@@ -70,7 +72,7 @@ export function planCage(world, x, y, z, { tall = false, small = false } = {}) {
     const cy = y + dy;
     if (cy < 1 || cy > 63) continue;
     const id = world.getBlock(x + dx, cy, z + dz);
-    if (id === B.AIR || (isCutout(id) && id !== PLATE_ID && id !== B.HOME_FLAG)) edits.push([x + dx, cy, z + dz, BARS_ID]);
+    if (id === B.AIR || (isCutout(id) && id !== PLATE_ID && id !== B.HOME_FLAG)) edits.push([x + dx, cy, z + dz, bars]);
   }
   return edits;
 }
@@ -79,6 +81,7 @@ export class TrapController {
   constructor(active) {
     this.active = active;
     this.folk = new FolkTraps(this);
+    this.fire = new TrapFire(active.game);
     this.clear();
   }
 
@@ -86,7 +89,7 @@ export class TrapController {
     this.jobs = []; this.gap = 0; this.pin = null; this.fling = null;
     this.spot = null; this.airborne = 0; this.ignore = null;
     this.quiet = 1; // arriving in the world on top of a trap does not count as stepping on it
-    this.folk.clear();
+    this.folk.clear(); this.fire.clear();
   }
 
   idle() {
@@ -142,6 +145,7 @@ export class TrapController {
       else if ((this.airborne += dt) > 0.12) this.spot = null;
     }
     if (!g.paused && g.ready) this.folk.update(dt, this.quiet > 0);
+    this.fire.update(dt);
     this.runJobs(dt);
   }
 
@@ -185,14 +189,15 @@ export class TrapController {
       this.ignore = { spot: feet.join(','), left: STICKY_SECONDS + 3 };
       say('Stuck fast! Tap jump to wriggle free.'); active._beep(220, 90, 0.25, 0.12, 'sine');
       this.puff(p.pos.x, feet[1] + 0.1, p.pos.z, 0xf0ad3a, 12, 1.6);
-    } else if (id === CAGE_ID) {
-      if (!planCage(g.world, ...feet).length) return; // already caged
+    } else if (id === CAGE_ID || id === FIRE_CAGE_ID) {
+      const cage = () => planCage(g.world, ...feet, { bars: barsOf(id) });
+      if (!cage().length) return; // already caged
       this.ignore = { spot: feet.join(','), left: 15 };
       // Stand them in the middle of the block so no bar lands on top of them.
       if (shove) { p.pos.x = feet[0] + 0.5; p.pos.z = feet[2] + 0.5; this.hold(p, 1.2, 0); }
-      say('Clang! Caged! Break a bar to get out.'); active._beep(900, 180, 0.35, 0.13, 'square');
+      say(id === CAGE_ID ? 'Clang! Caged! Break a bar to get out.' : '🔥 Whoosh! A fire cage! Break a bar to get out.'); active._beep(900, 180, 0.35, 0.13, 'square');
       this.queue(0, () => {
-        const edits = planCage(g.world, ...feet);
+        const edits = cage();
         return !edits.length || g.send('edit', { edits });
       });
     } else if (id === SHEEP_ID) {

@@ -1,4 +1,4 @@
-// Trap materials (IDs 230..236, atlas tiles 150..156): data rows and procedural art.
+// Trap materials (IDs 230..238, atlas tiles 150..158): data rows and procedural art.
 // Behaviour lives in traps.js; sandbox-blocks.js registers and paints these with the rest.
 export const PLATE_ID = 230;
 export const TRICK_FLOOR_ID = 231;
@@ -7,6 +7,9 @@ export const STICKY_ID = 233;
 export const CAGE_ID = 234;
 export const SHEEP_ID = 235;
 export const BARS_ID = 236;
+export const FIRE_CAGE_ID = 237;
+export const FIRE_BARS_ID = 238;
+export const isCageBars = id => id === BARS_ID || id === FIRE_BARS_ID;
 
 export const TRAP_BLOCKS = Object.freeze([
   { id: PLATE_ID, tile: 150, name: 'Pressure plate', cat: 'trap', kind: 'cutout', plate: true, description: 'Sets off whatever it touches: TNT, a fuse line, fireworks or any trap. Works bare, or hidden under one block. Goes off when a player, villager or animal stands on it.' },
@@ -16,6 +19,8 @@ export const TRAP_BLOCKS = Object.freeze([
   { id: CAGE_ID, tile: 154, name: 'Cage trap', cat: 'trap', description: 'Clang! An iron cage springs up around whoever steps on it. Break a bar to escape.' },
   { id: SHEEP_ID, tile: 155, name: 'Sheep trap', cat: 'trap', description: 'Baa! Three sheep drop out of the sky onto whoever steps on it.' },
   { id: BARS_ID, tile: 156, name: 'Cage bars', cat: 'trap', description: 'Solid iron bars. The cage trap makes these, and you can build your own jail with them.' },
+  { id: FIRE_CAGE_ID, tile: 157, name: 'Fire cage trap', cat: 'trap', light: true, description: 'Whoosh! A burning cage springs up around whoever steps on it and sets them on fire. It looks fierce but nobody gets hurt. Break a bar to escape.' },
+  { id: FIRE_BARS_ID, tile: 158, name: 'Fire bars', cat: 'trap', light: true, description: 'Burning iron bars. Anyone who touches them catches fire for a few seconds. The fire cage trap makes these, or build with them yourself.' },
 ]);
 
 // Rows from elsewhere in the catalogue that also belong in the Traps section.
@@ -52,6 +57,15 @@ export function paintTrapTile(id, { rect, dot, frame }) {
     rect(0, 0, 16, 16, 0x171b20);
     for (let x = 1; x < 16; x += 4) { rect(x, 0, 2, 16, 0x8e99a4); rect(x, 0, 1, 16, 0xc3ccd4); }
     rect(0, 2, 16, 2, 0x6d7883); rect(0, 12, 16, 2, 0x6d7883);
+  } else if (id === FIRE_CAGE_ID) { // the cage trap's plate, with flames behind the bars
+    rect(0, 0, 16, 16, 0x5a2a1c); frame(0, 0x2d1410); rect(3, 3, 10, 10, 0x7a1a08);
+    for (const [x, y, h] of [[3, 8, 5], [5, 5, 8], [7, 7, 6], [9, 4, 9], [11, 7, 6]]) { rect(x, y, 2, h, 0xff7a1a); rect(x, y + 3, 2, h - 3, 0xffd24a); }
+    for (let x = 4; x < 13; x += 4) rect(x, 3, 1, 10, 0x2b2422);
+  } else if (id === FIRE_BARS_ID) { // red-hot bars against a blaze
+    rect(0, 0, 16, 16, 0x8c1f08);
+    for (let x = 0; x < 16; x++) { const h = 5 + (x * 7) % 6; rect(x, 16 - h, 1, h, 0xff7a1a); rect(x, 16 - (h >> 1), 1, h >> 1, 0xffd24a); }
+    for (let x = 1; x < 16; x += 4) { rect(x, 0, 2, 16, 0x4a2018); rect(x, 0, 1, 16, 0xc8502a); }
+    rect(0, 2, 16, 2, 0x5e2a1c); rect(0, 12, 16, 2, 0x5e2a1c);
   } else return false;
   return true;
 }
