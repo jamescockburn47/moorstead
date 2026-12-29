@@ -15,6 +15,7 @@ from freeplay_vehicle_control import COMMANDS, VehicleControl
 from freeplay_battle_service import COMMANDS as BATTLE_COMMANDS, BattleService
 from freeplay_reset_vote import ResetVote
 from freeplay_clock import DayClock
+from freeplay_monsters import relay as relay_monsters
 
 log = logging.getLogger("moorstead.freeplay")
 IDENTITY = re.compile(r"a[a-z0-9-]{1,39}\Z")
@@ -41,8 +42,8 @@ class Hub:
             raise Refused("access", "This account cannot enter Free Play.")
         return name
 
-    async def notice(self, value, skip=None):
-        targets = [peer for peer in self.peers.values() if peer is not skip]
+    async def notice(self, value, skip=None, only=None):
+        targets = [peer for peer in self.peers.values() if peer is not skip and (only is None or only(peer))]
         await asyncio.gather(*(bounded_delivery(peer, lambda peer=peer: peer.send(value)) for peer in targets))
         # Endpoint cleanup owns removal and its leave notice, including failed sends.
 
@@ -141,6 +142,8 @@ class Hub:
                                        "epoch": value["epoch"], **position}, skip=peer)
                 elif value.get("type") == "sleep":
                     await self.clock.handle(peer, value)
+                elif value.get("type") == "monsters":
+                    await relay_monsters(self, peer, value)
                 elif isinstance(value.get("type"), str) and value["type"] in COMMANDS:
                     await self.control.handle(peer, value)
                 elif isinstance(value.get("type"), str) and value["type"] in BATTLE_COMMANDS:

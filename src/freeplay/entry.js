@@ -10,7 +10,7 @@ import { PLAYTEST } from '../playtest/profile.js';
 const root=document.getElementById('freeplay');
 let auth=null,connection=null,game=null,generation=0,peerCache=[];
 const smallTouch=typeof matchMedia==='function'&&matchMedia('(pointer:coarse)').matches&&innerWidth<900;
-const settings={plain:smallTouch,reducedFlash:false,reducedMotion:false,muted:false};
+const settings={plain:smallTouch,reducedFlash:false,reducedMotion:false,muted:false,monsterSafe:false};
 try{
   const saved=JSON.parse(localStorage.getItem(FREEPLAY.preferencesKey)||'null');
   for(const key of Object.keys(settings))if(typeof saved?.[key]==='boolean')settings[key]=saved[key];
@@ -67,6 +67,7 @@ function start(){
     peer:value=>{if(current())game?.peers.put(value);},leave:id=>{if(current())game?.peers.remove(id);},
     vehicle:value=>{if(current())game?.vehicles.event(value);},
     battle:value=>{if(current())game?.battle.receive(value);},
+    monsters:value=>{if(current())game?.monsters.receive(value);},
     clock:value=>{if(!current())return;if(game)game.sleep.event(value);else connection.dayClock.sync(value.clock);},
     resetVote:value=>{if(current())ui.resetVote(value);},
     transaction:transfer=>{
@@ -93,5 +94,6 @@ if(PLAYTEST){
       game.player.vel={x:0,y:0,z:0};
     },
     target:()=>game?.actions.target()||null,
+    monster:(kind,x,y,z)=>{const m=game.monsters.add(kind,{x,y,z});m.yaw=0;m.recovery=2;},
   };
 }

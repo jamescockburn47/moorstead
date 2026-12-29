@@ -151,7 +151,7 @@ export class FreeplayUI {
     button(this.panelContent, 'Battlefield / armies', () => this.open('battle'));
     button(this.panelContent, 'Reconnect', () => { this.actions.reconnect(); this.panel.close(); });
     const settings = this.actions.settings();
-    for (const [key,label] of [['plain','Plain graphics (best for tablets)'],['reducedFlash','Gentle flashes'],['reducedMotion','Gentle effects'],['muted','Mute sound']]) {
+    for (const [key,label] of [['plain','Plain graphics (best for tablets)'],['reducedFlash','Gentle flashes'],['reducedMotion','Gentle effects'],['muted','Mute sound'],['monsterSafe','Monsters leave me alone (they still come out at night)']]) {
       const row = element('label','fp-check',null,this.panelContent), input = element('input','',null,row); input.type='checkbox'; input.checked=settings[key];
       element('span','',label,row); input.addEventListener('change', () => this.actions.setting(key,input.checked));
     }

@@ -22,6 +22,7 @@ import { bombById } from './catalogue.js';
 import { FreeplayMap } from './map.js';
 import { FreeplaySleep } from './sleep.js';
 import { sunSeason } from './day-clock.js';
+import { FreeplayMonsters } from './monsters.js';
 import { paintFutureAtlas } from './future-blocks.js';
 import { paintSandboxAtlas, registerSandboxBlocks } from './sandbox-blocks.js';
 import { ActiveBlocksController } from './active-blocks.js';
@@ -77,6 +78,7 @@ export class FreeplayGame {
     this.vehicles=new FreeplayVehicles(this);
     this.battle=new FreeplayBattle(this);
     this.sleep=new FreeplaySleep(this);
+    this.monsters=new FreeplayMonsters(this);
     this.resize=()=>{this.renderer.setPixelRatio(Math.min(devicePixelRatio,settings.plain?1:1.5));this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();};
     window.addEventListener('resize',this.resize);this.resize();
     this.onLost=e=>{e.preventDefault();this.ui.report('Graphics paused. Reload to return to the saved world.');this.pause(true);};
@@ -137,7 +139,8 @@ export class FreeplayGame {
   }
   complete(transfer){
     this.ready=true;
-    if(transfer.replace)this.battle?.disconnected();
+    if(transfer.replace){this.battle?.disconnected();this.monsters.clear();}
+    this.monsters.struck(transfer);
     this.homeBase?.syncEpoch(transfer.epoch,!!transfer.replace);
     this.vehicles?.apply(transfer);
     if(!transfer.snapshot&&transfer.kind==='weapon'){
@@ -217,7 +220,7 @@ export class FreeplayGame {
       p.pos.x=Math.max(-FREEPLAY.worldLimit+1,Math.min(FREEPLAY.worldLimit-1,p.pos.x));
       p.pos.z=Math.max(-FREEPLAY.worldLimit+1,Math.min(FREEPLAY.worldLimit-1,p.pos.z));
       this.camera.position.set(p.pos.x,p.pos.y+p.eye,p.pos.z);this.camera.rotation.set(p.pitch,p.yaw,0,'YXZ');this.camera.updateMatrixWorld();
-      this.vehicles.camera(dt);
+      this.vehicles.camera(dt);this.monsters.update(dt);
       if(this.effects.applyShake)this.effects.applyShake(this.camera.position);
       this.camera.updateMatrixWorld();
       const fine=!this.settings.plain;
@@ -271,12 +274,12 @@ export class FreeplayGame {
   snapshot(){return{ready:this.ready,paused:this.paused,applying:!!this.applying,queued:this.transactions.length,epoch:this.connection.epoch,revision:this.connection.revision,
     day:this.connection.dayClock.total(),player:{...this.player.pos,health:this.player.health,flying:this.player.flying},overrides:this.world.overrides.size,chunks:this.world.chunks.size,
     meshes:[...this.world.chunks.values()].filter(c=>c.meshes).length,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,
-    battle:this.battle.state,battlePlayer:this.battle.me,
+    battle:this.battle.state,battlePlayer:this.battle.me,monsters:this.monsters.stats(),
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
     effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
   }
 }

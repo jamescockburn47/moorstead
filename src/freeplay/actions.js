@@ -90,8 +90,15 @@ export class FreeplayActions {
     if(g.world.getBlock(hit.x,hit.y,hit.z)===FUSE_ID)return !!g.activeBlocks?.triggerFuse(hit.x,hit.y,hit.z);
     return false;
   }
+  // A weapon goes for the monster under the crosshair, unless a wall is in the way.
+  weaponTarget(hit){
+    const g=this.game,eye=g.camera.position,range=weaponById(this.selected.id)?.range||50;
+    g.camera.getWorldDirection(this.direction);
+    const monster=g.monsters?.aim(eye,this.direction,range);
+    return monster&&(!hit||monster.distance<Math.hypot(hit.x+.5-eye.x,hit.y+.5-eye.y,hit.z+.5-eye.z)+1)?monster:hit;
+  }
   use() {
-    const g=this.game,hit=this.target();
+    const g=this.game,hit=this.selected.type==='weapon'?this.weaponTarget(this.target()):this.target();
     if(this.selected.type==='bomb'&&g.battle&&!g.battle.bombAllowed(this.selected.id))return g.ui.message('Mega and atom bombs are unavailable in war mode.');
     if(['weapon','bomb'].includes(this.selected.type)&&g.battle&&!g.battle.combatReady())return;
     if(this.selected.type==='weapon'&&g.battle?.fire(weaponById(this.selected.id)))return;

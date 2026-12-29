@@ -177,7 +177,7 @@ export class NpcDoorController {
     const g = this.game;
     if (!g?.world || !this.openDoors.size) return;
     const now = g.elapsed || 0;
-    const members = g.population?.allMembers?.() || [];
+    const members = [...(g.population?.allMembers?.() || []), ...(g.monsters?.own || [])];
     const pPos = g.player?.pos;
     for (const [key, door] of this.openDoors) {
       if (now < door.closeAt) continue;
