@@ -70,7 +70,7 @@ export class FreeplaySleep {
     if (night === this.night) return;
     this.night = night; this.showButton();
     if (!night && this.abed) this.getUp('');
-    this.game.ui.message(night ? '🌙 Night has fallen. Press N to sleep until morning.' : '🌅 Good morning!');
+    this.game.ui.message(night ? '🌙 Night has fallen and monsters are about! Press N to sleep until morning.' : '🌅 Good morning! The monsters are running away to hide.');
   }
   dispose() { this.screen.remove(); if (this.game.ui.sleep) this.game.ui.sleep.hidden = true; }
 }

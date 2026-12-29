@@ -23,7 +23,7 @@ export class FolkTraps {
   update(dt, quiet) {
     const g = this.traps.active.game, p = g.player.pos;
     this.time += dt;
-    for (const m of g.population?.allMembers?.() || []) {
+    for (const m of [...(g.population?.allMembers?.() || []), ...(g.monsters?.own || [])]) {
       if (!m.rig || !m.pos || m.spawner || m.carriedBy) { this.spots.delete(m); continue; }
       if (m.launch || !m.onGround || Math.hypot(m.pos.x - p.x, m.pos.z - p.z) > FOLK_RANGE) continue;
       const spot = `${Math.floor(m.pos.x)},${Math.floor(m.pos.y + 0.05)},${Math.floor(m.pos.z)}`, last = this.spots.get(m);
@@ -51,6 +51,7 @@ export class FolkTraps {
 
   react(m, id) {
     const g = this.traps.active.game;
+    if (m.monster) { g.monsters.trapped(m, id); return; }
     m.goal = m.path = m.partner = null; m.state = 'pause'; m.timer = 1.5;
     m.expression = 'surprised'; m.exprTimer = 5;
     const who = m.animal ? `A ${m.role}` : m.name || 'Somebody';
@@ -80,7 +81,8 @@ export class FolkTraps {
       return;
     }
     // From here on the shared world changes. In a war these would count as the player's own shots.
-    if (g.battle?.me || !this.nearestPlayer(x, z)) return;
+    // Only one browser runs each monster, so its traps need no other referee.
+    if (g.battle?.me || (!m.monster && !this.nearestPlayer(x, z))) return;
     if (id === CAGE_ID) {
       const cage = () => this.clearOfPlayers(planCage(g.world, ...feet, { tall: m.h > 2, small: m.h < 1 }));
       if (!cage().length || !this.ready(key, SHARED_REST)) return;

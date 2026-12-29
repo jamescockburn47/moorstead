@@ -70,7 +70,7 @@ export class FreeplayConnection {
       case 'init': {
         if (m.protocol !== FREEPLAY.protocol || m.contentVersion !== FREEPLAY.contentVersion || m.minContentVersion !== FREEPLAY.contentVersion || m.freeplay !== true || m.room !== FREEPLAY.room || m.seed !== FREEPLAY.seed
           || !validHistory(m.history) || !Array.isArray(m.players) || m.players.length > 16) throw new Error('Wrong world');
-        this.epoch = m.epoch; this.revision = m.revision; this.clock(m);
+        this.epoch = m.epoch; this.revision = m.revision; this.clock(m); this.hasMonsters = m.monsters === true;
         this.startStage(m, true); this.history = m.history; this.checkpoint = m.checkpoint === true;
         this.callbacks.peers?.(m.players.filter(validPosition)); break;
       }
@@ -175,6 +175,7 @@ export class FreeplayConnection {
         if(m.epoch===this.epoch&&validBattleEvent(m.event))this.callbacks.battle?.(m);break;
       case 'leave': if (typeof m.pid === 'string') this.callbacks.leave?.(m.pid); break;
       case 'join': if (m.epoch === this.epoch && validPosition(m)) this.callbacks.peer?.(m); break;
+      case 'monsters': if (m.epoch === this.epoch) this.callbacks.monsters?.(m); break;
       case 'pong': this.clock(m); break; // also carries sleep votes: see PROTOCOL.md
       default: throw new Error('Unknown free-play protocol message');
     }
@@ -226,6 +227,8 @@ export class FreeplayConnection {
     if (!this.connected || !this.dayClock.shared || this.socket?.readyState !== 1) return false;
     this.socket.send(JSON.stringify({ type: 'sleep', sleeping })); return true;
   }
+  // An older server would answer these with an error, so only send them if it offered.
+  monsters(safe, rows) { return !!this.hasMonsters && this.vehicle('monsters', { safe, rows }); }
   vehicle(type,fields){
     if(!this.connected||this.stage||this.socket?.readyState!==1)return false;
     this.socket.send(JSON.stringify({...fields,type,epoch:this.epoch}));return true;

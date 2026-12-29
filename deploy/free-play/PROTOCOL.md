@@ -112,6 +112,21 @@ half the connected players are in bed the clock moves forward to 0.27 and the br
 adds `woke:true`. Leaving withdraws a vote. These travel inside `pong`, not a new type,
 because released clients close the connection on message types they do not know.
 
+## Night monsters
+
+Monsters are never saved. Each browser runs the ones near its own player and sends
+`{type:"monsters",epoch,safe,rows:[[n,kind,x,y,z,yaw,mood]]}` about five times a second, with
+at most 8 rows. `n` numbers a monster within its owner, `kind` is 0–5 and `mood` 0–5 as in
+`src/freeplay/monster-kinds.js`. `safe` says monsters must not chase this player. The server
+checks the shape and passes it on with `pid` added.
+
+Released clients close the connection on message types they do not know. So a client sends
+this only if `init.monsters` is true, and the server passes it only to peers that have sent
+one themselves; a client therefore sends one (possibly with no rows) as soon as it is ready.
+
+Every browser decides for itself when its own player is caught. A weapon or bomb hurts a
+monster when its owner receives the committed `weapon` or `blast` operation.
+
 ## Vehicles
 
 A vehicle is `{id,mode,core,cells,pose,pilot}`. `core` and solid `cells` are integer

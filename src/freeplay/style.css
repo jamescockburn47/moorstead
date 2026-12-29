@@ -82,6 +82,7 @@
 .fp-hl-mode[aria-pressed=true]{background:#d94b3d;color:#fff;border-color:#ff9488}
 .fp-hl-form{display:grid;gap:12px}
 .fp-hl-dialog-colours{padding:4px 0}
+.fp-hearts{position:absolute;top:82px;left:50%;transform:translateX(-50%);padding:6px 14px;border-radius:18px;background:rgba(16,38,40,.8);font-size:20px;letter-spacing:3px;pointer-events:none}.fp-hearts[hidden]{display:none}
 .fp-map-time{margin:0 0 10px;font-size:19px;font-weight:700}
 .fp-sleep{position:absolute;inset:0;z-index:30;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center;color:#fff4d7;background:rgba(6,12,28,.72);transition:background 1.2s}
 .fp-sleep-button{position:absolute;top:77px;right:20px}.fp-sleep-button[hidden]{display:none}

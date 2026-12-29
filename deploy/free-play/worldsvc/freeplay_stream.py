@@ -26,6 +26,8 @@ class Peer:
     last_machinegun: float = 0
     last_battle: float = 0
     last_correction: float = 0
+    last_monsters: float = 0
+    monsters: bool = False
 
     async def send(self, value):
         await asyncio.wait_for(self.ws.send_text(packed(value)), timeout=3)
@@ -42,7 +44,7 @@ async def send_snapshot(peer, store, players, pilots=None, clock=None):
     state = store.state()
     await peer.send({"type": "init", "protocol": PROTOCOL, "freeplay": True,
                      "contentVersion": CONTENT_VERSION, "minContentVersion": CONTENT_VERSION,
-                     "room": ROOM, "seed": SEED, **state, "players": players, "clock": clock,
+                     "room": ROOM, "seed": SEED, **state, "players": players, "clock": clock, "monsters": True,
                      "limits": {"maxCells": MAX_CELLS, "maxChunks": MAX_CHUNKS,
                                 "maxEdit": MAX_EDIT, "maxBuild": MAX_BUILD,
                                 "maxVehicles": MAX_VEHICLES, "maxVehicleCells": MAX_VEHICLE_CELLS,
