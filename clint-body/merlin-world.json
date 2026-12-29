@@ -21,7 +21,8 @@
     {"name": "The Wainstones",   "x": -380, "z": -620, "kind": "landmark"},
     {"name": "Rosedale Kilns",   "x": -260, "z": 380,  "kind": "landmark"},
     {"name": "The Abbey",        "x": 844,  "z": -60,  "kind": "landmark"},
-    {"name": "Lonely Moor (Dracula)", "x": 140, "z": -180, "kind": "landmark"}
+    {"name": "Lonely Moor (Dracula)", "x": 140, "z": -180, "kind": "landmark"},
+    {"name": "Merlin's Keep",    "x": -720, "z": -420, "kind": "landmark"}
   ],
   "npcs": [
     {"name": "farmer james",       "village": "Moorstead"},

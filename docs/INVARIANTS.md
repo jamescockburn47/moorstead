@@ -84,7 +84,9 @@ The relay (`worldsvc`, now under git), brain (`yorkshire_bot`), and dashboard ru
 EVO, reachable over Tailscale (`ssh evo-tailscale`, passwordless `sudo -n`). When a
 question needs server-side truth, read the real source there; back up any file before
 editing (`cp x x.bak-YYYYMMDD-tag`), commit worldsvc changes to its git, restart the
-unit, and confirm `verify-live` stays green. Units: `moorstead-world`,
+unit, and confirm `verify-live` stays green. Copies of all of this code live in this repo
+(`deploy/world`, `deploy/free-play/worldsvc`, `deploy/yorkshire_bot`, `deploy/dash`,
+`clint-body`): keep them in step with what is live. Units: `moorstead-world`,
 `moorstead-brain`, `moorstead-dash`, `llama-server-moorstead`.
 
 ## 9. The identity constraints (product, not code)

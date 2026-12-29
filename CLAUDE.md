@@ -1,8 +1,11 @@
 # Moorstead — working instructions
 
 Procedural sandbox game (Vite + Three.js). Public client: **www.moorstead.app** (Vercel).
-This repo is the **client** source of truth. The backend (relay, NPC brain, dashboard) runs
-on a separate box ("the EVO") and is **not** in this repo — but it **is reachable**, see below.
+This repo is the source of truth for the **client** and holds the **backend code** too (relay
+`deploy/world` + `deploy/free-play/worldsvc`, NPC brain `deploy/yorkshire_bot`, dashboard
+`deploy/dash`, Merlin `clint-body`). The backend runs on a separate box ("the EVO") from its own
+copies, so merging here does not deploy it. The brain's model files, fine-tuning data and all
+live player data stay out of this **public** repo.
 
 ## Start here — the structure docs (read before changing code)
 
@@ -36,7 +39,7 @@ the real source** (`~/moorstead/worldsvc/`, `~/moorstead/yorkshire_bot/`, `~/moo
 Do **not** answer "that's off-repo / I can't reach it / that's yours to check." Read-only first;
 back up any file (`cp x x.bak-YYYYMMDD-tag`) before editing on the box.
 
-The brain is also mirrored under local git at `C:\Users\James\moorstead-evo-work`.
+When you change a running copy on the EVO, copy the same change into this repo (and vice versa).
 
 Systemd units on the EVO: `moorstead-world` (relay), `moorstead-brain` (yorkshire_bot),
 `moorstead-dash` (dashboard), `llama-server-moorstead` (the model behind the brain),
