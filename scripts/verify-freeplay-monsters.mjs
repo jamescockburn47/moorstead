@@ -148,6 +148,37 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   assert.equal(m.mood, MOOD.caged); assert.equal(r.monsters.victim.hearts, 5); assert.equal(r.world.getBlock(Math.floor(m.pos.x) + 1, TOP, Math.floor(m.pos.z)), BARS_ID);
 }
 
+{ // Caught ones stay caught: through the morning, from far away, and after coming back.
+  const stored = new Map(); globalThis.localStorage = { getItem: k => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v) };
+  const walls = (r, x0, size, high, id, floor = TOP) => { for (let x = 0; x <= size; x++) for (let z = 0; z <= size; z++) if (x % size === 0 || z % size === 0) for (let y = 0; y < high; y++) r.world.set(x0 + x, floor + y, z - 2, id); };
+  const bars = (r, x) => { for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) r.world.set(x + dx, TOP, dz, BARS_ID); };
+  const r = rig(); r.noMore(); r.game.settings.monsterSafe = true; for (let z = -4; z <= 4; z++) r.world.set(5, FLOOR, z, CAGE_ID);
+  r.game.settings.monsterSafe = false; const caged = r.put('boggart', 9); assert(r.run(15, () => caged.mood === MOOD.caged), 'caged'); r.game.settings.monsterSafe = true;
+  walls(r, 20, 5, 2, B.STONE); const jailed = r.put('pudding', 22.5); // a home-made jail
+  for (let x = 30; x < 33; x++) for (let z = -1; z < 2; z++) for (let y = 0; y < 3; y++) r.world.set(x, FLOOR - y, z, B.AIR);
+  const pit = r.put('ghost', 31.5); pit.pos.y = FLOOR - 2; // a pit
+  walls(r, -20, 5, 1, B.STONE); const loose = r.put('skeleton', -17.5); // low walls hold nothing
+  walls(r, -30, 5, 2, B.STONE); for (const y of [0, 1]) r.world.set(-25, TOP + y, 0, DOOR_CLOSED_ID); const doored = r.put('turnip', -27.5);
+  r.run(2); r.game.sleep.night = false; r.run(20);
+  assert.deepEqual(r.monsters.own, [caged, jailed, pit], 'only the caught ones are left'); assert(!loose.rig && !doored.rig);
+  assert(r.monsters.own.every(m => m.mood === MOOD.caged));
+  r.player.pos.x = 300; r.run(3); assert.equal(r.monsters.own.length, 3, 'they wait while their catcher is away'); r.player.pos.x = .5; r.run(1);
+
+  const back = rig({ night: false }); back.noMore(); back.game.settings.monsterSafe = true; back.world.applyEdits([...r.world.overrides.cells()]); back.run(20);
+  assert.deepEqual(back.monsters.own.map(m => m.kind), [caged, jailed, pit].map(m => m.kind), 'back after closing the page');
+  back.monsters.clear(); back.run(5); assert.equal(back.monsters.own.length, 3, 'back after reconnecting');
+  const b = back.monsters.own[0]; back.world.set(Math.floor(b.pos.x) + 1, TOP, Math.floor(b.pos.z), B.AIR); back.run(12);
+  assert.equal(back.monsters.own.length, 2, 'broken out by day: it runs away and hides');
+  back.monsters.clear(); back.game.connection.epoch = 2; back.run(2); assert.equal(back.monsters.own.length, 0, 'a fresh moor has none'); stored.clear();
+
+  const full = rig(); full.game.settings.monsterSafe = true; full.noMore();
+  for (let i = 0; i < 12; i++) { bars(full, 10 + i * 3); full.put('boggart', 10.5 + i * 3); }
+  full.run(2); full.monsters.wait = 0; full.run(90);
+  assert(full.monsters.own.filter(m => !m.held).length >= 3, 'a full jail does not stop new ones coming');
+  assert.equal(full.monsters.own.filter(m => m.held).length, 12); assert(full.shared.every(s => s.rows.length <= MAX_ROWS));
+  delete globalThis.localStorage;
+}
+
 { // The other player sees them, and silence or nonsense removes or ignores them.
   const a = rig(), b = rig(); a.noMore(); b.noMore(); a.game.settings.monsterSafe = true;
   const m = a.put('ghost', 9); a.run(1); const news = a.shared.at(-1); assert.equal(news.safe, true); assert.deepEqual(news.rows[0].slice(0, 2), [m.n, m.kind]); assert.equal(monsterRow(m).length, 7);
@@ -172,4 +203,4 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   c.receive({ type: 'monsters', epoch: 1, pid: 'ax', safe: true, rows: [] }); c.receive({ type: 'monsters', epoch: 2, pid: 'ax', safe: true, rows: [] }); assert.equal(got.length, 1);
   c.dispose();
 }
-console.log('Free-play monsters: PASS (spawning, chasing, hearts, opting out, doors and walls, folk, weapons, traps, sharing, dawn).');
+console.log('Free-play monsters: PASS (spawning, chasing, hearts, opting out, doors and walls, folk, weapons, traps, sharing, dawn, staying caught).');

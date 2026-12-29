@@ -114,7 +114,8 @@ because released clients close the connection on message types they do not know.
 
 ## Night monsters
 
-Monsters are never saved. Each browser runs the ones near its own player and sends
+The server never saves monsters. The browser that caught one in a cage, pit or jail keeps it in
+its own storage, tied to the epoch, so it is shown to others while that player is online. Each browser runs the ones near its own player and sends
 `{type:"monsters",epoch,safe,rows:[[n,kind,x,y,z,yaw,mood]]}` about five times a second, with
 at most 8 rows. `n` numbers a monster within its owner, `kind` is 0–5 and `mood` 0–5 as in
 `src/freeplay/monster-kinds.js`. `safe` says monsters must not chase this player. The server

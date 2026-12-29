@@ -1,5 +1,6 @@
 // Night monsters. Each browser spawns and runs a few near its own player and shows the ones
-// the other browsers run (deploy/free-play/PROTOCOL.md, "Night monsters"). Nothing is saved.
+// the other browsers run (deploy/free-play/PROTOCOL.md, "Night monsters"). Only caught ones are
+// kept, by the browser that caught them (monster-cage.js).
 import * as THREE from 'three';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { bombById } from './catalogue.js';
@@ -8,6 +9,7 @@ import { SPRING_ID, STICKY_ID, CAGE_ID, TRICK_FLOOR_ID } from './trap-blocks.js'
 import { MONSTERS, MOOD, VANISH, attackOf, monsterRow, validMonsters } from './monster-kinds.js';
 import { MonsterModels } from './monster-models.js';
 import { MonsterVictim } from './monster-player.js';
+import { CaughtStore, MAX_KEPT, rowsToShare } from './monster-cage.js';
 import { TOO_FAR, flingMonster, frighten, hurtMonster, scareFolk, spawnSpot, stepMonster } from './monster-brain.js';
 
 const CAP = { plain: 4, fine: 6 }, SILENT = 3, SEND = .2, HEARTBEAT = 1;
@@ -18,7 +20,7 @@ export class FreeplayMonsters {
     this.game = game; this.models = new MonsterModels(); this.victim = new MonsterVictim(game);
     this.group = new THREE.Group(); this.group.name = 'freeplay-monsters'; game.scene.add(this.group);
     this.own = []; this.others = new Map(); this.clock = 0; this.next = 1; this.wait = 5; this.sendIn = 0; this.folkIn = 0; this.lastSent = '';
-    this.moan = 6;
+    this.moan = 6; this.caught = new CaughtStore(game.connection.auth?.acct); this.restored = false;
   }
 
   get list() { const all = [...this.own]; for (const o of this.others.values()) all.push(...o.monsters.values()); return all; }
@@ -38,6 +40,14 @@ export class FreeplayMonsters {
     this.own.push(m); this.puff(m, 10); return m;
   }
 
+  // Put back whatever this player had caught before closing the page or reconnecting.
+  restore() {
+    this.restored = true;
+    for (const [kind, x, y, z, yaw, health] of this.caught.load(this.game.connection.epoch)) {
+      Object.assign(this.add(kind, { x, y, z }), { yaw, health, held: true, mood: MOOD.caged });
+    }
+  }
+
   puff(m, count) { this.game.activeBlocks.traps.puff(m.pos.x, m.pos.y + .4, m.pos.z, MONSTERS[m.kind].puff, count, 2.4); }
 
   spawn(dt) {
@@ -46,10 +56,10 @@ export class FreeplayMonsters {
     this.wait = 3;
     if (g.battle?.me || g.sleep.abed) return;
     // Two players side by side share one crowd rather than getting double.
-    if (this.list.filter(m => Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < TOO_FAR).length >= CAP[g.settings.plain ? 'plain' : 'fine']) return;
+    if (this.list.filter(m => m.mood !== MOOD.caged && Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < TOO_FAR).length >= CAP[g.settings.plain ? 'plain' : 'fine']) return;
     const spot = spawnSpot(g.world, p);
     if (!spot) return;
-    if (!this.own.length) g.ui.message('👻 Something spooky is creeping about…');
+    if (!this.own.some(m => !m.held)) g.ui.message('👻 Something spooky is creeping about…');
     // Work through every kind in turn, from a random start, so each night has a mixture.
     this.turn = ((this.turn ?? Math.floor(Math.random() * MONSTERS.length)) + 1) % MONSTERS.length;
     this.add(this.turn, spot); this.wait = 7;
@@ -67,17 +77,22 @@ export class FreeplayMonsters {
   update(dt) {
     const g = this.game; this.clock += dt;
     if (g.ready && !g.applying) {
+      if (!this.restored) this.restore();
       const night = g.sleep.night, p = g.player.pos;
+      let kept = 0;
       if (night) this.spawn(dt); else this.wait = 5;
       const targets = this.own.length ? this.targets() : [];
       this.own = this.own.filter(m => {
+        const near = Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < TOO_FAR;
+        // Nobody is there to see it, so a caught one simply waits.
+        if (m.held && ++kept <= MAX_KEPT && !(near && g.world.isLoaded(m.pos.x, m.pos.z)) && m.mood < MOOD.hiding) return true;
         if (!night || g.battle?.me) frighten(m);
-        const stays = stepMonster(g, m, dt, targets) && Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < TOO_FAR;
+        const stays = stepMonster(g, m, dt, targets) && near;
         if (!stays) this.gone(m);
         return stays;
       });
       if ((this.folkIn -= dt) <= 0) { this.folkIn = .4; scareFolk(g, this.list, this.clock); }
-      this.share(dt);
+      this.caught.save(g.connection.epoch, this.own, dt); this.share(dt);
     }
     this.follow(dt);
     const all = this.list;
@@ -88,7 +103,7 @@ export class FreeplayMonsters {
   share(dt) {
     if ((this.sendIn -= dt) > 0) return;
     this.sendIn = SEND;
-    const c = this.game.connection, safe = this.victim.safe(), rows = this.own.map(monsterRow);
+    const c = this.game.connection, safe = this.victim.safe(), rows = rowsToShare(this.own, [this.game.player.pos, ...this.game.peers.locations()]).map(monsterRow);
     // Keep saying hello when nothing moves: the server only tells us about others if we do.
     const news = JSON.stringify([safe, rows, c.epoch]);
     if (news === this.lastSent && this.clock - this.sentAt < HEARTBEAT) return;
@@ -194,6 +209,7 @@ export class FreeplayMonsters {
   }
 
   clear() {
+    this.restored = false;
     for (const m of this.list) this.gone(m);
     this.own = []; this.others.clear(); this.wait = 5; this.victim.clear();
   }
