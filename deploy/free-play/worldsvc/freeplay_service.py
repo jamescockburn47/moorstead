@@ -14,6 +14,7 @@ from freeplay_stream import Peer, bounded_delivery, send_operation, send_snapsho
 from freeplay_vehicle_control import COMMANDS, VehicleControl
 from freeplay_battle_service import COMMANDS as BATTLE_COMMANDS, BattleService
 from freeplay_reset_vote import ResetVote
+from freeplay_clock import DayClock
 
 log = logging.getLogger("moorstead.freeplay")
 IDENTITY = re.compile(r"a[a-z0-9-]{1,39}\Z")
@@ -28,6 +29,7 @@ class Hub:
         self.control = VehicleControl(self)
         self.battle = BattleService(self, battlefield or store.path.with_name("battlefield.json"))
         self.reset_vote = ResetVote(self)
+        self.clock = DayClock(self, store.path.with_name("clock.json"))
 
     def session(self, pid, token):
         ok, session, _ = self.authenticate(ROOM, pid, "", token)
@@ -54,6 +56,7 @@ class Hub:
                 await self.notice(self.reset_vote.state())
             await self.battle.disconnect(peer)
             await self.notice({"type": "leave", "pid": peer.pid})
+            await self.clock.left(peer.pid)
 
     async def command(self, peer, value):
         async with self.lock:
@@ -125,7 +128,7 @@ class Hub:
             try:
                 now = time.monotonic()
                 if value == {"type": "ping"}:
-                    await peer.send({"type": "pong"})
+                    await peer.send(self.clock.pong())
                 elif value.get("type") == "pos":
                     position = validate_position(value, self.epoch)
                     if now - peer.last_position < 0.08:
@@ -136,6 +139,8 @@ class Hub:
                     peer.position = position
                     await self.notice({"type": "pos", "pid": peer.pid, "name": peer.name,
                                        "epoch": value["epoch"], **position}, skip=peer)
+                elif value.get("type") == "sleep":
+                    await self.clock.handle(peer, value)
                 elif isinstance(value.get("type"), str) and value["type"] in COMMANDS:
                     await self.control.handle(peer, value)
                 elif isinstance(value.get("type"), str) and value["type"] in BATTLE_COMMANDS:
@@ -177,12 +182,13 @@ class Hub:
                 elif len(self.peers) >= MAX_PLAYERS:
                     raise Refused("full", "This world is full. Try again shortly.")
                 self.peers[pid] = peer
+                self.clock.sleeping.pop(pid, None)
                 self.battle.reconnect(peer)
                 if self.reset_vote.clear():
                     await self.notice(self.reset_vote.state(), skip=peer)
                 players = [{"pid": other.pid, "name": other.name, **other.position}
                            for other in self.peers.values() if other is not peer and other.position]
-                if not await bounded_delivery(peer, lambda: send_snapshot(peer, self.store, players, self.control.pilots()), timeout=120):
+                if not await bounded_delivery(peer, lambda: send_snapshot(peer, self.store, players, self.control.pilots(), self.clock.total()), timeout=120):
                     return
                 await self.battle.initial(peer)
                 await self.notice({"type": "join", "pid": peer.pid, "name": peer.name}, skip=peer)

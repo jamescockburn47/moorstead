@@ -84,7 +84,7 @@ export class FreeplayNpcChat {
     const spec = npcRoleById(role);
     const name = member.name || spec?.name || 'Villager';
     const speaker = playerName || 'Visitor';
-    const clock = this.game.population?.clock || 0;
+    const clock = this.game.population?.villageClock || 0;
     const wasGrumpy = member.mood === 'grumpy';
     const cls = classifyPlayerMessage(message);
     this._applyReaction(member, cls);
@@ -169,7 +169,7 @@ export class FreeplayNpcChat {
           const r1 = await talkGeneric(
             { name: nameA, role: a.role, village: 'our town', mood: clash ? 'grumpy' : 'cheerful' },
             `You meet ${nameB} on the street.`, null,
-            `You are ${nameA} (${profileSummary(a, this.game.population?.clock)}). Meeting ${nameB}. ${tone} No asterisks.`
+            `You are ${nameA} (${profileSummary(a, this.game.population?.villageClock)}). Meeting ${nameB}. ${tone} No asterisks.`
           );
           lineA = r1?.reply?.trim() || '';
         } catch { this.brainFailedUntil = Date.now() + 20000; }
@@ -189,7 +189,7 @@ export class FreeplayNpcChat {
           const r2 = await talkGeneric(
             { name: nameB, role: b.role, village: 'our town', mood: clash ? 'cheeky' : 'cheerful' },
             lineA, null,
-            `You are ${nameB} (${profileSummary(b, this.game.population?.clock)}). ${nameA} just said: "${lineA}". ${tone} No asterisks.`
+            `You are ${nameB} (${profileSummary(b, this.game.population?.villageClock)}). ${nameA} just said: "${lineA}". ${tone} No asterisks.`
           );
           lineB = r2?.reply?.trim() || '';
         } catch { this.brainFailedUntil = Date.now() + 20000; }

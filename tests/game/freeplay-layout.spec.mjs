@@ -85,7 +85,7 @@ test('freeplay touch controls remain reachable with the three-row build actions'
     ui.select({ type: 'build', shape: 'base', block: 200, rotation: 0 });
     const locator = document.createElement('button'); locator.className = 'fp-locator';
     locator.innerHTML = '<span class="fp-locator-arrow">↗</span><span>James · 1,234 blocks north-east</span>';
-    ui.hud.append(locator); window.layoutUI = ui;
+    ui.hud.append(locator); ui.sleep.hidden = false; window.layoutUI = ui;
   });
   const blockedButtons = () => page.locator('.fp-hud button').evaluateAll(buttons => buttons.flatMap(button => {
       const r = button.getBoundingClientRect();

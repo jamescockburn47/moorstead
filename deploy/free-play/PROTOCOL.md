@@ -98,7 +98,19 @@ Positions are independent and may interleave frames:
 `{type:"pos",epoch,x,y,z,yaw}`. The server validates finite bounded values, exact
 epoch and a maximum broadcast frequency of 12.5 Hz. Server messages add `pid,name`;
 join/leave notices identify a peer. Positions are never persisted. y may range
-1–192 for flight; yaw is within ±2π. `{type:"ping"}` receives `{type:"pong"}`.
+1–192 for flight; yaw is within ±2π. `{type:"ping"}` receives `{type:"pong",clock}`.
+
+## Day, night and sleep
+
+A day lasts 1,200 seconds. `clock` (in `init` and every `pong`) is a number of days:
+its fraction is the time of day, 0 being midnight. Night is before 0.18 or from 0.82.
+The server owns the clock; `clock.json` beside the world database keeps its offset.
+
+`{type:"sleep",sleeping:true|false}` casts or withdraws a vote to sleep, at night only.
+Each change is broadcast as `{type:"pong",clock,sleepers:[pid],players}`. When more than
+half the connected players are in bed the clock moves forward to 0.27 and the broadcast
+adds `woke:true`. Leaving withdraws a vote. These travel inside `pong`, not a new type,
+because released clients close the connection on message types they do not know.
 
 ## Vehicles
 

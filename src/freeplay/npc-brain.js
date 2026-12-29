@@ -5,6 +5,7 @@ import { mulberry32, strSeed } from '../noise.js';
 import { CONVEYOR_ID } from './conveyor.js';
 import { safeSurface } from './population-ground.js';
 import { npcRoleById } from './npc-catalogue.js';
+import { DAY_SECONDS, NIGHT_ENDS } from './day-clock.js';
 import { analyzePersonality } from './npc-profile.js';
 import { applyNpcExpression } from './npc-expressions.js';
 import { resolveHighlightRoutineGoal, advanceRouteGoal, recoverStuckRoute } from './npc-routes.js';
@@ -13,13 +14,16 @@ export { stepPenSpawners } from './npc-pen-spawner.js';
 export { resolveHighlightRoutineGoal, advanceRouteGoal, recoverStuckRoute };
 
 export const DAY_PERIODS = Object.freeze(['morning', 'midday', 'afternoon', 'evening']);
-const PERIOD_SECONDS = 75;
+// Seconds after dawn at which midday, afternoon and evening begin; evening lasts all night.
+const PERIOD_STARTS = [0, 324, 480, 648];
+// Village seconds run from dawn, so folk start a new day (and outfit) in the morning.
+export const villageClock = total => (total - NIGHT_ENDS) * DAY_SECONDS;
 
 export function villageTime(clock) {
-  const totalPeriods = Math.floor(Math.max(0, clock) / PERIOD_SECONDS);
+  const seconds = Math.max(0, clock || 0), into = seconds % DAY_SECONDS;
   return {
-    day: Math.floor(totalPeriods / 4) + 1,
-    period: DAY_PERIODS[totalPeriods % 4],
+    day: Math.floor(seconds / DAY_SECONDS) + 1,
+    period: DAY_PERIODS[PERIOD_STARTS.findLastIndex(start => into >= start)],
   };
 }
 
@@ -91,7 +95,7 @@ export function pickSmartGoal(pop, m) {
   if (m.animal || !profile) return null;
 
   const traits = analyzePersonality(profile.personality);
-  const vt = villageTime(pop.clock);
+  const vt = villageTime(pop.villageClock ?? pop.clock);
   const routineText = profile.routines?.[vt.period] || '';
 
   // Prioritize explicitly highlighted routes/places named in the villager's routine
@@ -210,8 +214,8 @@ export function stepBabyBehavior(pop, m, dt) {
 }
 
 export function stepDailyOutfits(pop) {
-  const { day } = villageTime(pop.clock);
-  if (day <= (pop._lastOutfitDay || 1)) return;
+  const { day } = villageTime(pop.villageClock ?? pop.clock);
+  if (day <= (pop._lastOutfitDay ??= day)) return;
   pop._lastOutfitDay = day;
   for (const m of pop.custom.values()) {
     if (!m.rig || m.animal || m.spawner || m.profile?.ageGroup === 'baby') continue;

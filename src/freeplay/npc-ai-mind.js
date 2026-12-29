@@ -85,7 +85,7 @@ export class FreeplayNpcAiMind {
     const env = senseNpcEnvironment(g.world, member, pop.allMembers(), playerPos, g.highlighter?.all?.() || []);
     if (!env.options.length) return false;
 
-    const vt = villageTime(pop.clock || 0);
+    const vt = villageTime(pop.villageClock ?? pop.clock);
     const p = member.profile || {};
     const routine = p.routines?.[vt.period] ? `${vt.period}: ${p.routines[vt.period]}` : `${vt.period}: free time`;
     const payload = {

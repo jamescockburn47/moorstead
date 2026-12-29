@@ -9,7 +9,10 @@ export class FreeplayInput {
     const listen=(target,type,fn,extra={})=>target.addEventListener(type,fn,{...options,...extra});
     listen(window,'keydown',e=>{
       if(e.code==='KeyM'&&!e.repeat&&!isTypingTarget(e.target)){
-        e.preventDefault();if(game.ui.panel.open)game.ui.panel.close();else game.ui.open('map');return;
+        e.preventDefault();if(game.sleep?.abed)return;if(game.ui.panel.open)game.ui.panel.close();else game.ui.open('map');return;
+      }
+      if((e.code==='KeyN'||e.code==='Escape'&&game.sleep?.abed)&&!e.repeat&&!isTypingTarget(e.target)&&!game.ui.panel.open){
+        e.preventDefault();game.sleep?.toggle();return;
       }
       if (this.paused || isTypingTarget(e.target)) return;
       if (['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();

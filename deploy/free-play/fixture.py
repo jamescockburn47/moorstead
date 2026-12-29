@@ -36,6 +36,13 @@ def fixture_app(data, battlefield=None):
         sessions[token] = session
         return {"ok": True, "edition": "freeplay", "token": token, **session}
 
+    @app.post("/clock")
+    async def clock(req: Request):
+        # Browser tests cannot wait twenty minutes for nightfall.
+        hub.clock.skip_to(float((await req.json())["time"]))
+        await hub.notice(hub.clock.pong())
+        return {"clock": hub.clock.total()}
+
     hub = mount_freeplay(app, authenticate, lambda pid, name: False, Path(data), battlefield)
     app.state.freeplay_hub = hub
     app.state.sessions = sessions
