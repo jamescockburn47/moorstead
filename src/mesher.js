@@ -989,6 +989,16 @@ export function buildChunkMeshes(world, chunk) {
               q = [[lx, y, lz + oz, 0, 0], [lx + 1, y, lz + oz, 1, 0], [lx, y + 1, lz + oz, 0, 1], [lx + 1, y + 1, lz + oz, 1, 1]];
             }
             cutout.quad(q, [0, 1, 0], [u0, v0, u1, v1], [3, 3, 3, 3], 0.92, exp, 0, null, null, null, 0, 0, 0, cl);
+          } else if (def.plate) {
+            // Free Play pressure plate: a thin inset slab lying on the block below.
+            const cl = hasLampField ? lampAt(lx, y, lz) : 0;
+            const a = 0.0625, b = 0.9375, h = 0.125;
+            for (let f = 0; f < FACES.length; f++) {
+              if (f === 2) continue; // underside is never seen
+              const { dir, corners } = FACES[f];
+              cutout.quad(corners.map(c => [lx + (c[0] ? b : a), y + (c[1] ? h : 0), lz + (c[2] ? b : a), c[3], c[4]]),
+                dir, uvr, _fullAo, FACE_LIGHT[f], 0, 0, null, null, null, 0, 0, 0, cl);
+            }
           } else if (id === B.TORCH || id === B.SIGNPOST || id === B.HOME_FLAG) {
             // structural cutouts stay centred + upright (a torch/signpost/flag shouldn't lean)
             const cl = hasLampField ? lampAt(lx, y, lz) : 0;

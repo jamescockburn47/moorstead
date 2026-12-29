@@ -28,6 +28,16 @@ Each build is one shared undo action; hollow interiors clear existing blocks.
 Energy windows are solid decorative panels. Futuristic content is private to this
 edition. Content-version negotiation refuses older clients before they receive it.
 
+Build → Traps holds the trap blocks (IDs 230–236, `trap-blocks.js` for data and art,
+`traps.js` for behaviour). A pressure plate sets off whatever touches it below or
+beside it: TNT, a fuse line, fireworks or any trap. It works bare or hidden under one
+block, so TNT + plate + block in a hole is a buried mine. The trick floor, spring,
+sticky, cage and sheep traps also work when stepped on directly. Only a player arriving
+on a new spot sets a trap off, so building never does. Each browser springs its own
+player's traps; terrain changes, blasts and sheep go through the ordinary server
+commands. Villagers do not set traps off, and traps do not shove players in battle.
+A server that predates IDs 230–236 refuses them, so update the server before the client.
+
 Undo removes the latest shared terrain action, whichever player made it. The
 in-world **Full reset** button clears builds, craters, vehicles and armies only
 after both players approve. Exactly two distinct accounts must be online; each
@@ -57,6 +67,7 @@ checks never use the boys' production accounts or modify their live world.
 | `runtime`, `input`, `actions`, `ui`, `style` | Creative play, bounded update work and accessible controls |
 | `world`, `terrain-overrides` | Chunked persistent overrides, explicit air, baseline restoration |
 | `scenery*`, `peers` | Destructible procedural overlays, damaged railway behavior and other players |
+| `active-blocks`, `sandbox-blocks`, `fuse-block`, `lift-block`, `conveyor*`, `trap-blocks`, `traps` | Special blocks: art, triggers and movement |
 | `catalogue`, `effects`, `explosion-audio`, `population*` | Five server-defined blast levels and bounded procedural spectacle |
 
 Server authority determines all edited cells, ordering, history and reset epochs.

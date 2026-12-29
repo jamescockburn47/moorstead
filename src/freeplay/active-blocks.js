@@ -9,6 +9,7 @@ import {
 import { ConveyorBlockRiders } from './conveyor-riders.js';
 import { LIFT_ID, stepPlayerOnLift } from './lift-block.js';
 import { FUSE_ID, FusePulseController } from './fuse-block.js';
+import { TrapController } from './traps.js';
 export { LIFT_ID, FUSE_ID };
 
 const MAX_PARTS = 220;
@@ -42,6 +43,7 @@ export class ActiveBlocksController {
     this.onLift = false;
     this.blockRiders = new ConveyorBlockRiders(game, this);
     this.fuses = new FusePulseController(this);
+    this.traps = new TrapController(this);
   }
 
   _beep(f0, f1, dur = 0.16, vol = 0.12, type = 'sine') {
@@ -95,13 +97,14 @@ export class ActiveBlocksController {
   tryLaunchBlock(x, y, z, id, lookDir = null) { return this.blockRiders.tryLaunch(x, y, z, id, lookDir); }
   collectWokenBlocks(x, y, z) { return this.blockRiders.collectWokenBlocks(x, y, z); }
   spawnBlockRider(x, y, z, id, dir) { return this.blockRiders.spawn(x, y, z, id, dir); }
-  clearRiders() { this.blockRiders.clear(); this.fuses.clear(); this._playerBeltDir = null; this._playerBeltGrace = 0; }
+  clearRiders() { this.blockRiders.clear(); this.fuses.clear(); this.traps.clear(); this._playerBeltDir = null; this._playerBeltGrace = 0; }
 
   // Run BEFORE Player.update so conveyor belts, speed tracks, and ice rinks feed directly into
   // Player.update's wish-velocity & friction instead of fighting post-move ground damping.
   beforePlayer(dt) {
     const g = this.game, w = g.world, p = g.player;
     if (!w || !p || g.paused || !g.ready || g.vehicles?.driving) return;
+    if (this.traps.beforePlayer(dt)) return;
     const px = Math.floor(p.pos.x), py = Math.floor(p.pos.y - 0.14), pz = Math.floor(p.pos.z);
     const under = w.getBlock(px, py, pz);
     const keys = g.input?.keys || {};
@@ -183,7 +186,8 @@ export class ActiveBlocksController {
       }
     }
 
-    // 2. Step gliding conveyor block riders & lit fuse pulses
+    // 2. Step traps, gliding conveyor block riders & lit fuse pulses
+    this.traps.update(dt);
     this.blockRiders.update(dt);
     this.fuses.update(dt);
 
