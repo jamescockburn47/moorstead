@@ -35,7 +35,7 @@ export const PLAY_GUIDE = [
       'Use Undo to reverse the newest shared action. One Undo reverses a whole brush or prefab placement.'],
     facts: ['No supplies are consumed. Keep building without gathering resources.',
       'Walls and hills block shots. Leave doorways, wide routes and steps so soldiers can move.',
-      'Building a trap never sets it off. It waits for a player to step on it, and that includes you. Villagers and animals do not set traps off.',
+      'Building a trap never sets it off. It waits for a player, villager or animal to step on it, and that includes you. Villagers and animals only set off traps while a player is nearby.',
       'Shared history is limited. Undo is for recent actions, not a complete backup of every build.',
       'Battle wall damage can also appear in shared history. Ask each other before undoing.'],
     tip: 'A high flag is still capturable from below. Build defences around its ground zone instead of relying on height.' },

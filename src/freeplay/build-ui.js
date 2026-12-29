@@ -68,7 +68,7 @@ export function renderBuildCatalogue(ui, parent) {
   const label = el('label', '', 'Find a block', parent);
   const search = el('input', '', null, label);
   search.type = 'search';
-  const trapHelp = el('p', 'fp-trap-help', 'TNT trap: dig a hole, put in a TNT barrel, a Pressure plate on top, then any block to hide it. It goes off when a player stands on that block, not while you build it. The plate also sets off a Fuse, Fireworks or any trap it touches.', parent);
+  const trapHelp = el('p', 'fp-trap-help', 'TNT trap: dig a hole, put in a TNT barrel, a Pressure plate on top, then any block to hide it. It goes off when a player, villager or animal stands on that block, not while you build it. The plate also sets off a Fuse, Fireworks or any trap it touches.', parent);
   const grid = el('div', 'fp-catalogue', null, parent);
 
   const allBlocks = [
