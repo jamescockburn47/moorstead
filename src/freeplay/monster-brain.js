@@ -5,7 +5,7 @@ import { isWithinMeshedView } from '../environmentFrame.js';
 import { stepMobOnActiveBlocks } from './conveyor.js';
 import { findVoxelPath } from './npc-pathfind.js';
 import { nearbySurface, safeSurface } from './population-ground.js';
-import { BARS_ID } from './trap-blocks.js';
+import { checkHeld, shutIn } from './monster-cage.js';
 import { MONSTERS, MOOD, VANISH, canCatch } from './monster-kinds.js';
 
 export const SIGHT = 34, FOLK_SIGHT = 18, TOO_FAR = 60, REACH_UP = 5;
@@ -22,6 +22,7 @@ export function spawnSpot(world, centre, random = Math.random) {
     if (!isWithinMeshedView(world, Math.floor(x), Math.floor(z), centre, 0)) continue;
     const y = safeSurface(world, x, z), natural = world.gen?.geo?.height?.(x, z);
     if (y == null || (Number.isFinite(natural) && Math.abs(y - natural) > 2.5)) continue;
+    if (shutIn(world, { x, y, z })) continue; // it would count as caught before it had moved
     return { x, y, z };
   }
   return null;
@@ -54,11 +55,6 @@ export function flingMonster(world, m, from, reach) {
 
 export function frighten(m) { if (m.mood < MOOD.hiding) { m.fleeing ??= HIDE_AFTER * (.6 + m.seed * .4); } }
 
-function inCage(world, m) {
-  const x = Math.floor(m.pos.x), y = Math.floor(m.pos.y + .1), z = Math.floor(m.pos.z);
-  return [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([dx, dz]) => world.getBlock(x + dx, y, z + dz) === BARS_ID);
-}
-
 function flight(world, m, dt) {
   const l = m.launch; l.age += dt;
   const t = Math.min(1, l.age / l.duration);
@@ -84,12 +80,16 @@ export function stepMonster(game, m, dt, targets) {
   const { world } = game, kind = MONSTERS[m.kind], still = () => stepGroundedMob(world, m, 0, 0, dt, WALK);
   if (m.mood >= MOOD.hiding) return (m.left -= dt) > 0;
   if (!world.isLoaded(m.pos.x, m.pos.z) || m.pos.y < 1) return false;
-  if (m.fleeing != null && (m.fleeing -= dt) <= 0) { m.mood = MOOD.hiding; m.left = VANISH; m.launch = null; return true; }
+  if (!m.launch) unstick(world, m);
+  // Caught ones stay put, day or night. One stuck in a trap waits to see if it is caught.
+  const held = checkHeld(world, m, dt);
+  if (held) m.fleeing = null;
+  if (m.fleeing != null && !(m.recovery > 0) && (m.fleeing -= dt) <= 0) { m.mood = MOOD.hiding; m.left = VANISH; m.launch = null; return true; }
   if (m.launch) { flight(world, m, dt); return true; }
-  unstick(world, m);
   if (m.stun > 0) m.stun -= dt;
-  if (m.recovery > 0) { m.recovery -= dt; still(); return true; }
-  if (inCage(world, m)) { m.mood = MOOD.caged; m.path = null; still(); return true; }
+  if (m.recovery > 0) m.recovery -= dt;
+  if (held) { m.mood = MOOD.caged; m.path = m.goal = null; m.gloat = 0; still(); return true; }
+  if (m.recovery > 0) { still(); return true; }
   if (m.stun > 0) { still(); return true; }
   if (stepMobOnActiveBlocks(world, m, dt)) return true;
 

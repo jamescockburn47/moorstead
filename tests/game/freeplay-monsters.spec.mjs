@@ -61,3 +61,38 @@ test('freeplay monsters: come at night, are shared, catch, can be switched off f
     expect(errors).toEqual([]); expect(otherErrors).toEqual([]);
   } finally { await other.close(); }
 });
+
+test('freeplay monsters: one in a cage is still there in the morning and after coming back', async ({ page }, testInfo) => {
+  test.setTimeout(240000);
+  const errors = await prepare(page);
+  await setTime(page, .85); await login(page, 'Henry');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByLabel(/Monsters leave me alone/).check(); await page.getByRole('button', { name: 'Back to play' }).click();
+  // A real cage: the trap in the ground, with the bars it makes, then a boggart inside it.
+  const at = await page.evaluate(() => {
+    const { surface, edit, snapshot, prepareView } = window.moorsteadTest, p = snapshot().player;
+    const x = Math.floor(p.x) + 3, z = Math.floor(p.z) - 6, y = Math.max(...[-1, 0, 1].flatMap(i => [-1, 0, 1].map(k => surface(x + i, z + k)))) + 1;
+    const edits = [];
+    for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) {
+      edits.push([x + i, y, z + k, i || k ? 1 : 234]);
+      for (let h = 1; h <= 3; h++) edits.push([x + i, y + h, z + k, h === 3 || (i && k) || (h === 1 && (i || k)) ? 236 : 0]);
+    }
+    prepareView(x + .5, y + 2.2, z + 6, 0, -.12);
+    return { sent: edit(edits), x, y: y + 1, z };
+  });
+  expect(at.sent).toBeTruthy();
+  await expect.poll(() => page.evaluate(a => window.moorsteadTest.cell(a.x + 1, a.y, a.z), at)).toBe(236);
+  await page.evaluate(a => window.moorsteadTest.monster(0, a.x + .5, a.y, a.z + .5), at);
+  const caged = async () => (await monsters(page)).list.filter(m => m.mood === 3 && Math.hypot(m.x - at.x - .5, m.z - at.z - .5) < 1).length;
+  await expect.poll(caged, { timeout: 20000 }).toBe(1);
+  await setTime(page, .3);
+  await expect(page.locator('.fp-notice')).toContainText('running away to hide');
+  await expect.poll(async () => (await monsters(page)).list.length, { timeout: 90000 }).toBe(1);
+  await page.waitForTimeout(6000); expect(await caged()).toBe(1);
+  await page.screenshot({ path: testInfo.outputPath('morning.png') });
+  await page.reload();
+  await page.getByRole('button', { name: 'Return as Henry', exact: true }).click();
+  await expect.poll(async () => (await state(page))?.ready, { timeout: 45000 }).toBe(true);
+  await expect.poll(caged, { timeout: 20000 }).toBe(1);
+  expect(errors).toEqual([]);
+});

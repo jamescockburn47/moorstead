@@ -95,5 +95,6 @@ if(PLAYTEST){
     },
     target:()=>game?.actions.target()||null,
     monster:(kind,x,y,z)=>{const m=game.monsters.add(kind,{x,y,z});m.yaw=0;m.recovery=2;},
+    edit:edits=>game.send('edit',{edits}),
   };
 }
