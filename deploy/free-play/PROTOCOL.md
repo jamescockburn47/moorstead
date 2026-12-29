@@ -27,7 +27,7 @@ fields are refused, including room/radius/damage/privilege fields.
 | `edit` | `edits`: 1–104 unique `[x,y,z,id]`, id 0–62 or 200–208; no null |
 | `blast` | `bomb`: grenade/dynamite/demolition/mega/atom; `center:[x,y,z]` |
 | `weapon` | `weapon`: plasma/rocket/gravity/machinegun/sheep; `center:[x,y,z]`; sheep also requires `origin:[x,y,z]` |
-| `build` | `shape`: line/wall/floor/box/base/tower/bridge/trench/bunker/barricade/watchpost; `origin:[x,y,z]`; `rotation`: 0–3; `block`: 1–102 or 200–208; `size`: 3/5/7 required only for line/wall/floor/box, forbidden for prefabs |
+| `build` | `shape`: line/wall/floor/box/base/tower/bridge/trench/bunker/barricade/watchpost; `origin:[x,y,z]`; `rotation`: 0–3; `block`: 1–62, 200–208 or 210–236 (230–236 are traps); `size`: 3/5/7 required only for line/wall/floor/box, forbidden for prefabs |
 | `vehicle-convert` | `core:[x,y,z]`, `from:[x,y,z]`, `to:[x,y,z]`, `mode`: car/plane/submarine |
 | `vehicle-edit` | `vehicleId`: the 32-character server-issued lowercase hex id |
 | `undo` | none; latest retained shared terrain action |

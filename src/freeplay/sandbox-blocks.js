@@ -1,8 +1,9 @@
-// Free Play expanded sandbox materials (IDs 210..225, atlas tiles 130..145):
+// Free Play expanded sandbox materials (IDs 210..236, atlas tiles 130..156; traps live in trap-blocks.js):
 // Active/dynamic blocks (lava, bouncy slime, speed boost, TNT, jump geyser, ice rink, conveyor, fireworks)
 // plus Viking Age (900 AD) & treasure/volcanic materials. Leaves FUTURE_BLOCKS (200..208) untouched.
 import { BLOCKS } from '../defs.js';
 import { ATLAS_TILES, tileUV } from '../textures.js';
+import { TRAP_BLOCKS, paintTrapTile } from './trap-blocks.js';
 
 export const SANDBOX_BLOCKS = Object.freeze([
   { id: 210, tile: 130, name: 'Molten lava', cat: 'active', light: true, description: 'Glowing lava! Emits embers and launches you skyward with a fiery whoosh.' },
@@ -25,6 +26,7 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
   { id: 228, tile: 148, name: 'Lift block', cat: 'active', light: true, description: 'Active vertical lift! Place up to 6 blocks (2×3). Stand on it: hold Space = UP, hold Shift = DOWN, release to hold your floor!' },
   { id: 229, tile: 149, name: 'Fuse block', cat: 'active', light: true, description: 'Detonator fuse! Aim and press E to send a glowing spark pulse along connected fuse blocks and set off TNT barrels.' },
+  ...TRAP_BLOCKS,
 ].map(Object.freeze));
 
 export const DOOR_CLOSED_ID = 226;
@@ -41,6 +43,7 @@ export function registerSandboxBlocks() {
     BLOCKS[row.id] = Object.freeze({
       name: row.name, kind: row.kind || 'solid', hard: 0.4, tool: row.door ? 'axe' : 'pick', drop: row.door ? DOOR_CLOSED_ID : row.id,
       ...(row.light ? { light: true } : {}),
+      ...(row.plate ? { plate: true } : {}),
       ...(row.door ? { door: true, doorOpen: !!row.doorOpen } : {}),
       tex: Object.freeze({ t: row.tile, s: row.tile, b: row.tile }),
       freeplaySandbox: true,
@@ -63,6 +66,7 @@ export function sandboxTilePixels(id) {
     rect(ins, ins, w, 1, hex); rect(ins, 15 - ins, w, 1, hex);
     rect(ins, ins, 1, w, hex); rect(15 - ins, ins, 1, w, hex);
   };
+  if (paintTrapTile(id, { rect, dot, frame })) return px;
   if (id === 210) { // Molten lava
     rect(0, 0, 16, 16, 0xd93a0b);
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {

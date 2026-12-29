@@ -23,7 +23,7 @@ const cellKey = (x, y, z) => `${x},${y},${z}`;
 
 export function isConveyableBlock(id) {
   if (!Number.isInteger(id) || id <= 0) return false;
-  if (id === CONVEYOR_ID || id === B.WATER || id === B.BOG || id === B.HOME_FLAG || id === 206) return false;
+  if (id === CONVEYOR_ID || id === B.WATER || id === B.BOG || id === B.HOME_FLAG || id === 206 || BLOCKS[id]?.plate) return false;
   return !!BLOCKS[id]?.tex;
 }
 

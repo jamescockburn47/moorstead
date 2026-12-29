@@ -3,6 +3,7 @@ import { BLOCK_CATALOGUE } from './catalogue.js';
 import { getIconURL } from '../textures.js';
 import { FUTURE_BLOCKS, getFutureIconURL } from './future-blocks.js';
 import { SANDBOX_BLOCKS, getSandboxIconURL } from './sandbox-blocks.js';
+import { TRAP_PARTS } from './trap-blocks.js';
 import { getHighlighterIconURL } from './highlighter.js';
 import { BUILD_SHAPES, BRUSH_SIZES } from './build-shapes.js';
 
@@ -24,6 +25,7 @@ function btn(parent, text, action, className = '') {
 const CATS = [
   { id: 'all', label: 'All' },
   { id: 'active', label: 'Active & Lava' },
+  { id: 'traps', label: 'Traps' },
   { id: 'viking', label: 'Viking & Treasure' },
   { id: 'future', label: 'Sci-Fi & War' },
   { id: 'classic', label: '1900 Classic' },
@@ -66,20 +68,22 @@ export function renderBuildCatalogue(ui, parent) {
   const label = el('label', '', 'Find a block', parent);
   const search = el('input', '', null, label);
   search.type = 'search';
+  const trapHelp = el('p', 'fp-trap-help', 'TNT trap: dig a hole, put in a TNT barrel, a Pressure plate on top, then any block to hide it. It goes off when a player stands on that block, not while you build it. The plate also sets off a Fuse, Fireworks or any trap it touches.', parent);
   const grid = el('div', 'fp-catalogue', null, parent);
 
   const allBlocks = [
     { id: 'highlighter', name: 'Highlighter', cat: 'active', group: 'active', highlighter: true, description: 'Highlight & label areas (like a sauna) block-by-block so villagers can find them. Never places a block!' },
-    ...SANDBOX_BLOCKS.filter(b => !b.hidden).map(b => ({ ...b, group: b.cat === 'active' ? 'active' : 'viking' })),
+    ...SANDBOX_BLOCKS.filter(b => !b.hidden).map(b => ({ ...b, group: b.cat === 'trap' ? 'traps' : b.cat === 'active' ? 'active' : 'viking' })),
     ...FUTURE_BLOCKS.filter(b => b.id !== 206).map(b => ({ ...b, group: 'future' })),
     ...BLOCK_CATALOGUE.map(b => ({ ...b, group: 'classic' })),
   ];
 
   const draw = () => {
     grid.replaceChildren();
+    trapHelp.hidden = cat !== 'traps';
     const q = search.value.trim().toLowerCase();
     for (const block of allBlocks) {
-      if (cat !== 'all' && block.group !== cat) continue;
+      if (cat !== 'all' && block.group !== cat && !(cat === 'traps' && TRAP_PARTS.includes(block.id))) continue;
       if (q && !block.name.toLowerCase().includes(q) && !(block.description || '').toLowerCase().includes(q)) continue;
       const b = btn(grid, '', () => ui.select(
         block.highlighter ? { type: 'highlighter', id: 'highlighter' }
