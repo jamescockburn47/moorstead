@@ -30,6 +30,7 @@ Whenever implementing or fixing any shared gameplay, visual, or physics mechanic
 - **Multiplayer Kid Safety:** `bairns` accounts map ONLY to `bairns` and `bairns-viking` (`isChildrensWorld()` stays `true`). Adult accounts use `moor` and `moor-viking`. Free Play (`family-freeplay`) remains strictly isolated on `/freeplay/ws`.
 
 ## Key Codebase Invariants
+- **One look for every world:** Tone mapping, sun shadows, bloom, sun shafts, colour grade, sky depth and the frame-time governor live in `src/fineStack.js`. `Game` (`src/main.js`) and `FreeplayLook` (`src/freeplay/look.js`) both extend it. Never copy that code into one world.
 - **Terrain Shader Budget:** `verify-graphics.mjs` enforces strictly 3 terrain shader programs (2 `customProgramCacheKey` values in `src/mesher.js`). Keep Plain quality fallback clean and fast.
 - **Pinned strings/constants:** `verify-graphics.mjs` and `verify-lighthouse.mjs` assert constants in `src/sky.js` (`STREAM_RADIUS`, `FOG_FAR_MAX`, `FOG_KNEE`, `fogBand`) and calls in `src/main.js` (`setWetSky(fc.r, fc.g, fc.b);`, `setValleyMist(0)`).
 - **NPC Wardrobe Budget:** `verify-npclooks.mjs` enforces `<= 4` extra outfit boxes per role in `WARDROBE` (`src/entities.js`).

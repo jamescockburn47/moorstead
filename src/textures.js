@@ -1479,12 +1479,12 @@ const HD_PAINTERS = {
     }
   },
   [TILE.MONKEY_LEAVES](p) {
-    p.hspeckle(0x162412, 0.12, 2);
+    p.hspeckle(0x26401f, 0.12, 2);
     for (let i = 0; i < 90; i++) {
       const x = (p.rng() * 56) | 0, y = (p.rng() * 56) | 0;
       const t = 0.85 + p.rng() * 0.25;
-      p.hrect(x, y, 6, 3, shade(0x243b20, t));
-      p.hrect(x + 1, y, 4, 1, shade(0x3c5c32, t));
+      p.hrect(x, y, 6, 3, shade(0x3d6334, t));
+      p.hrect(x + 1, y, 4, 1, shade(0x6b9450, t));
     }
   },
   [TILE.THATCH](p) {

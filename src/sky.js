@@ -1135,6 +1135,8 @@ export class Sky {
       // clear-night gate for t' moonlit lift below: instantaneous overcast estimate —
       // eased snowAmount stands in for snowFall (computed further down), t' same
       // stand-in main.js's glitter drive uses. Overcast nights stay properly dark.
+      // Lying snow is already bright, so it takes less of the daylight.
+      const snowF = (season && season.snowiness > 0.1) ? Math.min(1, season.snowiness) : 0;
       const greyNow = overcastGrey(this.weather, this.snowAmount, this.rainAmount);
       if (moonUp) {
         // [SOLAR] t' lamp stands where t' moon actually is (phase-lagged, ecliptic
@@ -1150,7 +1152,7 @@ export class Sky {
         // [SOLAR] real azimuth: t' day sun arcs on t' −Z (sky-south) side, low
         // an' southerly in winter, high wi' NE/NW risings in summer
         this.sun.position.set(playerPos.x + _dirQ(sol.dir[0] * 70), playerPos.y + _dirQ(Math.max(5, sunY * 85)), playerPos.z + _dirQ(sol.dir[2] * 70));
-        this.sun.intensity = (0.40 + dayness * 1.72) * (1 - this.dread * 0.35) + flashLift; // golden hoisted above ([22])
+        this.sun.intensity = (0.40 + dayness * (2.95 - snowF * 0.9)) * (1 - this.dread * 0.35) + flashLift; // golden hoisted above ([22])
         this.sun.color.setHSL(0.065 + 0.05 * (1 - golden), 0.42 + golden * 0.50, 0.72 + (1 - golden) * 0.14);
       }
       // raised ambient floor: tha can navigate by moonlight, but tha'll still want a
@@ -1160,15 +1162,14 @@ export class Sky {
       // Crisp winter snow bounce: lying snow reflects cool daylight back up so winter
       // doesn't crush to muddy grey under overcast skies.
       const snowBounce = (season && season.snowiness > 0.15) ? season.snowiness * dayness * 0.24 : 0;
-      this.ambient.intensity = (0.34 + dayness * 0.62 + snowBounce + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
+      this.ambient.intensity = (0.34 + dayness * (1.05 - snowF * 0.3) + snowBounce + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
       // Natural Lighting 2.0: directional sky zenith vs moorland ground bounce (+ subtle emerald aurora glow!)
       if (this.hemi) {
         const gGold = Math.max(0, Math.min(1, golden)) * (sunY > -0.06 ? 1 : 0);
-        const snowF = (season && season.snowiness > 0.1) ? Math.min(1, season.snowiness) : 0;
         this.hemi.color.copy(HEMI_SKY_NIGHT).lerp(HEMI_SKY_DAY, dayness).lerp(HEMI_SKY_GOLD, gGold * 0.55);
         if (this._auroraS > 0.05) this.hemi.color.lerp(HEMI_AURORA, Math.min(0.65, this._auroraS * 0.55));
         this.hemi.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayness).lerp(HEMI_GND_SNOW, snowF * (0.16 + dayness * 0.59));
-        this.hemi.intensity = (0.14 + snowF * (1 - dayness) * 0.09 + dayness * 0.24 + this._auroraS * 0.16) * (1 - this.dread * 0.35);
+        this.hemi.intensity = (0.14 + snowF * (1 - dayness) * 0.09 + dayness * (0.85 - snowF * 0.5) + this._auroraS * 0.16) * (1 - this.dread * 0.35);
       }
     } else {
       if (this.hemi) this.hemi.intensity = 0;

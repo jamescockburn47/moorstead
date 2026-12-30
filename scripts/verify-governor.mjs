@@ -1,8 +1,8 @@
 // Frame-time resolution governor check — run wi': node scripts/verify-governor.mjs
 //
 // stepGovernor is PURE (no THREE, no window, no clocks o' its own) but it lives in
-// src/main.js, which can't be imported under Node — the module boots the game at
-// top level. So this script slices the marked GOV-PURE block out of the SOURCE
+// src/fineStack.js, whose imports reach for the browser. So this script slices the
+// marked GOV-PURE block out of the SOURCE
 // TEXT, strips the `export `s, and evals it. The contract under test: a machine
 // that labours sheds quality one rung at a time (MSAA -> FXAA first, THEN pixel
 // ratio down the ladder), recovery climbs slowly and never re-arms MSAA, and the
@@ -17,10 +17,10 @@ let failed = false;
 const ok  = m => console.log('  ok    ' + m);
 const bad = m => { failed = true; console.log('  FAIL  ' + m); };
 
-const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+const mainSrc = readFileSync(new URL('../src/fineStack.js', import.meta.url), 'utf8');
 const m = mainSrc.match(/\/\/ GOV-PURE-BEGIN[^\n]*\n([\s\S]*?)\/\/ GOV-PURE-END/);
 if (!m) {
-  bad('GOV-PURE block not found in src/main.js — the sliceable markers have gone');
+  bad('GOV-PURE block not found in src/fineStack.js — the sliceable markers have gone');
   console.log('\nRESULT: FAIL');
   process.exit(1);
 }

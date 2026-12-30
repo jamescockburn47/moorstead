@@ -18,7 +18,8 @@ import { tileUV, ATLAS_TILES } from '../src/textures.js';
 let n = 0;
 const ok = (c, m) => { assert.ok(c, m); n++; };
 const src = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
-const mainSrc = src('../src/main.js');
+// The Fine stack moved to fineStack.js, shared with Free Play; both files are the main game's renderer.
+const mainSrc = src('../src/main.js') + src('../src/fineStack.js');
 const skySrc = src('../src/sky.js');
 const uiSrc = src('../src/ui.js');
 const texSrc = src('../src/textures.js');
@@ -169,7 +170,7 @@ ok(mainSrc.includes('gu.uWarmth.value = golden;'), '[26] uWarmth driven frae the
 // untouched direct render — so Plain never executes any drive (byte-identical to today).
 {
   const rfStart = mainSrc.indexOf('renderFrame(dt) {');
-  const rfEnd = mainSrc.indexOf('netDiag()', rfStart);
+  const rfEnd = mainSrc.indexOf('\n}\n', rfStart);
   ok(rfStart > 0 && rfEnd > rfStart, 'renderFrame body sliceable (anchors present)');
   const rf = mainSrc.slice(rfStart, rfEnd);
   const guardIdx = rf.indexOf("if (this.composer && this.gfxQuality === 'fine') {");
@@ -209,7 +210,7 @@ ok(mainSrc.includes("aa: mobile ? 'fxaa' : 'msaa'"), 'touch/mobile opens FXAA, d
 ok(/\/\/ GOV-PURE-BEGIN[^\n]*\n[\s\S]*?\/\/ GOV-PURE-END/.test(mainSrc), 'pure governor block sliceable');
 ok(mainSrc.includes('export const GOV_SCALES = [1.5, 1.25, 1.0]'), 'resolution ladder');
 ok(mainSrc.includes('this._dtEma = this._dtEma * 0.95 + dt * 0.05'), 'frame-dt EMA');
-ok(mainSrc.includes('stepGovernor(this._govState, this._dtEma * 1000, this.clock.elapsedTime)'), 'pure step drives the live governor');
+ok(mainSrc.includes('stepGovernor(this._govState, this._dtEma * 1000, nowSec)') && mainSrc.includes('this.tickGovernor(dt, this.clock.elapsedTime)'), 'pure step drives the live governor');
 ok(mainSrc.includes('if (swapAA) this.rebuildComposer()'), 'AA swap rebuilds the composer');
 ok(mainSrc.includes('Math.min(window.devicePixelRatio || 1, this._resScale)'), 'one resolver: min(DPR, governor scale)');
 ok(/window\.addEventListener\('resize', \(\) => \{[\s\S]{0,400}?this\.applyResolution\(\);/.test(mainSrc),
