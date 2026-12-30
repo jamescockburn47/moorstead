@@ -2,7 +2,7 @@
 // Blocks placed onto a belt glide along straight runs, corners, and 1-block belt steps,
 // fall off ledges, bounce on slime/geysers, detonate TNT on lava, and commit once settled.
 import * as THREE from 'three';
-import { B, BLOCKS, isSolid } from '../defs.js';
+import { B, BLOCKS, isSolid, isClear } from '../defs.js';
 import { tileUV } from '../textures.js';
 import {
   CONVEYOR_ID, LAVA_ID, SLIME_ID, TNT_ID, GEYSER_ID, FIREWORKS_ID, MAGMA_ID,
@@ -94,7 +94,7 @@ export class ConveyorBlockRiders {
   spawn(x, y, z, id, dir) {
     if (!isConveyableBlock(id)) return false;
     while (this.riders.length >= MAX_RIDERS) this._removeRider(this.riders.find(r => !r.settled) || this.riders[0]);
-    const mat = BLOCKS[id]?.kind === 'cutout' ? this.cutoutMat : this.opaqueMat;
+    const mat = BLOCKS[id]?.kind === 'cutout' || isClear(id) ? this.cutoutMat : this.opaqueMat;
     const mesh = new THREE.Mesh(this._geometryFor(id), mat);
     mesh.position.set(x + 0.5, y + 0.01, z + 0.5); mesh.scale.setScalar(0.94);
     this.group.add(mesh);

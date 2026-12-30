@@ -1,4 +1,4 @@
-// Free Play expanded sandbox materials (IDs 210..238, atlas tiles 130..158; traps live in trap-blocks.js):
+// Free Play expanded sandbox materials (IDs 210..239, atlas tiles 130..159; traps live in trap-blocks.js):
 // Active/dynamic blocks (lava, bouncy slime, speed boost, TNT, jump geyser, ice rink, conveyor, fireworks)
 // plus Viking Age (900 AD) & treasure/volcanic materials. Leaves FUTURE_BLOCKS (200..208) untouched.
 import { BLOCKS } from '../defs.js';
@@ -26,6 +26,7 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 227, tile: 147, name: 'Wooden door (open)', cat: 'active', kind: 'cutout', door: true, doorOpen: true, hidden: true, description: 'Open wooden cottage door.' },
   { id: 228, tile: 148, name: 'Lift block', cat: 'active', light: true, description: 'Active vertical lift! Place up to 6 blocks (2×3). Stand on it: hold Space = UP, hold Shift = DOWN, release to hold your floor!' },
   { id: 229, tile: 149, name: 'Fuse block', cat: 'active', light: true, description: 'Detonator fuse! Aim and press E to send a glowing spark pulse along connected fuse blocks and set off TNT barrels.' },
+  { id: 239, tile: 159, name: 'Glass block', cat: 'classic', clear: true, description: 'Clear glass you can see straight through! Solid to stand on. Joined blocks make one big window.' },
   ...TRAP_BLOCKS,
 ].map(Object.freeze));
 
@@ -33,6 +34,7 @@ export const DOOR_CLOSED_ID = 226;
 export const DOOR_OPEN_ID = 227;
 export const LIFT_CORE_ID = 228;
 export const FUSE_BLOCK_ID = 229;
+export const GLASS_ID = 239;
 
 const byId = new Map(SANDBOX_BLOCKS.map(r => [r.id, r]));
 const painted = new WeakSet(), icons = new Map();
@@ -44,6 +46,7 @@ export function registerSandboxBlocks() {
       name: row.name, kind: row.kind || 'solid', hard: 0.4, tool: row.door ? 'axe' : 'pick', drop: row.door ? DOOR_CLOSED_ID : row.id,
       ...(row.light ? { light: true } : {}),
       ...(row.plate ? { plate: true } : {}),
+      ...(row.clear ? { clear: true } : {}),
       ...(row.door ? { door: true, doorOpen: !!row.doorOpen } : {}),
       tex: Object.freeze({ t: row.tile, s: row.tile, b: row.tile }),
       freeplaySandbox: true,
@@ -167,6 +170,10 @@ export function sandboxTilePixels(id) {
     rect(10, 2, 3, 3, 0xff6e1a); rect(11, 3, 2, 2, 0xfff28a); dot(13, 2, 0xffffff); dot(9, 2, 0xffd24a);
     // Brass corner rivets
     dot(2, 2, 0xe8b84a); dot(13, 13, 0xe8b84a); dot(2, 13, 0xe8b84a);
+  } else if (id === GLASS_ID) { // Glass block: pale rim and a few glints; everything unpainted stays see-through
+    frame(0, 0xc4e6f2); dot(0, 0, 0xffffff); dot(15, 0, 0xffffff); dot(0, 15, 0xffffff); dot(15, 15, 0xffffff);
+    for (let i = 0; i < 4; i++) dot(3 + i, 6 - i, 0xf4fcff);
+    dot(3, 8, 0xd8f1fa); dot(4, 7, 0xd8f1fa); dot(11, 12, 0xf4fcff); dot(12, 11, 0xf4fcff);
   } else { // 226 / 227 Wooden cottage door (oak panels, iron hinges, gleaming brass knob)
     rect(0, 0, 16, 16, 0x7c502b); frame(0, 0x452a14); frame(1, 0x633d1f);
     for (let x = 2; x < 14; x += 3) rect(x, 2, 1, 12, 0x5c381b);
@@ -208,6 +215,7 @@ export function getSandboxIconURL(id) {
   const tile = document.createElement('canvas'); tile.width = tile.height = PAYLOAD;
   const tc = tile.getContext('2d'), patch = tc.createImageData(PAYLOAD, PAYLOAD);
   patch.data.set(sandboxTilePixels(id)); tc.putImageData(patch, 0, 0);
+  if (byId.get(id).clear) { tc.globalCompositeOperation = 'destination-over'; tc.fillStyle = 'rgba(96,176,206,.45)'; tc.fillRect(0, 0, PAYLOAD, PAYLOAD); }
   const icon = document.createElement('canvas'); icon.width = icon.height = 40;
   const ctx = icon.getContext('2d'); ctx.imageSmoothingEnabled = false;
   for (const [tr, a] of [[[1, -.5, 1, .5, 4, 14], 1], [[1, .5, 0, 1, 4, 14], .86], [[1, -.5, 0, 1, 20, 22], .65]]) {

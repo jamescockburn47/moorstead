@@ -218,8 +218,10 @@ export const NATURAL_GROUND = new Set([
   B.COAL_ORE, B.IRON_ORE, B.JET_ORE, B.ALUM_SHALE, B.POLYHALITE, B.ROCK_SALT, B.BEDROCK,
 ]);
 export function isNaturalGround(id) { return NATURAL_GROUND.has(id); }
+// Solid to walk on and bump into, but see-through (Free Play glass): drawn in the cutout pass.
+export function isClear(id) { const d = D[id]; return !!(d && d.clear); }
 // blocks that fully hide a neighbouring solid face
-export function isOpaque(id) { return isSolid(id); }
+export function isOpaque(id) { return isSolid(id) && !isClear(id); }
 
 // ---- Item display names ----
 export const ITEM_NAMES = {

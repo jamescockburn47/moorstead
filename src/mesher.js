@@ -1,6 +1,6 @@
 // Chunk meshing: culled faces with per-vertex AO; opaque, cutout and liquid passes.
 import * as THREE from 'three';
-import { B, BLOCKS, CHUNK, HEIGHT, TILE, WATER_LEVEL, isOpaque, isLiquid, isCutout } from './defs.js';
+import { B, BLOCKS, CHUNK, HEIGHT, TILE, WATER_LEVEL, isOpaque, isLiquid, isCutout, isClear } from './defs.js';
 import { tileUV, buildAtlas, getCutoutAtlas } from './textures.js';
 import { hash2i, noise2 } from './noise.js';
 import { snowLineFor, freezableWater } from './snow.js';
@@ -1112,11 +1112,12 @@ export function buildChunkMeshes(world, chunk) {
 
         // solid block faces
         const swx = x0 + lx, swz = z0 + lz; // WORLD coords, so t' pattern doesn't repeat per chunk
+        const clear = isClear(id); // glass: cutout pass, and no panes between two joined glass blocks
         for (let f = 0; f < FACES.length; f++) {
           const { dir, corners } = FACES[f];
           const nx = lx + dir[0], ny = y + dir[1], nz = lz + dir[2];
           const nb = get(nx, ny, nz);
-          if (isOpaque(nb)) continue;
+          if (isOpaque(nb) || (clear && nb === id)) continue;
           const uvr = tileUV(faceTile(def, f, swx, swz));
           // per-vertex AO (scalar math, zero heap allocations)
           const axis = dir[0] !== 0 ? 0 : dir[1] !== 0 ? 1 : 2;
@@ -1168,7 +1169,7 @@ export function buildChunkMeshes(world, chunk) {
             else if (rot === 2) { qp[3] = 1 - u; qp[4] = 1 - v; }
             else { qp[3] = 1 - v; qp[4] = u; }
           }
-          solid.quad(_quadPts, dir, uvr, _aos, FACE_LIGHT[f], f === 3 ? exposedAt(lx, y, lz) : 0, 0, tint, null, null, 0, aWet, 0, aLamp);
+          (clear ? cutout : solid).quad(_quadPts, dir, uvr, _aos, FACE_LIGHT[f], f === 3 ? exposedAt(lx, y, lz) : 0, 0, tint, null, null, 0, clear ? 0 : aWet, 0, aLamp);
         }
       }
     }

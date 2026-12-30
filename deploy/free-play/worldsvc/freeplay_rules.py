@@ -51,7 +51,7 @@ def coordinate(value):
 def block_id(value, air=True):
     return (integer(value, 0 if air else 1, 62)
             or integer(value, 200, 208)
-            or integer(value, 210, 238))
+            or integer(value, 210, 239))
 
 
 def validate_command(value):
