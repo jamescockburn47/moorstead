@@ -164,6 +164,7 @@ class Game extends FineStack {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.domElement.className = 'game';
     document.getElementById('app').appendChild(this.renderer.domElement);
+    this.surviveGraphicsRestart();
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.08, 600);
@@ -881,8 +882,9 @@ class Game extends FineStack {
     if (this.seaRing) { this.scene.remove(this.seaRing); this.seaRing.geometry.dispose(); this.seaRing.material.dispose(); this.seaRing = null; }
     this.entities.clear();
     for (const c of this.world.chunks.values()) {
-      if (c.meshes) for (const m of c.meshes) { this.scene.remove(m); m.geometry.dispose(); }
+      this.world.dropMeshes(c);
     }
+    this.world.land.clear();
     this.sky.dispose();
     this.scene.fog = null;
   }

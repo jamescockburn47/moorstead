@@ -1,4 +1,5 @@
 // Procedural icon & floating label sprite helpers for the Free Play Highlighter.
+import { softContext } from '../softCanvas.js';
 import * as THREE from 'three';
 
 let cachedIcon = null;
@@ -7,7 +8,7 @@ export function getHighlighterIconURL() {
   if (cachedIcon || typeof document === 'undefined') return cachedIcon;
   const c = document.createElement('canvas');
   c.width = c.height = 40;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   ctx.save();
   ctx.fillStyle = '#ffe073';
   ctx.strokeStyle = '#ff9820';
@@ -26,7 +27,7 @@ export function getHighlighterIconURL() {
 
 export function makeLabelSprite(text, cssColour) {
   const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
+  const ctx = softContext(canvas);
   ctx.font = 'bold 28px system-ui, sans-serif';
   const padX = 22, label = String(text || 'Place').slice(0, 32);
   const w = Math.max(120, Math.ceil(ctx.measureText(label).width) + padX * 2);

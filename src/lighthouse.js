@@ -33,6 +33,7 @@
 // qualifies (shouldn't happen on the shipped DEM, but a data edit could starve
 // it), fall back to the strand point itself, raised to local ground — still
 // deterministic, just flatter siting.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { WATER_LEVEL } from './defs.js';
 
@@ -218,7 +219,7 @@ function makeBeamPlane() {
 // `document`, so it's deferred to first use inside the browser-only ctor path.
 function makeFlareSprite() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   const grad = x.createRadialGradient(32, 32, 0, 32, 32, 30);
   grad.addColorStop(0, 'rgba(255,242,192,1)');
   grad.addColorStop(1, 'rgba(255,242,192,0)');

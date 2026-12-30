@@ -17,6 +17,7 @@
 //
 // Period: dripping thatch/pantiles, c.1900 — no electric guttering, no
 // modern downpipes, just water finding the eave and letting go.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { hash2i } from './noise.js';
 import { registerFxMat, unregisterFxMat } from './fire.js';
@@ -37,7 +38,7 @@ function dropletTexture() {
   if (typeof document === 'undefined') return null;
   if (_dropTex) return _dropTex;
   const c = document.createElement('canvas'); c.width = 4; c.height = 6;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   const g = x.createLinearGradient(0, 0, 0, 6);
   g.addColorStop(0, 'rgba(200,215,225,0)');
   g.addColorStop(0.55, 'rgba(210,222,232,0.85)');

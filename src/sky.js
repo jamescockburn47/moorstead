@@ -1,4 +1,5 @@
 // Day/night cycle, moorland weather (clear / misty / fog / rain), rain particles.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { CHUNK } from './defs.js';
 import { currentWeather } from './weather-live.js';
@@ -645,7 +646,7 @@ export class Sky {
 
     // sun & moon discs — v2.1: incandescent solar disc with soft atmospheric corona halo
     const sunC = document.createElement('canvas'); sunC.width = sunC.height = 64;
-    const sx = sunC.getContext('2d');
+    const sx = softContext(sunC);
     const sgSun = sx.createRadialGradient(32, 32, 1, 32, 32, 31);
     sgSun.addColorStop(0.00, 'rgba(255,253,240,1.00)');
     sgSun.addColorStop(0.24, 'rgba(255,240,192,0.96)');
@@ -680,7 +681,7 @@ export class Sky {
     // BURR: a soft aureole hugging t' disc, brightest just off t' limb, fading long
     // an' smooth — no band, no ring edge. Parented to t' moon, opacity in update().
     const hc = document.createElement('canvas'); hc.width = hc.height = 64;
-    const hx = hc.getContext('2d');
+    const hx = softContext(hc);
     const hg = hx.createRadialGradient(32, 32, 0, 32, 32, 32);
     hg.addColorStop(0.00, 'rgba(220,226,236,0.16)'); // brightest at t' disc — mist scatters
     hg.addColorStop(0.30, 'rgba(218,225,235,0.12)'); // in FRONT o' t' moon too, no hole
@@ -952,7 +953,7 @@ export class Sky {
     rg.setAttribute('position', new THREE.BufferAttribute(rainField.pos, 3));
     rg.setAttribute('aSeed', new THREE.BufferAttribute(rainField.seed, 1));
     const rainC = document.createElement('canvas'); rainC.width = 4; rainC.height = 16;
-    const rcx = rainC.getContext('2d');
+    const rcx = softContext(rainC);
     const grad = rcx.createLinearGradient(0, 0, 0, 16);
     grad.addColorStop(0, 'rgba(190,205,220,0)');
     grad.addColorStop(1, 'rgba(190,205,220,0.8)');
@@ -978,7 +979,7 @@ export class Sky {
     sg.setAttribute('position', new THREE.BufferAttribute(snowField.pos, 3));
     sg.setAttribute('aSeed', new THREE.BufferAttribute(snowField.seed, 1));
     const snowC = document.createElement('canvas'); snowC.width = snowC.height = 8;
-    const scx = snowC.getContext('2d');
+    const scx = softContext(snowC);
     const sgr = scx.createRadialGradient(4, 4, 0, 4, 4, 4);
     sgr.addColorStop(0, 'rgba(255,255,255,0.95)'); sgr.addColorStop(1, 'rgba(255,255,255,0)');
     scx.fillStyle = sgr; scx.fillRect(0, 0, 8, 8);
@@ -1502,7 +1503,7 @@ export class Sky {
   // same rule as t' constructor (t' verify gate never constructs Sky).
   _drawMoonPhase() {
     this._moonDay = this.day;
-    const x = this._moonCanvas.getContext('2d');
+    const x = softContext(this._moonCanvas);
     x.clearRect(0, 0, 64, 64);
     const p = moonPhase(this.day);
     const k = Math.cos(p * Math.PI * 2); // +1 new … −1 full: terminator x-scale an' bulge side

@@ -1,4 +1,5 @@
 // Procedurally painted 16px texture atlas + item icons. No external assets.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { TILE, I, BLOCKS, TOOLS } from './defs.js';
 import { mulberry32 } from './noise.js';
@@ -1722,7 +1723,7 @@ export function buildAtlas() {
   // paint t' untinted base once (64x64 HD tiles in a single 1536x1536 atlas)
   baseCanvas = document.createElement('canvas');
   baseCanvas.width = baseCanvas.height = ATLAS_TILES * CELL;
-  const bctx = baseCanvas.getContext('2d');
+  const bctx = softContext(baseCanvas);
   bctx.imageSmoothingEnabled = false; // gutter strip-stretches must copy pixels, not blur 'em
   bctx.clearRect(0, 0, baseCanvas.width, baseCanvas.height);
   for (const [tileId, fn] of Object.entries(TILE_PAINTERS)) {
@@ -1737,7 +1738,7 @@ export function buildAtlas() {
   // t' live atlas starts as a copy o' t' base
   atlasCanvas = document.createElement('canvas');
   atlasCanvas.width = atlasCanvas.height = ATLAS_TILES * CELL;
-  const actx = atlasCanvas.getContext('2d', { willReadFrequently: true });
+  const actx = softContext(atlasCanvas);
   actx.imageSmoothingEnabled = false;
   actx.drawImage(baseCanvas, 0, 0);
   // Moorstead 3.0: 64x64 painterly textures with smooth LinearFilter close-up + full mips + 4x anisotropy
@@ -1801,7 +1802,7 @@ export function seasonShiftPx(tile, d, i, s) {
 }
 export function retintAtlasForSeason(season) {
   if (!atlasCanvas || !baseCanvas || !atlasTexture) return;
-  const ctx = atlasCanvas.getContext('2d', { willReadFrequently: true });
+  const ctx = softContext(atlasCanvas);
   for (const tile of SEASON_TILES) {
     const cx = (tile % ATLAS_TILES) * CELL, cy = Math.floor(tile / ATLAS_TILES) * CELL;
     ctx.clearRect(cx, cy, CELL, CELL);
@@ -1913,7 +1914,7 @@ export function retintAtlasForEra(era = '1900') {
   if (!atlasCanvas || !baseCanvas || !atlasTexture) { currentAtlasEra = next; return; }
   if (next === currentAtlasEra) return;
   currentAtlasEra = next;
-  const ctx = atlasCanvas.getContext('2d', { willReadFrequently: true });
+  const ctx = softContext(atlasCanvas);
   ctx.imageSmoothingEnabled = false;
   for (const [tileId, fn] of Object.entries(VIKING_TILE_PAINTERS)) {
     const id = +tileId;
@@ -2329,7 +2330,7 @@ export function getIconURL(itemId) {
   if (iconCache.has(itemId)) return iconCache.get(itemId);
   const c = document.createElement('canvas');
   c.width = 32; c.height = 32;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   ctx.imageSmoothingEnabled = false;
   if (itemId < 64) {
     // block: draw its side (or top for plants) tile scaled up
@@ -2374,7 +2375,7 @@ export function getIconURL(itemId) {
 const tileColorCache = new Map();
 export function tileColor(tile) {
   if (tileColorCache.has(tile)) return tileColorCache.get(tile);
-  const ctx = atlasCanvas.getContext('2d');
+  const ctx = softContext(atlasCanvas);
   const [tx, ty] = tilePx(tile);
   const d = ctx.getImageData(tx, ty, TPX, TPX).data;
   let r = 0, g = 0, b = 0, n = 0;

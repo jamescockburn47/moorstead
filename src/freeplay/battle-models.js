@@ -1,3 +1,4 @@
+import { softContext } from '../softCanvas.js';
 import * as THREE from 'three';
 import { PopulationModels } from './population-models.js';
 
@@ -89,7 +90,7 @@ export class BattleLabels {
     this.labels = []; this.texture = null;
     if (typeof document !== 'undefined') {
       this.canvas = document.createElement('canvas'); this.canvas.width = 1024; this.canvas.height = 280;
-      this.context = this.canvas.getContext('2d'); this.texture = new THREE.CanvasTexture(this.canvas);
+      this.context = softContext(this.canvas); this.texture = new THREE.CanvasTexture(this.canvas);
       this.texture.colorSpace = THREE.SRGBColorSpace; this.texture.minFilter = THREE.LinearFilter; this.texture.generateMipmaps = false;
     }
     this.geometry = new THREE.BufferGeometry();

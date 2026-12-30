@@ -1,5 +1,6 @@
 // Centralized NPC speech bubbles, floating gold-trimmed nameplates, and surroundings context.
 // Shared across Victorian 1900, Viking 900 AD, Multiplayer, and Free Play.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { B } from './defs.js';
 
@@ -8,7 +9,7 @@ export function createNameplateSprite(name, roleLabel = '') {
   if (typeof document === 'undefined' || !name) return null;
   const c = document.createElement('canvas');
   c.width = 256; c.height = 56;
-  const ctx = c.getContext?.('2d');
+  const ctx = softContext(c);
   if (!ctx || !ctx.fillText) return null;
   ctx.fillStyle = 'rgba(14, 16, 13, 0.76)';
   ctx.fillRect(6, 6, c.width - 12, c.height - 12);
@@ -37,7 +38,7 @@ export function createSpeechBubbleSprite(text, { maxWidthPx = 456, scaleX = 3.2,
   if (typeof document === 'undefined' || !text) return null;
   const c = document.createElement('canvas');
   c.width = 512; c.height = 148;
-  const ctx = c.getContext?.('2d');
+  const ctx = softContext(c);
   if (!ctx || !ctx.measureText) return null;
   const words = String(text).trim().slice(0, 120).split(/\s+/);
   const lines = [];

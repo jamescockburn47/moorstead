@@ -2,6 +2,7 @@
 // Self-contained: its own scene/camera/renderer, all procedural (no asset files),
 // matched to the game's palette. Built once, paused while you play, resumed on the
 // title. Fails quietly to the gradient background if WebGL won't start.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { fbm2, noise2, hash2i } from './noise.js';
 
@@ -11,7 +12,7 @@ const box = (w, h, d, color) =>
 // one soft round puff texture, shared by every bit of steam
 function puffTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   const g = x.createRadialGradient(32, 32, 2, 32, 32, 30);
   g.addColorStop(0, 'rgba(255,255,255,0.95)');
   g.addColorStop(0.5, 'rgba(232,228,220,0.55)');

@@ -1,4 +1,5 @@
 // Mobs (Swaledale sheep, grouse, hares, barghest, boggarts), item drops, particles.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { makeFatherChristmas } from './fatherChristmas.js';
 import { B, I, BLOCKS, isSolid } from './defs.js';
@@ -45,7 +46,7 @@ function contactShadow(rx = 0.48, rz = rx) {
     if (typeof document !== 'undefined') {
       const c = document.createElement('canvas');
       c.width = 32; c.height = 32;
-      const ctx = c.getContext && c.getContext('2d');
+      const ctx = softContext(c);
       if (ctx && typeof ctx.createRadialGradient === 'function') {
         const g = ctx.createRadialGradient(16, 16, 2, 16, 16, 15);
         g.addColorStop(0, 'rgba(8, 10, 6, 0.46)');
@@ -183,7 +184,7 @@ function getProcTex(kind) {
   const SZ = 64;
   const isTwoPanel = kind === 'skin' || kind === 'torso';
   c.width = isTwoPanel ? SZ * 2 : SZ; c.height = SZ;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   if (!ctx || typeof ctx.fillRect !== 'function') { _procTex.set(kind, null); return null; }
   // deterministic tiny LCG (never touches Math.random)
   let s = 0x51a7 ^ kind.length * 997;
@@ -806,7 +807,7 @@ function makeRat() {
 function makePetPlate(name) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 56;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.font = 'bold 26px "Segoe UI", sans-serif';
   x.textAlign = 'center'; x.textBaseline = 'middle';
   x.strokeStyle = 'rgba(0,0,0,0.85)'; x.lineWidth = 6; x.strokeText(name, 128, 28);
@@ -1354,7 +1355,7 @@ function addOutfitPart(g, part) {
 function makeNameplate(text, sub) {
   const c = document.createElement('canvas');
   c.width = 256; c.height = sub ? 96 : 64;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.textAlign = 'center'; x.textBaseline = 'middle';
   const MAXW = 234;   // keep text within the 256px plate (room for pill padding)
   const fit = (str, size, floor, weight) => {
@@ -1401,7 +1402,7 @@ function makeNameplate(text, sub) {
 function makeRideLabel() {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 56;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.font = 'bold 23px "Segoe UI", sans-serif';
   x.textAlign = 'center'; x.textBaseline = 'middle';
   x.strokeStyle = 'rgba(0,0,0,0.85)'; x.lineWidth = 5;
@@ -1424,7 +1425,7 @@ function makeQuestMarker() {
   if (!_questMarkerTex) {
     const c = document.createElement('canvas');
     c.width = 64; c.height = 64;
-    const x = c.getContext('2d');
+    const x = softContext(c);
     x.font = 'bold 42px sans-serif';
     x.textAlign = 'center'; x.textBaseline = 'middle';
     x.strokeStyle = 'rgba(0,0,0,0.85)'; x.lineWidth = 6;
@@ -1444,7 +1445,7 @@ function makeQuestMarker() {
 function makeBubble(text) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 160;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.font = '26px "Segoe UI", sans-serif';
   // wrap into up to 4 lines
   const words = String(text).split(/\s+/);
@@ -3781,7 +3782,7 @@ export class Entities {
   steamTex() {
     if (this._steamTex) return this._steamTex;
     const c = document.createElement('canvas'); c.width = c.height = 64;
-    const x = c.getContext('2d');
+    const x = softContext(c);
     const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
     g.addColorStop(0, 'rgba(255,255,255,0.95)');
     g.addColorStop(0.5, 'rgba(252,252,255,0.5)');

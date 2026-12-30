@@ -162,6 +162,29 @@ export class FineStack {
     }));
   }
 
+  // The browser can restart the graphics card's side of a page (after a driver reset, or when
+  // the computer runs short of memory). Three.js uploads everything again; the glow buffers
+  // and the shadow map have to be drawn afresh, or they would stay empty.
+  surviveGraphicsRestart({ lost = null, restored = null } = {}) {
+    if (this._onContext) return;
+    const canvas = this.renderer.domElement;
+    this._onContext = event => {
+      if (event.type === 'webglcontextlost') { event.preventDefault(); lost?.(); return; }
+      this.rebuildComposer();
+      if (this.sky?.sun?.shadow.map) { this.sky.sun.shadow.map.dispose(); this.sky.sun.shadow.map = null; }
+      this.renderer.shadowMap.needsUpdate = true;
+      restored?.();
+    };
+    canvas.addEventListener('webglcontextlost', this._onContext);
+    canvas.addEventListener('webglcontextrestored', this._onContext);
+  }
+
+  forgetGraphicsRestart() {
+    this.renderer.domElement.removeEventListener('webglcontextlost', this._onContext);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this._onContext);
+    this._onContext = null;
+  }
+
   // Tone mapping, shadow maps and the opening anti-aliasing stance.
   openFineRenderer(ultra = false) {
     const r = this.renderer;
@@ -334,7 +357,11 @@ export class FineStack {
       const m = o.material;
       if (!m || Array.isArray(m)) return;
       if (m === mats.liquid) { o.castShadow = false; o.receiveShadow = false; return; }
-      const nearCast = !on ? false : (!ref ? true : ((o.position.x - ref.x) ** 2 + (o.position.z - ref.z) ** 2 <= maxCastD2));
+      // A joined piece of land casts if any chunk in it would: measure to its nearest chunk corner.
+      const wide = o.userData.landSpan ? o.userData.landSpan - 16 : 0;
+      const dx = ref ? Math.max(o.position.x - ref.x, 0, ref.x - o.position.x - wide) : 0;
+      const dz = ref ? Math.max(o.position.z - ref.z, 0, ref.z - o.position.z - wide) : 0;
+      const nearCast = on && dx * dx + dz * dz <= maxCastD2;
       if (m === mats.cutout) {
         o.castShadow = nearCast; o.receiveShadow = on;
         o.customDepthMaterial = nearCast ? this._cutoutDepth : undefined;

@@ -1,9 +1,9 @@
 // The private sandbox overlays immutable procedural terrain; ordinary World is unchanged.
 import { World } from '../world.js';
 import { B, BLOCKS, CHUNK, HEIGHT, isSolid } from '../defs.js';
-import { disposeChunkMeshes } from '../mesher.js';
 import { OverrideStore, voxelIndex as index } from './terrain-overrides.js';
 import { registerFutureBlocks } from './future-blocks.js';
+import { EditNews } from './edit-news.js';
 
 const chunkKey = (x, z) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
 const light = id => id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP
@@ -18,6 +18,7 @@ export class FreeplayWorld extends World {
     this.baselines = new Map();
     this.editQueue = [];
     this.revision = 0;
+    this.news = new EditNews(this);
     this.renderDist = 4;
     this.replaceOverrides(overrides);
   }
@@ -27,6 +28,9 @@ export class FreeplayWorld extends World {
   expireEdits() { return 0; }
   growTrees() {}
   recordEdit() {}
+
+  // Rails and lanes dress themselves again when land first appears, not each time it is edited.
+  remesh(c) { const again = !!c.meshes; super.remesh(c); if (again) this.meshedCount--; }
 
   baseline(cx, cz) {
     const k = `${cx},${cz}`;
@@ -79,6 +83,7 @@ export class FreeplayWorld extends World {
       const previous = this.overrides.getCell(x, y, z);
       if (id === null ? previous === undefined : previous === id) continue;
       const c = this.chunks.get(ck);
+      this.news.note(x, y, z, previous, id);
       if (id === null) {
         this.overrides.deleteCell(x, y, z);
       } else {
@@ -128,7 +133,8 @@ export class FreeplayWorld extends World {
   }
 
   clearChunks() {
-    for (const c of this.chunks.values()) if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
+    for (const c of this.chunks.values()) this.dropMeshes(c);
+    this.land.clear();
     this.chunks.clear(); this.savedChunks.clear(); this.remeshQueue.clear();
     this._lastCx = NaN; this._lastCz = NaN; this._lastChunk = null;
     this.lanterns.clear(); this.lightsDirty = true;
@@ -158,7 +164,7 @@ export class FreeplayWorld extends World {
   }
 
   update(px, pz, { budgetMs = 7, maxGenerate = 1, maxMesh = 1 } = {}) {
-    this.frame++;
+    this.frame++; this.land.tick();
     const start = clock();
     this.processEdits(Math.min(3, budgetMs / 2));
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK), r = this.renderDist;
@@ -181,7 +187,7 @@ export class FreeplayWorld extends World {
       this.ensureChunk(pcx + dx, pcz + dz); generated++;
     }
     for (const [k, c] of this.chunks) if (Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz)) > r + 3) {
-      if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
+      this.dropMeshes(c);
       this.chunks.delete(k); this.remeshQueue.delete(k);
       if (this._lastChunk === c) { this._lastCx = NaN; this._lastCz = NaN; this._lastChunk = null; }
       for (const value of [...this.lanterns]) if (chunkKey(...[value.split(',')[0], value.split(',')[2]].map(Number)) === k) this.lanterns.delete(value);

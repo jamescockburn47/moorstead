@@ -30,6 +30,19 @@ export class FreeplayLook extends FineStack {
   startLook() {
     this._styleCanvas = false; this._dtEma = 1 / 60; this._govT = 0; this._tooSlow = 0; this._settled = 0;
     this.applyLook();
+    // If the browser restarts its graphics, stop, then carry on by ourselves where we were.
+    let wasPaused = false, waiting = 0;
+    this.surviveGraphicsRestart({
+      lost: () => {
+        wasPaused = this.paused; this.pause(true); this.ui.message('Graphics are restarting…');
+        waiting = setTimeout(() => this.ui.report('Graphics have not come back. Reload to return to the saved world.'), 12000);
+      },
+      restored: () => {
+        clearTimeout(waiting); this.ui.error.hidden = true; this._settled = 0;
+        if (!wasPaused) this.pause(false);
+        this.ui.message('Graphics are back.');
+      },
+    });
   }
 
   applyLook() {
@@ -67,5 +80,5 @@ export class FreeplayLook extends FineStack {
     return { quality: this.gfxQuality, aa: this._govState?.aa || null, level: this._govState?.level ?? null, shadows: this.renderer.shadowMap.enabled };
   }
 
-  stopLook() { this.teardownComposer(); this.sky.sun.shadow.map?.dispose(); this._leafDepth?.dispose(); }
+  stopLook() { this.forgetGraphicsRestart(); this.teardownComposer(); this.sky.sun.shadow.map?.dispose(); this._leafDepth?.dispose(); }
 }

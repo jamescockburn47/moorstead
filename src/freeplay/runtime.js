@@ -83,8 +83,6 @@ export class FreeplayGame extends FreeplayLook {
     this.monsters=new FreeplayMonsters(this);
     this.resize=()=>{this.applyResolution();this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();};
     this.startLook();window.addEventListener('resize',this.resize);this.resize();
-    this.onLost=e=>{e.preventDefault();this.ui.report('Graphics paused. Reload to return to the saved world.');this.pause(true);};
-    ui.canvas.addEventListener('webglcontextlost',this.onLost);
     this.previous=performance.now();this.frameId=requestAnimationFrame(now=>this.frame(now));
   }
   home(){
@@ -137,7 +135,7 @@ export class FreeplayGame extends FreeplayLook {
     for(let i=0;i<FREEPLAY.applyCellsPerFrame;i++){next=work.iterator.next();if(next.done)break;rows.push(next.value);}
     this.world.applyEdits(rows);work.done+=rows.length;
     this.ui.message('Changing the moor · '+Math.round(work.done/Math.max(1,work.transfer.count)*100)+'%');
-    if(next?.done){this.applying=null;this.scenery.invalidate();this.complete(work.transfer);}
+    if(next?.done){this.applying=null;this.complete(work.transfer);}
   }
   complete(transfer){
     this.ready=true;
@@ -280,7 +278,7 @@ export class FreeplayGame extends FreeplayLook {
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
     graphics:this.lookStats(),effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){
-    this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
+    this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
     this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.stopLook();this.sky.dispose();this.renderer.dispose();
   }

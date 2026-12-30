@@ -11,6 +11,9 @@
 ## Global Cross-World Centralization Rule
 Whenever implementing or fixing any shared gameplay, visual, or physics mechanic, put it in a **single central engine** so changes automatically apply across **all worlds** (Victorian 1900, c. 900 AD Viking Age, Multiplayer, and Free Play) **and** the live title/intro previews:
 - **Atmosphere, aerial haze, HorizonSkirt & meshed-view horizon:** `src/environmentFrame.js` (`applyWorldAtmosphere`, `applyUnderwaterFog`, `updateSharedEnvironment`, `computeAtmosphereRange`, `isWithinMeshedView`) and `src/horizon.js` (keep upward `+Y` triangle winding on `HorizonSkirt`).
+- **Drawing in bulk:** `src/landRegions.js` joins settled chunks 4 × 4 for drawing (always remove a chunk's meshes with `world.dropMeshes(c)`). `src/crowdBatch.js` draws all Free Play people and animals together; each rig keeps its joints, so animate those as usual.
+- **Painted textures:** get the canvas context with `softContext(canvas)` from `src/softCanvas.js`, or the picture is wiped (black) when the browser restarts its graphics.
+- **Free Play edits:** never clear scenery because a block changed. `src/freeplay/edit-news.js` says what an edit could affect, and layers swap in their new set when it is ready. Find placed blocks with `overrides.find(id)`, not by walking every cell.
   - Never duplicate fog/haze/horizon math in `src/main.js` or `src/freeplay/runtime.js`.
   - Keep Fine/Ultra aerial haze stretched smoothly across `HorizonSkirt` (calm cool slate-blue daytime tint, no harsh white mid-distance silhouettes) while keeping Plain mode strictly inside the meshed edge.
   - Clip rails, roads, trains, props, and NPCs with `isWithinMeshedView()` so nothing renders floating beyond meshed terrain.

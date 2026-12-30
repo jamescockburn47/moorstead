@@ -1,3 +1,4 @@
+import { softContext } from '../softCanvas.js';
 import * as THREE from 'three';
 import { buildPlayerLookMesh } from '../entities.js';
 
@@ -17,7 +18,7 @@ export class FreeplayPeers {
     if(!record){
       if(this.players.size>=16)return;
       const mesh=buildPlayerLookMesh({outfit:0,jacket:2,hat:1,skin:2,hair:1});
-      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;const context=canvas.getContext('2d');
+      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;const context=softContext(canvas);
       context.fillStyle='rgba(10,30,30,.8)';context.fillRect(0,0,256,64);context.fillStyle='#fff4d4';context.font='bold 26px sans-serif';context.textAlign='center';context.fillText(value.name,128,41,240);
       const texture=new THREE.CanvasTexture(canvas),label=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,depthTest:false}));label.position.y=2.5;label.scale.set(3,.75,1);mesh.add(label);
       record={mesh,label,texture,name:value.name,target:new THREE.Vector3(value.x,value.y,value.z)};this.players.set(value.pid,record);this.scene.add(mesh);mesh.position.copy(record.target);

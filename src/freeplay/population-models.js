@@ -87,8 +87,8 @@ function buildCustomSpec(role, variant, profile, outfitSeed = 0) {
 }
 
 export class PopulationModels {
-  constructor() {
-    this.templates = new Map(); this.pool = new Map();
+  constructor(crowd = null) {
+    this.crowd = crowd; this.templates = new Map(); this.pool = new Map();
     this.geometries = new Set(); this.materials = new Set();
     this.tags = new Set();
   }
@@ -163,7 +163,9 @@ export class PopulationModels {
       };
     }
     if (rig.head) applyNpcExpression(rig, 'neutral');
-    if (!spec?.animal && !spec?.spawner) prepareNpcLod(rig, rig.coatHex || 0x5d6e7a, rig.scale || 1);
+    // A crowd draws everybody at full detail in one go, so nobody needs a far-off stand-in.
+    if (this.crowd) this.crowd.adopt(rig);
+    else if (!spec?.animal && !spec?.spawner) prepareNpcLod(rig, rig.coatHex || 0x5d6e7a, rig.scale || 1);
     if (label && (!spec?.animal || spec?.spawner)) {
       const tag = createNameplateSprite(label, roleLabel);
       if (tag) {
@@ -180,6 +182,7 @@ export class PopulationModels {
 
   release(rig) {
     if (!rig) return;
+    this.crowd?.drop(rig);
     if (rig.tag) {
       rig.tag.spr.removeFromParent();
       rig.tag.tex.dispose(); rig.tag.mat.dispose();
@@ -197,6 +200,7 @@ export class PopulationModels {
   }
 
   dispose() {
+    this.crowd?.dispose();
     for (const list of this.pool.values()) for (const rig of list) disposeNpcLod(rig);
     for (const tag of this.tags) { tag.spr.removeFromParent(); tag.tex.dispose(); tag.mat.dispose(); }
     this.tags.clear();
