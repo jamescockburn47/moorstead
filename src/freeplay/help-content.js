@@ -45,6 +45,7 @@ export const PLAY_GUIDE = [
       'Press Rotate or R to turn a build, then Place. Keep the whole preview inside loaded ground.',
       'Aim at a block and use Break to remove it. Trenches and excavation brushes make larger defensive spaces.',
       'For traps, open Build → Traps. TNT trap: dig a hole, put in a TNT barrel, a Pressure plate on top, then any block to hide it. Stand on that block to set it off.',
+      'Fire cage trap: whoever steps on it is shut in a burning cage and catches fire. After a few seconds the cage burns away and lets them go, and the flames soon die down. Nobody gets hurt, and water puts the fire out at once.',
       'Use Undo to reverse the newest shared action. One Undo reverses a whole brush or prefab placement.'],
     facts: ['No supplies are consumed. Keep building without gathering resources.',
       'Walls and hills block shots. Leave doorways, wide routes and steps so soldiers can move.',

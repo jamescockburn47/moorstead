@@ -35,7 +35,7 @@ test('traps: own Build section, safe to build, sprung by standing on them', asyn
   const X = 1674, Z = 1780, top = await above(X, Z);
   await page.getByRole('button', { name: 'Build', exact: true }).click();
   await page.getByRole('button', { name: 'Traps', exact: true }).click();
-  await expect(page.locator('.fp-catalogue button')).toHaveCount(9);
+  await expect(page.locator('.fp-catalogue button')).toHaveCount(11);
   await page.screenshot({ path: testInfo.outputPath('traps-section.png') });
   await page.locator('.fp-catalogue').getByRole('button', { name: 'TNT barrel', exact: true }).click();
   for (let i = 0; i < 3; i++) await act('Break');

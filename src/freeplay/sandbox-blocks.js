@@ -1,4 +1,4 @@
-// Free Play expanded sandbox materials (IDs 210..236, atlas tiles 130..156; traps live in trap-blocks.js):
+// Free Play expanded sandbox materials (IDs 210..238, atlas tiles 130..158; traps live in trap-blocks.js):
 // Active/dynamic blocks (lava, bouncy slime, speed boost, TNT, jump geyser, ice rink, conveyor, fireworks)
 // plus Viking Age (900 AD) & treasure/volcanic materials. Leaves FUTURE_BLOCKS (200..208) untouched.
 import { BLOCKS } from '../defs.js';

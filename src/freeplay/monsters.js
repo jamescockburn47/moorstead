@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { bombById } from './catalogue.js';
 import { weaponById } from './weapons.js';
-import { SPRING_ID, STICKY_ID, CAGE_ID, TRICK_FLOOR_ID } from './trap-blocks.js';
+import { SPRING_ID, STICKY_ID, CAGE_ID, FIRE_CAGE_ID, TRICK_FLOOR_ID } from './trap-blocks.js';
 import { MONSTERS, MOOD, VANISH, attackOf, monsterRow, validMonsters } from './monster-kinds.js';
 import { MonsterModels } from './monster-models.js';
 import { MonsterVictim } from './monster-player.js';
@@ -204,7 +204,7 @@ export class FreeplayMonsters {
   trapped(m, id) {
     const { name } = MONSTERS[m.kind];
     m.path = m.goal = null;
-    this.game.ui.message(id === CAGE_ID ? `🪤 Got it! The ${name} is stuck in a cage!` : `🪤 The ${name} set off a trap!`);
+    this.game.ui.message(id === FIRE_CAGE_ID ? `🔥 Got it! The ${name} is on fire in a fire cage!` : id === CAGE_ID ? `🪤 Got it! The ${name} is stuck in a cage!` : `🪤 The ${name} set off a trap!`);
     if (TRAP_HURT.has(id)) hurtMonster(m, TRAP_HURT.get(id));
   }
 

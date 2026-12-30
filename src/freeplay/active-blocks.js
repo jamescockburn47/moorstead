@@ -254,7 +254,7 @@ export class ActiveBlocksController {
 
   dispose() {
     this.blockRiders.dispose();
-    this.fuses.clear();
+    this.fuses.clear(); this.traps.fire.dispose();
     this.points.removeFromParent();
     this.geo.dispose();
     this.mat.dispose();
