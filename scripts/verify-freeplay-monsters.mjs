@@ -78,8 +78,8 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   for (let i = 0; i < 20; i++) { const s = spawnSpot(r.world, r.player.pos); assert(flat(s, r.player.pos) > 20 && s.y === TOP); }
   for (let x = -45; x < 45; x++) for (let z = -45; z < 45; z++) r.world.set(x, FLOOR + 6, z, B.PLANKS);
   assert.equal(spawnSpot(r.world, r.player.pos), null, 'never on a roof or indoors');
-  r.game.sleep.night = false; r.run(8);
-  assert.equal(r.monsters.own.length, 0, 'all hide in the morning');
+  r.game.sleep.night = false; r.run(40);
+  assert.equal(r.monsters.own.length, 0, 'all run away in the morning');
 }
 
 { // Each kind chases, catches, knocks over and takes one heart at a time, until the faint.
@@ -152,7 +152,7 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   const r = rig(); r.noMore(); for (let z = -4; z <= 4; z++) r.world.set(5, FLOOR, z, FIRE_CAGE_ID);
   const m = r.put('boggart', 9); assert(r.run(15, () => m.mood === MOOD.caged)); r.run(.5);
   assert(r.active.traps.fire.alight.has(m)); assert(r.run(8, () => m.mood !== MOOD.caged), 'let go'); assert.equal(m.health, 2);
-  r.game.sleep.night = false; r.run(12); assert.equal(r.monsters.own.length, 0);
+  r.game.sleep.night = false; r.run(30); assert.equal(r.monsters.own.length, 0);
 }
 
 { // Caught ones stay caught: through the morning, from far away, and after coming back.
@@ -166,24 +166,56 @@ function rig({ night = true, folk = null, peers = [] } = {}) {
   const pit = r.put('ghost', 31.5); pit.pos.y = FLOOR - 2; // a pit
   walls(r, -20, 5, 1, B.STONE); const loose = r.put('skeleton', -17.5); // low walls hold nothing
   walls(r, -30, 5, 2, B.STONE); for (const y of [0, 1]) r.world.set(-25, TOP + y, 0, DOOR_CLOSED_ID); const doored = r.put('turnip', -27.5);
-  r.run(2); r.game.sleep.night = false; r.run(20);
-  assert.deepEqual(r.monsters.own, [caged, jailed, pit], 'only the caught ones are left'); assert(!loose.rig && !doored.rig);
+  r.run(2); r.game.sleep.night = false; r.run(60);
+  assert.deepEqual(r.monsters.own.map(m => m.n), [caged, jailed, pit].map(m => m.n), 'only the caught ones are left'); assert(!loose.rig && !doored.rig);
   assert(r.monsters.own.every(m => m.mood === MOOD.caged));
   r.player.pos.x = 300; r.run(3); assert.equal(r.monsters.own.length, 3, 'they wait while their catcher is away'); r.player.pos.x = .5; r.run(1);
 
   const back = rig({ night: false }); back.noMore(); back.game.settings.monsterSafe = true; back.world.applyEdits([...r.world.overrides.cells()]); back.run(20);
   assert.deepEqual(back.monsters.own.map(m => m.kind), [caged, jailed, pit].map(m => m.kind), 'back after closing the page');
   back.monsters.clear(); back.run(5); assert.equal(back.monsters.own.length, 3, 'back after reconnecting');
-  const b = back.monsters.own[0]; back.world.set(Math.floor(b.pos.x) + 1, TOP, Math.floor(b.pos.z), B.AIR); back.run(12);
-  assert.equal(back.monsters.own.length, 2, 'broken out by day: it runs away and hides');
+  const b = back.monsters.own[0]; back.world.set(Math.floor(b.pos.x) + 1, TOP, Math.floor(b.pos.z), B.AIR); back.run(60);
+  assert.equal(back.monsters.own.length, 2, 'broken out by day: it runs away');
   back.monsters.clear(); back.game.connection.epoch = 2; back.run(2); assert.equal(back.monsters.own.length, 0, 'a fresh moor has none'); stored.clear();
 
   const full = rig(); full.game.settings.monsterSafe = true; full.noMore();
   for (let i = 0; i < 12; i++) { bars(full, 10 + i * 3); full.put('boggart', 10.5 + i * 3); }
   full.run(2); full.monsters.wait = 0; full.run(90);
   assert(full.monsters.own.filter(m => !m.held).length >= 3, 'a full jail does not stop new ones coming');
-  assert.equal(full.monsters.own.filter(m => m.held).length, 12); assert(full.shared.every(s => s.rows.length <= MAX_ROWS));
+  assert(full.monsters.own.filter(m => m.held).length >= 12); // another may climb into one of these low cages
+  assert(full.shared.every(s => s.rows.length <= MAX_ROWS));
   delete globalThis.localStorage;
+}
+
+{ // Morning: nobody dies or vanishes in view. Each one runs until it is out of sight.
+  for (const { id } of MONSTERS) {
+    const r = rig(); r.noMore(); const m = r.put(id, 5); r.run(.2); r.game.sleep.night = false;
+    let last = 0; const puffs = []; r.monsters.puff = () => puffs.push(1);
+    assert(r.run(30, () => { if (m.rig) { last = flat(m.pos, r.player.pos); assert(m.mood < MOOD.hiding); assert.equal(m.rig.inner.scale.y, 1); } return !m.rig; }), `${id} gets away`);
+    assert(last > 55, `${id} was far away before it went`); assert.equal(puffs.length, 0); assert.equal(r.monsters.victim.hearts, 5, 'too scared to catch anybody');
+  }
+  // It keeps clear of the other player too, and does not go while they can see it.
+  const peer = { pid: 'ajames', name: 'James', x: 50, y: TOP, z: .5 }, two = rig({ peers: [peer] }); two.noMore(); two.game.settings.monsterSafe = true;
+  const t = two.put('boggart', 20); two.game.sleep.night = false;
+  assert(two.run(60, () => { if (t.rig) two.near = Math.min(flat(t.pos, peer), flat(t.pos, two.player.pos)); return !t.rig; }), 'slips out from between two people'); assert(two.near > 55, 'out of sight of both');
+}
+
+{ // One that cannot get away stays, even if everyone leaves and comes back, and goes when it can.
+  const r = rig(); r.noMore(); r.game.settings.monsterSafe = true;
+  for (let x = 4; x <= 24; x++) for (let z = -10; z <= 10; z++) if (x === 4 || x === 24 || Math.abs(z) === 10) for (let y = 0; y < 3; y++) r.world.set(x, TOP + y, z, B.STONE);
+  const m = r.put('skeleton', 14); r.run(1); r.game.sleep.night = false; r.run(90);
+  assert(r.monsters.own.length === 1 && m.rig, 'still there'); assert(!m.held, 'the yard is too big to count as a cage'); assert(m.pos.x > 4 && m.pos.x < 24 && Math.abs(m.pos.z) < 10);
+  assert(r.run(60, () => m.fleeing.rest > 5)); const at = { ...m.pos }; r.run(4); assert(flat(at, m.pos) < .1, 'stands still');
+  r.player.pos.x = 300; r.run(20); r.player.pos.x = .5; r.run(1); assert(r.monsters.own.length === 1 && m.rig, 'still there afterwards');
+  for (let y = 0; y < 3; y++) for (let z = -2; z <= 2; z++) r.world.set(24, TOP + y, z, B.AIR);
+  assert(r.run(120, () => !m.rig), 'finds the gap');
+  const again = rig(); again.noMore(); const n = again.put('boggart', 9); again.game.sleep.night = false; again.run(1); again.game.sleep.night = true; again.run(1); assert.equal(n.mood, MOOD.chase, 'brave again at night');
+
+  // Shut in a house with the player outside its only door: it uses the door.
+  const h = rig(); h.noMore(); h.game.settings.monsterSafe = true;
+  for (let x = 6; x <= 12; x++) for (let z = -3; z <= 3; z++) for (let y = 0; y < 4; y++) if (y === 3 || x === 6 || x === 12 || Math.abs(z) === 3) h.world.set(x, TOP + y, z, B.STONE);
+  for (const y of [0, 1]) h.world.set(6, TOP + y, 0, DOOR_CLOSED_ID);
+  const i = h.put('turnip', 9.5); h.game.sleep.night = false; assert(h.run(120, () => !i.rig), 'out of the door and away');
 }
 
 { // The other player sees them, and silence or nonsense removes or ignores them.

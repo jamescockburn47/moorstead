@@ -15,6 +15,7 @@ export const MONSTERS = Object.freeze([
     beaten: 'The Washing-Line Ghost was only a bedsheet after all!', caught: 'Whoooo! Smothered by a soggy bedsheet!' },
 ].map(Object.freeze));
 
+// `hiding` is only sent by tabs older than v3.9.57; frightened ones now run away as `hurt`.
 export const MOOD = Object.freeze({ wander: 0, chase: 1, hurt: 2, caged: 3, hiding: 4, beaten: 5 });
 export const MAX_ROWS = 8;
 export const VANISH = 1.1; // seconds a hiding or beaten monster takes to shrink away

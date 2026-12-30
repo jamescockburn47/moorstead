@@ -6,10 +6,11 @@ import { stepMobOnActiveBlocks } from './conveyor.js';
 import { findVoxelPath } from './npc-pathfind.js';
 import { nearbySurface, safeSurface } from './population-ground.js';
 import { checkHeld, shutIn } from './monster-cage.js';
+import { calm, runAway } from './monster-morning.js';
 import { MONSTERS, MOOD, VANISH, canCatch } from './monster-kinds.js';
 
 export const SIGHT = 34, FOLK_SIGHT = 18, TOO_FAR = 60, REACH_UP = 5;
-const WALK = { climbBuilt: true, updateYaw: false }, HIDE_AFTER = 3.5, STOP = 1.15;
+const WALK = { climbBuilt: true, updateYaw: false }, STOP = 1.15;
 
 const turn = (from, to, t) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * Math.min(1, t);
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -53,8 +54,6 @@ export function flingMonster(world, m, from, reach) {
   if (target) m.launch = { from: m.pos.clone(), target, age: 0, duration: 1.3, height: 3 + reach * .25, spin: 1 };
 }
 
-export function frighten(m) { if (m.mood < MOOD.hiding) { m.fleeing ??= HIDE_AFTER * (.6 + m.seed * .4); } }
-
 function flight(world, m, dt) {
   const l = m.launch; l.age += dt;
   const t = Math.min(1, l.age / l.duration);
@@ -76,15 +75,15 @@ function route(world, m, target, dt) {
 }
 
 // One step. Returns false once the monster has gone for good.
-export function stepMonster(game, m, dt, targets) {
+export function stepMonster(game, m, dt, targets, people = []) {
   const { world } = game, kind = MONSTERS[m.kind], still = () => stepGroundedMob(world, m, 0, 0, dt, WALK);
   if (m.mood >= MOOD.hiding) return (m.left -= dt) > 0;
   if (!world.isLoaded(m.pos.x, m.pos.z) || m.pos.y < 1) return false;
   if (!m.launch) unstick(world, m);
   // Caught ones stay put, day or night. One stuck in a trap waits to see if it is caught.
   const held = checkHeld(world, m, dt);
-  if (held) m.fleeing = null;
-  if (m.fleeing != null && !(m.recovery > 0) && (m.fleeing -= dt) <= 0) { m.mood = MOOD.hiding; m.left = VANISH; m.launch = null; return true; }
+  if (held) calm(m);
+  if (m.fleeing) { m.mood = MOOD.hurt; m.gloat = 0; } // too scared to catch anybody
   if (m.launch) { flight(world, m, dt); return true; }
   if (m.stun > 0) m.stun -= dt;
   if (m.recovery > 0) m.recovery -= dt;
@@ -94,11 +93,10 @@ export function stepMonster(game, m, dt, targets) {
   if (stepMobOnActiveBlocks(world, m, dt)) return true;
 
   let goal, speed = kind.speed;
-  const target = m.fleeing != null ? null : chooseTarget(m, targets);
-  if (m.fleeing != null) {
-    const away = targets.reduce((near, t) => !near || flat(t.pos, m.pos) < flat(near.pos, m.pos) ? t : near, null)?.pos || m.pos;
-    const angle = flat(m.pos, away) < .1 ? m.yaw : Math.atan2(m.pos.x - away.x, m.pos.z - away.z);
-    goal = { x: m.pos.x + Math.sin(angle) * 9, z: m.pos.z + Math.cos(angle) * 9 }; speed = Math.max(4, speed) * 1.25; m.mood = MOOD.wander;
+  const target = m.fleeing ? null : chooseTarget(m, targets);
+  if (m.fleeing) {
+    goal = runAway(world, m, people, dt); speed = Math.max(4, speed) * 1.25;
+    if (!goal) { still(); return true; }
   } else if (target) {
     m.mood = MOOD.chase; m.gloat = Math.max(0, m.gloat - dt);
     if (flat(target.pos, m.pos) < STOP && !m.gloat) m.gloat = 1.4; // caught them: stand and cackle, so they can run
@@ -113,8 +111,9 @@ export function stepMonster(game, m, dt, targets) {
     goal = m.goal;
   }
   const want = Math.atan2(goal.x - m.pos.x, goal.z - m.pos.z);
-  if (target) game.doors?.openAheadForNpc(m, want);
-  const steered = steerAroundObstacles(world, m, want, { climbBuilt: true, dt });
+  if (target || m.fleeing) game.doors?.openAheadForNpc(m, want);
+  // A way out is already clear of walls, so walk it exactly rather than keeping wide of them.
+  const steered = m.fleeing?.path ? { heading: want } : steerAroundObstacles(world, m, want, { climbBuilt: true, dt });
   if (steered.blocked || steered.heading == null) { m.goal = null; still(); return true; }
   const { moved } = stepGroundedMob(world, m, Math.sin(steered.heading) * speed, Math.cos(steered.heading) * speed, dt, WALK);
   m.moved += moved; m.yaw = turn(m.yaw, steered.heading, dt * 9);

@@ -31,7 +31,7 @@ export const PLAY_GUIDE = [
     steps: ['If one catches you it knocks you over and takes a heart. You have five hearts, and they grow back. Lose them all and you faint and wake up at your base.',
       'Fight back: open Weapons (G) or Bombs (X), put the crosshair on the monster and fire. Big ones take more hits.',
       'Or set a trap: open Build → Traps. A cage trap holds a monster, and so does a deep pit or a jail with no door. A spring trap flings it, and a sticky trap slows it down.',
-      'To get away, fly up high, get in a vehicle, or press N to go to bed. In the morning the free ones run away and hide.'],
+      'To get away, fly up high, get in a vehicle, or press N to go to bed. In the morning the free ones run away. Any that cannot get away stay where they are, too scared to hurt you.'],
     facts: ['Caught monsters stay caught, even in the morning and when you come back another day. Break the cage to let one go.',
       'Monsters cannot break buildings, but they can open doors. A room with no door keeps them out.',
       'They chase villagers and animals too. Everybody gets back up again.',
