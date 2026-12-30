@@ -23,7 +23,18 @@ async function photograph(page, path) {
   await page.waitForTimeout(900); await page.screenshot({ path });
 }
 
-test('freeplay monsters: come at night, are shared, catch, can be switched off for one player, and hide at dawn', async ({ page, context }, testInfo) => {
+// Every free monster has either got well away or stopped where it is, and none has shrunk away.
+async function morning(page) {
+  let before = null;
+  await expect.poll(async () => {
+    const { list } = await monsters(page), p = (await state(page)).player;
+    expect(list.filter(m => m.mood === 4)).toEqual([]);
+    const free = list.filter(m => m.mood !== 3 && Math.hypot(m.x - p.x, m.z - p.z) < 30).map(m => [m.kind, Math.round(m.x), Math.round(m.z)].join());
+    const settled = free.every(m => before?.includes(m)); before = free; return settled;
+  }, { timeout: 120000, intervals: [2500] }).toBe(true);
+}
+
+test('freeplay monsters: come at night, are shared, catch, can be switched off for one player, and run away at dawn', async ({ page, context }, testInfo) => {
   test.setTimeout(240000);
   const errors = await prepare(page);
   const other = await context.browser().newContext({ viewport: { width: 800, height: 600 }, serviceWorkers: 'block', baseURL: testInfo.project.use.baseURL });
@@ -57,7 +68,16 @@ test('freeplay monsters: come at night, are shared, catch, can be switched off f
 
     await setTime(page, .3);
     await expect(page.locator('.fp-notice')).toContainText('running away to hide');
-    await expect.poll(async () => (await monsters(page)).list.length + (await monsters(james)).list.length, { timeout: 90000 }).toBe(0);
+    // They used to shrink away on the spot after three seconds.
+    await expect.poll(async () => (await monsters(page)).list.every(m => m.mood === 2 || m.mood === 3), { timeout: 10000 }).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      const { list } = await monsters(page);
+      if (i < 3) expect(list.length).toBeGreaterThan(0);
+      expect(list.filter(m => m.mood !== 2 && m.mood !== 3)).toEqual([]);
+      if (i === 1) await page.screenshot({ path: testInfo.outputPath('running-away.png') });
+      await page.waitForTimeout(2000);
+    }
+    await morning(page); await morning(james);
     expect(errors).toEqual([]); expect(otherErrors).toEqual([]);
   } finally { await other.close(); }
 });
@@ -87,7 +107,7 @@ test('freeplay monsters: one in a cage is still there in the morning and after c
   await expect.poll(caged, { timeout: 20000 }).toBe(1);
   await setTime(page, .3);
   await expect(page.locator('.fp-notice')).toContainText('running away to hide');
-  await expect.poll(async () => (await monsters(page)).list.length, { timeout: 90000 }).toBe(1);
+  await morning(page);
   await page.waitForTimeout(6000); expect(await caged()).toBe(1);
   await page.screenshot({ path: testInfo.outputPath('morning.png') });
   await page.reload();
