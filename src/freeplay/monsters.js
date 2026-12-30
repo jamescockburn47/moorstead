@@ -10,7 +10,8 @@ import { MONSTERS, MOOD, VANISH, attackOf, monsterRow, validMonsters } from './m
 import { MonsterModels } from './monster-models.js';
 import { MonsterVictim } from './monster-player.js';
 import { CaughtStore, MAX_KEPT, rowsToShare } from './monster-cage.js';
-import { TOO_FAR, flingMonster, frighten, hurtMonster, scareFolk, spawnSpot, stepMonster } from './monster-brain.js';
+import { TOO_FAR, flingMonster, hurtMonster, scareFolk, spawnSpot, stepMonster } from './monster-brain.js';
+import { calm, cannotLeave, frighten } from './monster-morning.js';
 
 const CAP = { plain: 4, fine: 6 }, SILENT = 3, SEND = .2, HEARTBEAT = 1;
 const TRAP_HURT = new Map([[SPRING_ID, 2], [STICKY_ID, 1], [TRICK_FLOOR_ID, 1]]);
@@ -81,13 +82,20 @@ export class FreeplayMonsters {
       const night = g.sleep.night, p = g.player.pos;
       let kept = 0;
       if (night) this.spawn(dt); else this.wait = 5;
-      const targets = this.own.length ? this.targets() : [];
+      const targets = this.own.length ? this.targets() : [], peers = g.peers.locations(), people = [p, ...peers];
       this.own = this.own.filter(m => {
         const near = Math.hypot(m.pos.x - p.x, m.pos.z - p.z) < TOO_FAR;
         // Nobody is there to see it, so a caught one simply waits.
         if (m.held && ++kept <= MAX_KEPT && !(near && g.world.isLoaded(m.pos.x, m.pos.z)) && m.mood < MOOD.hiding) return true;
-        if (!night || g.battle?.me) frighten(m);
-        const stays = stepMonster(g, m, dt, targets) && near;
+        if (!night || g.battle?.me) frighten(m); else calm(m);
+        if (m.fleeing && !m.held && m.mood < MOOD.hiding) {
+          // Out of everyone's sight it has got away. One that could not get away waits there.
+          const loaded = g.world.isLoaded(m.pos.x, m.pos.z);
+          const seen = near && isWithinMeshedView(g.world, Math.floor(m.pos.x), Math.floor(m.pos.z), p, 0) || peers.some(o => Math.hypot(m.pos.x - o.x, m.pos.z - o.z) < TOO_FAR);
+          if (!seen && !cannotLeave(m)) { this.gone(m); return false; }
+          if (!seen || !loaded) return true;
+        }
+        const stays = stepMonster(g, m, dt, targets, people) && (near || !!m.fleeing);
         if (!stays) this.gone(m);
         return stays;
       });
