@@ -15,7 +15,7 @@ const BLOCK_TINTS = new Map([
   [B.WOOD, 0x6b4728], [B.LOG, 0x6b4728], [B.PLANKS, 0xb88b52], [B.LEAVES, 0x4b8a3a],
   [B.COBBLE, 0x777c82], [B.STONEBRICK, 0x9499a0], [B.BRICK, 0xb0533c], [B.SNOW, 0xf2f7fc],
   [B.GRAVEL, 0x8c877f], [B.SLATE, 0x4d5461], [B.CLAY, 0x9e7d6c], [B.GLASS, 0xb6e8fa],
-  [213, 0xc92c22], [222, 0xe8b52c], [224, 0x2f1e42], [229, 0xff9a28],
+  [213, 0xc92c22], [222, 0xe8b52c], [224, 0x2f1e42], [229, 0xff9a28], [239, 0xc4e6f2],
 ]);
 
 function tintForBlock(id) {

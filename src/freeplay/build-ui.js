@@ -73,7 +73,7 @@ export function renderBuildCatalogue(ui, parent) {
 
   const allBlocks = [
     { id: 'highlighter', name: 'Highlighter', cat: 'active', group: 'active', highlighter: true, description: 'Highlight & label areas (like a sauna) block-by-block so villagers can find them. Never places a block!' },
-    ...SANDBOX_BLOCKS.filter(b => !b.hidden).map(b => ({ ...b, group: b.cat === 'trap' ? 'traps' : b.cat === 'active' ? 'active' : 'viking' })),
+    ...SANDBOX_BLOCKS.filter(b => !b.hidden).map(b => ({ ...b, group: b.cat === 'trap' ? 'traps' : b.cat === 'active' || b.cat === 'classic' ? b.cat : 'viking' })),
     ...FUTURE_BLOCKS.filter(b => b.id !== 206).map(b => ({ ...b, group: 'future' })),
     ...BLOCK_CATALOGUE.map(b => ({ ...b, group: 'classic' })),
   ];

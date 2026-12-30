@@ -1,6 +1,6 @@
 // Borrow the terrain atlas; own only the merged vehicle geometry and materials.
 import * as THREE from 'three';
-import { BLOCKS } from '../defs.js';
+import { BLOCKS, isClear } from '../defs.js';
 import { tileUV } from '../textures.js';
 
 const MAX_VEHICLES = 16, MAX_CELLS = 512;
@@ -14,6 +14,7 @@ const FACES = [
 ];
 const SHADE = [.82, .82, .6, 1, .74, .74];
 const validPose = pose => pose && ['x', 'y', 'z', 'yaw'].every(key => Number.isFinite(pose[key]));
+const seeThrough = id => BLOCKS[id].kind === 'cutout' || isClear(id);
 const cellKey = (x, y, z) => `${x},${y},${z}`;
 
 function validCells(cells) {
@@ -32,10 +33,10 @@ function mergedGeometry(cells) {
   const occupied = new Map(cells.map(row => [cellKey(...row), row[3]]));
   const position = [], normal = [], uv = [], colour = [], indices = [[], []];
   for (const [x, y, z, id] of cells) {
-    const def = BLOCKS[id], pass = def.kind === 'cutout' ? 1 : 0;
+    const def = BLOCKS[id], pass = seeThrough(id) ? 1 : 0;
     for (let f = 0; f < FACES.length; f++) {
       const { dir, corners } = FACES[f], neighbour = occupied.get(cellKey(x + dir[0], y + dir[1], z + dir[2]));
-      if (neighbour != null && (BLOCKS[neighbour].kind !== 'cutout' || neighbour === id)) continue;
+      if (neighbour != null && (!seeThrough(neighbour) || neighbour === id)) continue;
       const tile = f === 3 ? def.tex.t : f === 2 ? def.tex.b : f === 5 && def.sFront != null ? def.sFront : def.tex.s;
       const [u0, v0, u1, v1] = tileUV(tile), base = position.length / 3;
       for (const corner of corners) {
