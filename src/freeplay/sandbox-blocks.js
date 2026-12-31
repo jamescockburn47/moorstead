@@ -1,10 +1,13 @@
-// Free Play expanded sandbox materials (IDs 210..240, atlas tiles 130..160; traps live in trap-blocks.js, the sign in sign-block.js):
+// Free Play expanded sandbox materials (IDs 210..246, atlas tiles 130..166; traps live in trap-blocks.js, the sign in sign-block.js,
+// table, chair and food in table-blocks.js):
 // Active/dynamic blocks (lava, bouncy slime, speed boost, TNT, jump geyser, ice rink, conveyor, fireworks)
 // plus Viking Age (900 AD) & treasure/volcanic materials. Leaves FUTURE_BLOCKS (200..208) untouched.
 import { BLOCKS } from '../defs.js';
 import { ATLAS_TILES, tileUV } from '../textures.js';
 import { TRAP_BLOCKS, paintTrapTile } from './trap-blocks.js';
 import { SIGN_BLOCK, SIGN_ID, paintSignTile } from './sign-block.js';
+import { TABLE_BLOCKS, paintTableTile } from './table-blocks.js';
+import { modelQuads } from '../blockModel.js';
 
 export const SANDBOX_BLOCKS = Object.freeze([
   { id: 210, tile: 130, name: 'Molten lava', cat: 'active', light: true, description: 'Glowing lava! Emits embers and launches you skyward with a fiery whoosh.' },
@@ -30,6 +33,7 @@ export const SANDBOX_BLOCKS = Object.freeze([
   { id: 239, tile: 159, name: 'Glass block', cat: 'classic', clear: true, description: 'Clear glass you can see straight through! Solid to stand on. Joined blocks make one big window.' },
   SIGN_BLOCK,
   ...TRAP_BLOCKS,
+  ...TABLE_BLOCKS,
 ].map(Object.freeze));
 
 export const DOOR_CLOSED_ID = 226;
@@ -49,6 +53,7 @@ export function registerSandboxBlocks() {
       ...(row.light ? { light: true } : {}),
       ...(row.plate ? { plate: true } : {}),
       ...(row.clear ? { clear: true } : {}),
+      ...(row.model ? { model: row.model } : {}),
       ...(row.door ? { door: true, doorOpen: !!row.doorOpen } : {}),
       tex: Object.freeze({ t: row.cap ?? row.tile, s: row.tile, b: row.cap ?? row.tile }),
       freeplaySandbox: true,
@@ -71,7 +76,7 @@ export function sandboxTilePixels(id) {
     rect(ins, ins, w, 1, hex); rect(ins, 15 - ins, w, 1, hex);
     rect(ins, ins, 1, w, hex); rect(15 - ins, ins, 1, w, hex);
   };
-  if (paintTrapTile(id, { rect, dot, frame }) || paintSignTile(id, { rect, dot, frame })) return px;
+  if (paintTrapTile(id, { rect, dot, frame }) || paintSignTile(id, { rect, dot, frame }) || paintTableTile(id, { rect, dot })) return px;
   if (id === 210) { // Molten lava
     rect(0, 0, 16, 16, 0xd93a0b);
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
@@ -211,12 +216,35 @@ export function paintSandboxAtlas(atlas) {
   return atlas;
 }
 
+// A small picture of a shaped block, from the same boxes the world draws.
+function modelIcon(row, tile) {
+  const icon = document.createElement('canvas'); icon.width = icon.height = 40;
+  const ctx = icon.getContext('2d'), faces = [], shown = { 3: 0, 0: .14, 4: .3 }, zoom = row.food ? 1.45 : 1;
+  ctx.imageSmoothingEnabled = false;
+  const flat = (x, y, z) => [20 + (x - z) * 15 * zoom, 27 - (y - .5) * 17 * zoom + (1 - x - z) * -7.5 * zoom - (row.food ? 7 : 0)];
+  modelQuads(row.id, row.model, () => 0, (f, corners) => {
+    if (!(f in shown)) return;
+    const mid = [0, 1, 2].map(k => corners.reduce((n, c) => n + c[k], 0) / 4);
+    faces.push({ f, corners, far: mid[1] * 1.2 - mid[0] - mid[2] });
+  });
+  faces.sort((a, b) => a.far - b.far);
+  for (const { f, corners } of faces) {
+    const at = corners.map(c => flat(1 - c[0], c[1], c[2])), [a, b, c, d] = at;
+    ctx.beginPath(); for (const [x, y] of [a, b, d, c]) ctx.lineTo(x, y); ctx.closePath();
+    const u = corners.reduce((n, p) => n + p[3], 0) / 4, v = corners.reduce((n, p) => n + p[4], 0) / 4;
+    const [r, g, bl] = tile.getContext('2d').getImageData(Math.min(15, Math.floor(u * 16)), Math.min(15, Math.floor((1 - v) * 16)), 1, 1).data;
+    ctx.fillStyle = `rgb(${[r, g, bl].map(n => Math.round(n * (1 - shown[f]))).join(',')})`; ctx.fill();
+  }
+  return icon.toDataURL();
+}
+
 export function getSandboxIconURL(id) {
   if (!byId.has(id) || typeof document === 'undefined') return null;
   if (icons.has(id)) return icons.get(id);
   const tile = document.createElement('canvas'); tile.width = tile.height = PAYLOAD;
   const tc = tile.getContext('2d'), patch = tc.createImageData(PAYLOAD, PAYLOAD);
   patch.data.set(sandboxTilePixels(id)); tc.putImageData(patch, 0, 0);
+  if (byId.get(id).model) { const url = modelIcon(byId.get(id), tile); icons.set(id, url); return url; }
   if (byId.get(id).clear) { tc.globalCompositeOperation = 'destination-over'; tc.fillStyle = 'rgba(96,176,206,.45)'; tc.fillRect(0, 0, PAYLOAD, PAYLOAD); }
   if (id === SIGN_ID) { tc.fillStyle = '#2a1a0e'; for (const [y, w] of [[4, 8], [7, 6], [10, 8]]) tc.fillRect(8 - w / 2, y, w, 1); } // a hint of writing
   const icon = document.createElement('canvas'); icon.width = icon.height = 40;

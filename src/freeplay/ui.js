@@ -62,6 +62,7 @@ export class FreeplayUI {
     this.peopleBtn=button(tools,'People',()=>this.open('people'));
     this.talk=button(tools,'Talk',()=>actions.talkNearest?.(),'fp-primary');this.talk.hidden=true;
     this.sign=button(tools,'✏️ Write',()=>actions.writeSign?.(),'fp-primary');this.sign.hidden=true;
+    this.dine=button(tools,'🪑 Sit',()=>actions.dine?.(),'fp-primary');this.dine.hidden=true;
     this.fly = button(tools, 'Fly', () => actions.fly());
     this.setBaseBtn = button(tools, '🚩 Set Base', () => actions.setBase?.(), 'fp-base-btn');
     this.undo = button(tools, 'Undo', () => actions.undo());
@@ -143,7 +144,7 @@ export class FreeplayUI {
   menu() {
     element('p', '', 'Infinite supplies and health. No chores. Everything here belongs to this separate free-play world.', this.panelContent);
     button(this.panelContent,'How to play',()=>this.open('help'),'fp-primary');
-    element('p', '', 'WASD: walk · drag/mouse: look · F: fly · Space: up/jump · Shift: down · Z: faster/turbo · B: build · X: bombs · G: weapons · K: plant Base Flag · H: return to Base · R: rotate build, or write on a sign · M: map and time of day · N: sleep at night', this.panelContent);
+    element('p', '', 'WASD: walk · drag/mouse: look · F: fly · Space: up/jump · Shift: down · Z: faster/turbo · B: build · X: bombs · G: weapons · K: plant Base Flag · H: return to Base · R: rotate build, write on a sign, sit on a chair or eat · M: map and time of day · N: sleep at night', this.panelContent);
     if(!this.actions.battleLocked?.()){
       button(this.panelContent, '🚩 Set Base Flag here (K)', () => { this.actions.setBase?.(); this.panel.close(); }, 'fp-base-btn');
       button(this.panelContent, this.actions.hasBase?.() ? '🏠 Return to flagged base (H)' : 'Back to village (H)', () => { this.actions.home(); this.panel.close(); });

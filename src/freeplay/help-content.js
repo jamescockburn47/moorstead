@@ -48,6 +48,7 @@ export const PLAY_GUIDE = [
       'Fire cage trap: whoever steps on it is shut in a burning cage and catches fire. After a few seconds the cage burns away and lets them go, and the flames soon die down. Nobody gets hurt, and water puts the fire out at once.',
       'Want windows? The Glass block is in Build → 1900 Classic. It is see-through, but nobody can walk through it.',
       'Want to write something? The Sign block is in Build → 1900 Classic. Walk up to it, press R (or Write on a tablet), type your words and press Enter. Everyone can read it, and pressing R again changes it. Signs keep their words on vehicles too.',
+      'Hungry? Build → Table & Food has a table, a chair and things to eat. Tables side by side join into one long table, and a chair next to a table tucks itself under. Press R at a chair to sit down (or Sit on a tablet), put food on the table with Place, and press R to eat it. Eating gives you hearts back. Walk or jump to get up.',
       'Use Undo to reverse the newest shared action. One Undo reverses a whole brush or prefab placement.'],
     facts: ['No supplies are consumed. Keep building without gathering resources.',
       'Walls and hills block shots. Leave doorways, wide routes and steps so soldiers can move.',

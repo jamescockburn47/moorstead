@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { BLOCKS, isClear } from '../defs.js';
 import { tileUV } from '../textures.js';
+import { modelQuads } from '../blockModel.js';
 
 const MAX_VEHICLES = 16, MAX_CELLS = 512;
 const FACES = [
@@ -34,6 +35,18 @@ function mergedGeometry(cells) {
   const position = [], normal = [], uv = [], colour = [], indices = [[], []];
   for (const [x, y, z, id] of cells) {
     const def = BLOCKS[id], pass = seeThrough(id) ? 1 : 0;
+    if (def.model) {
+      const [u0, v0, u1, v1] = tileUV(def.tex.s);
+      modelQuads(id, def.model, (dx, dz) => occupied.get(cellKey(x + dx, y, z + dz)) ?? 0, (f, corners) => {
+        const base = position.length / 3;
+        for (const [cx, cy, cz, u, v] of corners) {
+          position.push(x + cx - .5, y + cy, z + cz - .5); normal.push(...FACES[f].dir);
+          uv.push(u0 + u * (u1 - u0), v0 + v * (v1 - v0)); colour.push(SHADE[f], SHADE[f], SHADE[f]);
+        }
+        indices[pass].push(base, base + 1, base + 2, base + 2, base + 1, base + 3);
+      });
+      continue;
+    }
     for (let f = 0; f < FACES.length; f++) {
       const { dir, corners } = FACES[f], neighbour = occupied.get(cellKey(x + dir[0], y + dir[1], z + dir[2]));
       if (neighbour != null && (!seeThrough(neighbour) || neighbour === id)) continue;

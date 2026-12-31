@@ -18,6 +18,7 @@ MAX_HISTORY = 20
 MAX_INVERSE_CELLS = 400_000
 MAX_RECEIPTS = 4096
 SIGN_ID = 240
+LAST_BLOCK = 246  # 241 table, 242 chair, 243-246 food
 BOMBS = {
     "grenade": (4, 3, 6),
     "dynamite": (7, 5, 10),
@@ -52,7 +53,7 @@ def coordinate(value):
 def block_id(value, air=True):
     return (integer(value, 0 if air else 1, 62)
             or integer(value, 200, 208)
-            or integer(value, 210, SIGN_ID))
+            or integer(value, 210, LAST_BLOCK))
 
 
 def validate_command(value):
