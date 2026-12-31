@@ -3,18 +3,17 @@ import { voxelIndex } from './terrain-overrides.js';
 
 const removals = new WeakMap();
 function chunkRemovals(world, cx, cz) {
-  let cache = removals.get(world);
-  if (cache?.revision !== world.revision) { cache = { revision: world.revision, chunks: new Map() }; removals.set(world, cache); }
-  const key = `${cx},${cz}`;
-  if (cache.chunks.has(key)) return cache.chunks.get(key);
-  const cells = world.overrides.getChunk(cx, cz)?.cells;
-  if (!cells) { cache.chunks.set(key, null); return null; }
+  const row = world.overrides.getChunk(cx, cz);
+  if (!row) return null;
+  const kept = removals.get(row);
+  if (kept && kept.digs === row.digs) return kept.columns; // nothing dug here since last time
+  const { cells } = row;
   const columns = new Uint8Array(CHUNK * CHUNK).fill(HEIGHT);
   for (let i = CHUNK * CHUNK; i < cells.length; i++) if (cells[i] === 1) {
     const column = i % (CHUNK * CHUNK), y = Math.floor(i / (CHUNK * CHUNK));
     if (y < columns[column]) columns[column] = y;
   }
-  cache.chunks.set(key, columns);
+  removals.set(row, { digs: row.digs, columns });
   return columns;
 }
 

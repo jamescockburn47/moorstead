@@ -13,6 +13,7 @@ import { TrapController } from './traps.js';
 export { LIFT_ID, FUSE_ID };
 
 const MAX_PARTS = 220;
+const LIVELY_IDS = [FIREWORKS_ID, LIFT_ID, GEYSER_ID, LAVA_ID, MAGMA_ID, CONVEYOR_ID]; // blocks that give off sparks and the like
 const FIREWORK_PALETTE = [0xffd84a, 0x3bf2ff, 0xff5ac8, 0x72ff64, 0xff7a34, 0xc688ff];
 
 export class ActiveBlocksController {
@@ -197,9 +198,8 @@ export class ActiveBlocksController {
       this.ambientT = 0.22;
       const px = p.pos.x, py = p.pos.y, pz = p.pos.z, now = g.elapsed || 0;
       let budget = 28;
-      for (const [cx, cy, cz, id] of w.overrides.cells()) {
+      for (const id of LIVELY_IDS) for (const [cx, cy, cz] of w.overrides.find(id)) {
         if (budget <= 0) break;
-        if (id !== LAVA_ID && id !== GEYSER_ID && id !== CONVEYOR_ID && id !== FIREWORKS_ID && id !== MAGMA_ID && id !== LIFT_ID) continue;
         const d2 = (cx - px) ** 2 + (cz - pz) ** 2 + (cy - py) ** 2;
         if (d2 > 576) continue;
         budget--;

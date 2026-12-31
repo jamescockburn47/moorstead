@@ -8,6 +8,7 @@
 // the lane — same lifecycle as the permanent way (rails.js). PURE OVERLAY: no world-data writes.
 // Where the lane meets a beck the tiles stop at the bank (NPCs ford it on foot); it crosses the line
 // at grade (tiles laid straight over the rail columns). No plank bridges, no level crossings.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { B, CHUNK, HEIGHT } from './defs.js';
 import { hash2i, mulberry32 } from './noise.js';
@@ -31,7 +32,7 @@ function makeLaneTexture() {
   const S = 16;
   const c = document.createElement('canvas');
   c.width = S; c.height = S;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   if (!ctx) return null;
   const rng = mulberry32(0x4c414e45); // 'LANE' — deterministic across clients
   for (let y = 0; y < S; y++) {

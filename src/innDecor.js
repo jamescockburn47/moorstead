@@ -16,6 +16,7 @@
 //      yule), keyed on festivalState(season.yearPhase).active;
 //   6. [D4] a bragging board above the servery: the LOCAL player's pub-games
 //      record (gameStatsRows), rebuilt on gameRecord revision.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { TILE } from './defs.js';
 import { isFine, nightFromSkyTime, addWindowGlow, addBillboard } from './festivalKit.js';
@@ -96,7 +97,7 @@ function parlourToWorld(plan, cell) {
 function makeSignTexture(text) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 128;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.fillStyle = SIGN_BOARD_COLOR;
   x.fillRect(0, 0, c.width, c.height);
   x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -123,7 +124,7 @@ function makeSignTexture(text) {
 function makeBoardTexture(lines) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 320;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.fillStyle = SIGN_BOARD_COLOR;
   x.fillRect(0, 0, c.width, c.height);
   x.textAlign = 'left'; x.textBaseline = 'middle';
@@ -147,7 +148,7 @@ function newCanvas(w, h) { const c = document.createElement('canvas'); c.width =
 
 // back-bar: dark shelving, ranked bottles, a foxed brewery mirror, a pewter row.
 function makeBackBarTexture() {
-  const c = newCanvas(384, 224), x = c.getContext('2d');
+  const c = newCanvas(384, 224), x = softContext(c);
   x.fillStyle = '#20140b'; x.fillRect(0, 0, c.width, c.height);
   // mirror (centre)
   x.fillStyle = '#3b4a4a'; x.fillRect(150, 30, 84, 150);
@@ -171,7 +172,7 @@ function makeBackBarTexture() {
 
 // a public-bar dartboard: cream/black wedges with red+green rings.
 function makeDartboardTexture() {
-  const c = newCanvas(200, 200), x = c.getContext('2d'), cx = 100, cy = 100;
+  const c = newCanvas(200, 200), x = softContext(c), cx = 100, cy = 100;
   x.clearRect(0, 0, 200, 200);
   for (let r = 96; r > 0; r -= 2) {
     const wedge = Math.floor(r / 6) % 2;
@@ -188,7 +189,7 @@ function makeDartboardTexture() {
 
 // a made-up letting bed: a patchwork coverlet. Varied by index (no randomness).
 function makeQuiltTexture(i) {
-  const c = newCanvas(96, 96), x = c.getContext('2d');
+  const c = newCanvas(96, 96), x = softContext(c);
   const palettes = [['#7a3b2e', '#c9a24b', '#3b5a4a'], ['#3a4a6a', '#b0a58a', '#6a2f3a'], ['#5a4a2a', '#8a9a6a', '#7a3b2e'], ['#4a3b5a', '#c9a24b', '#3b5a4a']];
   const pal = palettes[i % palettes.length];
   for (let a = 0; a < 6; a++) for (let b = 0; b < 6; b++) { x.fillStyle = pal[(a + b + i) % pal.length]; x.fillRect(a * 16, b * 16, 16, 16); }
@@ -199,7 +200,7 @@ function makeQuiltTexture(i) {
 
 // a plain-dial tavern wall clock (NOT a longcase — period-correct for a tap room).
 function makeClockTexture() {
-  const c = newCanvas(128, 128), x = c.getContext('2d'), cx = 64, cy = 64;
+  const c = newCanvas(128, 128), x = softContext(c), cx = 64, cy = 64;
   x.clearRect(0, 0, 128, 128);
   x.fillStyle = '#1a1207'; x.beginPath(); x.arc(cx, cy, 62, 0, 6.2832); x.fill();
   x.fillStyle = '#efe6cf'; x.beginPath(); x.arc(cx, cy, 52, 0, 6.2832); x.fill();
@@ -213,7 +214,7 @@ function makeClockTexture() {
 // a game board chalked/inlaid on a tabletop, one per game, so a game table reads
 // as a game in play and can't be mistaken for a plain settle.
 function makeGameBoardTexture(game) {
-  const c = newCanvas(128, 128), x = c.getContext('2d');
+  const c = newCanvas(128, 128), x = softContext(c);
   x.fillStyle = '#5a3d22'; x.fillRect(0, 0, 128, 128); // dark polished wood
   const dot = (px, py, col) => { x.fillStyle = col; x.beginPath(); x.arc(px, py, 4, 0, 6.2832); x.fill(); };
   if (game === 'merrils') {
@@ -258,7 +259,7 @@ function makeGameBoardTexture(game) {
 
 // Viking Mead Hall wall props: bound oak mead barrels, drinking horns, red/gold banner
 function makeMeadWallTexture() {
-  const c = newCanvas(384, 224), x = c.getContext('2d');
+  const c = newCanvas(384, 224), x = softContext(c);
   x.fillStyle = '#26180d'; x.fillRect(0, 0, c.width, c.height);
   // woven crimson-and-ochre Norse banner in centre
   x.fillStyle = '#7e241b'; x.fillRect(142, 16, 100, 178);
@@ -281,7 +282,7 @@ function makeMeadWallTexture() {
 
 // Painted Norse round wooden shield with iron boss & rim
 function makeVikingShieldTexture(i = 0) {
-  const c = newCanvas(200, 200), x = c.getContext('2d'), cx = 100, cy = 100;
+  const c = newCanvas(200, 200), x = softContext(c), cx = 100, cy = 100;
   x.clearRect(0, 0, 200, 200);
   const pals = [['#8f2419', '#e2c574'], ['#1f4b6e', '#e5dec6'], ['#2f5a2c', '#d8a642']];
   const [c1, c2] = pals[i % pals.length];

@@ -86,8 +86,7 @@ export class TrapFire {
     const { world, player: { pos: p } } = this.game, near = [];
     this.bars = [];
     if (!world.overrides?.size) return;
-    for (const [x, y, z, id] of world.overrides.cells()) {
-      if (id !== FIRE_BARS_ID) continue;
+    for (const [x, y, z] of world.overrides.find(FIRE_BARS_ID)) {
       const far = Math.hypot(x + .5 - p.x, y - p.y, z + .5 - p.z);
       if (far < RANGE && isWithinMeshedView(world, x, z, p, 0)) near.push([far, x, y, z]);
     }

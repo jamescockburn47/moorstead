@@ -2,6 +2,7 @@
 // separate bodies that bend through t' curves, wi' spoked drivers, working
 // coupling rods, a rounded boiler an' a carmine NYMR-style carriage.
 // Local +z = direction of travel for every part.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { disposeModel } from './disposeModel.js';
 import { finish } from './coachFinishes.js';
@@ -97,7 +98,7 @@ function nerEmblem() {
   if (typeof document === 'undefined') return null;
   if (_nerMat) return _nerMat;
   const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d'), cx = S / 2, cy = S / 2;
+  const x = softContext(c), cx = S / 2, cy = S / 2;
   const CRIM = '#6b1f24', CRIMD = '#4a141a', GOLD = '#c9a94a', CREAM = '#ece3cc';
   const disc = (r, col) => { x.fillStyle = col; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill(); };
   disc(122, CRIMD); disc(116, GOLD); disc(110, CRIM); disc(84, CREAM);
@@ -137,7 +138,7 @@ function nerPlate() {
   if (typeof document === 'undefined') return null;
   if (_nerPlate) return _nerPlate;
   const W = 256, H = 128, c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   x.fillStyle = '#17171b'; x.beginPath(); x.ellipse(W / 2, H / 2, 122, 60, 0, 0, 7); x.fill();
   x.strokeStyle = '#b8923a'; x.lineWidth = 7; x.beginPath(); x.ellipse(W / 2, H / 2, 116, 54, 0, 0, 7); x.stroke();
   x.fillStyle = '#d8b95a'; x.textAlign = 'center'; x.textBaseline = 'middle';

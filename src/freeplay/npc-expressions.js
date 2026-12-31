@@ -1,6 +1,7 @@
 // Procedural 3D villager facial expressions (smile, frown, laugh, surprised, neutral).
 // Swaps the front face canvas texture on a villager's sculpted head without adding meshes
 // or mutating entities.js shared materials.
+import { softContext } from '../softCanvas.js';
 import * as THREE from 'three';
 
 const _exprTex = new Map();
@@ -13,7 +14,7 @@ function buildFaceTexture(expression) {
   const SZ = 64;
   c.width = SZ * 2;
   c.height = SZ;
-  const ctx = c.getContext?.('2d');
+  const ctx = softContext(c);
   if (!ctx || typeof ctx.fillRect !== 'function') { _exprTex.set(expression, null); return null; }
 
   let s = 0x51a7 ^ (expression.length * 419);

@@ -1,3 +1,4 @@
+import { softContext } from './softCanvas.js';
 import { mountTour } from './expressTour.js';
 // src/christmasExpress.js — Public "Moorstead Christmas Express" Solo Adventure (c.1900 Yorkshire Moors).
 // Transient solo experience, with no multiplayer or village brain dependency.
@@ -220,7 +221,7 @@ function makeParcelSign(label) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 560; c.height = 116;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   if (!ctx) return null;
   ctx.clearRect(0, 0, 560, 116);
   ctx.fillStyle = 'rgba(252, 246, 228, 0.96)';

@@ -2,6 +2,7 @@
 // Replaces 1900 NER steam trains when playing c. 900 AD (ERA_VIKING).
 // Pure route/schedule functions are Node-safe for verify scripts; Three.js meshes
 // are only created when buildLongship() / LongshipFleet is instantiated.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { WATER_LEVEL } from './defs.js';
 import { makeVillager, outfitSpecFor, lookFromSpec } from './entities.js';
@@ -149,7 +150,7 @@ function makeSailTexture(stripeHex, creamHex, variant = 0) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 128; c.height = 128;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   const stripes = 7;
   const sw = c.width / stripes;
   for (let i = 0; i < stripes; i++) {

@@ -1,3 +1,4 @@
+import { softContext } from '../softCanvas.js';
 import { fitMap, projectMap, mapHeading, peerGuidance } from './map-math.js';
 import { describeTime } from './day-clock.js';
 
@@ -129,7 +130,7 @@ export class FreeplayMap {
     const labelX=Math.max(75,Math.min(565,x));ctx.strokeText(label,labelX,y+labelOffset);ctx.fillText(label,labelX,y+labelOffset);
   }
   background(frame) {
-    const g=this.game,geo=g.world.gen.geo,ctx=this.base.getContext('2d');
+    const g=this.game,geo=g.world.gen.geo,ctx=softContext(this.base);
     // A bounded coarse relief map, including loaded crater floors. No chunks generated.
     for(let row=0;row<24;row++)for(let col=0;col<40;col++){
       const x=frame.cx+(210-(row+.5)*17.5)/frame.scale,z=frame.cz+((col+.5)*16-320)/frame.scale;

@@ -957,14 +957,14 @@ export class MoorsGeography {
   // Shallow (capped, tapered at the source), below the valley floor (no perch),
   // suppressed in open water (no trench through the sea/pond bed).
   riverColumn(x, z) {
+    // Only segments listed near this column can be within a channel's width of it, so the
+    // answer matches a search of every river. Ties go to the first segment downstream.
+    const near = this._flowNear(x, z);
+    if (!near) return null;
     let best = null;
-    for (const r of this._riverProfile()) {
-      const half = RIVER_HALF[r.size] || 2;
-      if (x < r.minX - half || x > r.maxX + half || z < r.minZ - half || z > r.maxZ + half) continue;
-      for (let i = 0; i < r.res.length - 1; i++) {
-        const [d, t] = segDT(x, z, r.res[i].x, r.res[i].z, r.res[i + 1].x, r.res[i + 1].z);
-        if (!best || d < best.d) best = { d, r, i, t, half };
-      }
+    for (const [r, i, order] of near) {
+      const [d, t] = segDT(x, z, r.res[i].x, r.res[i].z, r.res[i + 1].x, r.res[i + 1].z);
+      if (!best || d < best.d || (d === best.d && order < best.order)) best = { d, r, i, t, order, half: RIVER_HALF[r.size] || 2 };
     }
     if (!best || best.d >= best.half) return null;
     const r = best.r, i = best.i, t = best.t;
@@ -994,17 +994,32 @@ export class MoorsGeography {
   _flowIndex() {
     if (this._fidx) return this._fidx;
     const idx = new Map();
-    const put = (k, r, i) => { let a = idx.get(k); if (!a) idx.set(k, a = []); a.push([r, i]); };
+    let order = 0;
+    const put = (k, r, i) => { let a = idx.get(k); if (!a) idx.set(k, a = []); a.push([r, i, order]); };
     for (const r of this._riverProfile()) {
       for (let i = 0; i < r.res.length - 1; i++) {
         const ka = Math.floor(r.res[i].x / 8) + ',' + Math.floor(r.res[i].z / 8);
         const kb = Math.floor(r.res[i + 1].x / 8) + ',' + Math.floor(r.res[i + 1].z / 8);
         put(ka, r, i);
         if (kb !== ka) put(kb, r, i);
+        order++;
       }
     }
     this._fidx = idx;
     return idx;
+  }
+
+  // Every river segment listed in the 3×3 cells round a column, or null (most of the moor).
+  // Kept per cell, since worldgen asks for all 256 columns of a chunk in a row.
+  _flowNear(x, z) {
+    const ci = Math.floor(x / 8), cj = Math.floor(z / 8);
+    if (this._fnear && this._fnear.ci === ci && this._fnear.cj === cj) return this._fnear.list;
+    const idx = this._flowIndex(), seen = new Map();
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) {
+      for (const item of idx.get((ci + di) + ',' + (cj + dj)) || []) seen.set(item[2], item);
+    }
+    this._fnear = { ci, cj, list: seen.size ? [...seen.values()] : null };
+    return this._fnear.list;
   }
 
   // Flow at a water column → { tx, tz, s, bank } or null off-river.

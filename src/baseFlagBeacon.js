@@ -1,13 +1,14 @@
 // Procedural 3D Base Flag Beacon — tall timber flagpole, animated fluttering pennant,
 // warm lantern & distance-scaled sky beam so a player's base is unmistakable from afar.
 // Used identically across Victorian 1900, Viking 900 AD, and Free Play worlds.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 
 function makePennantTexture(era) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 128; c.height = 64;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   if (!ctx) return null;
   const viking = era === 'viking';
   const freeplay = era === 'freeplay';

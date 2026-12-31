@@ -1,4 +1,5 @@
 // Shared, scene-owned procedural kit. Static boxes batch by material per place.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 
 export const V3_PALETTE = { iron: 0x263c38, cream: 0xf0dfb4, red: 0x803b32, slate: 0x394f60, oak: 0x765238, brass: 0xc49b51, paper: 0xe9d5a3 };
@@ -23,7 +24,7 @@ export class V3PropKit {
     let material = this.labels.get(key);
     if (!material) {
       const c = document.createElement('canvas'); c.width = 1024; c.height = 160;
-      const ctx = c.getContext('2d'); ctx.fillStyle = '#263c38'; ctx.fillRect(0, 0, 1024, 160);
+      const ctx = softContext(c); ctx.fillStyle = '#263c38'; ctx.fillRect(0, 0, 1024, 160);
       ctx.strokeStyle = colour; ctx.lineWidth = 5; ctx.strokeRect(10, 10, 1004, 140);
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = colour;
       let size = 76; ctx.font = `bold ${size}px Georgia, serif`;

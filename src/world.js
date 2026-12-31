@@ -5,6 +5,7 @@ import { FORAGE_LIFESPAN } from './forage.js';
 import { snowmanMelted } from './festive.js';
 import { Gen } from './worldgen.js';
 import { buildChunkMeshes, disposeChunkMeshes } from './mesher.js';
+import { LandRegions } from './landRegions.js';
 import { tileColor } from './textures.js';
 import { WaterFlowController } from './waterFlow.js';
 
@@ -42,6 +43,7 @@ export class World {
     this.genQueue = [];
     this.remeshQueue = new Set(); // "cx,cz" — chunks owed a rebuild after an edit burst; update() drains a couple per frame
     this.frame = 0; // ticks in update(); lets setBlock remesh a chunk at most once a frame
+    this.land = new LandRegions(scene); // draws settled chunks together
     this.meshedCount = 0; // monotonic counter bumped on every mesh build so overlays track terrain arrival
     this._lastCx = NaN;
     this._lastCz = NaN;
@@ -334,6 +336,7 @@ export class World {
   // Stream chunks around t' player. Budgeted per frame (optional budgetMs caps frame spikes in live play).
   update(px, pz, opts = null) {
     this.frame++; // new frame — edited chunks may earn a fresh instant remesh
+    this.land.tick();
     const pcx = Math.floor(px / CHUNK), pcz = Math.floor(pz / CHUNK);
     const R = this.renderDist;
     const budgetMs = (opts && opts.budgetMs) || 0;
@@ -402,18 +405,30 @@ export class World {
       const d = Math.max(Math.abs(c.cx - pcx), Math.abs(c.cz - pcz));
       if (d > R + 3) {
         if (c.modified) this.savedChunks.set(k, c.data);
-        if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
+        this.dropMeshes(c);
         this.chunks.delete(k);
         if (this._lastChunk === c) { this._lastCx = NaN; this._lastCz = NaN; this._lastChunk = null; }
       }
     }
   }
 
+  // Take a chunk's meshes away, whether they are drawn alone or as part of a region.
+  dropMeshes(c) {
+    if (!c.meshes) return;
+    this.land.removed(c);
+    disposeChunkMeshes(this.scene, c.meshes);
+  }
+
   remesh(c) {
-    if (c.meshes) disposeChunkMeshes(this.scene, c.meshes);
+    this.dropMeshes(c);
     c.meshes = buildChunkMeshes(this, c);
     this.meshedCount++;
-    for (const m of c.meshes) this.scene.add(m);
+    for (const m of c.meshes) {
+      this.scene.add(m);
+      m.updateMatrixWorld(true); // land never moves, so work its place out once, not every frame
+      m.matrixAutoUpdate = m.matrixWorldAutoUpdate = false;
+    }
+    this.land.added(c);
     c.dirty = false;
   }
 

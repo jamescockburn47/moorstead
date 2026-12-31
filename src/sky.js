@@ -1,4 +1,5 @@
 // Day/night cycle, moorland weather (clear / misty / fog / rain), rain particles.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { CHUNK } from './defs.js';
 import { currentWeather } from './weather-live.js';
@@ -645,7 +646,7 @@ export class Sky {
 
     // sun & moon discs — v2.1: incandescent solar disc with soft atmospheric corona halo
     const sunC = document.createElement('canvas'); sunC.width = sunC.height = 64;
-    const sx = sunC.getContext('2d');
+    const sx = softContext(sunC);
     const sgSun = sx.createRadialGradient(32, 32, 1, 32, 32, 31);
     sgSun.addColorStop(0.00, 'rgba(255,253,240,1.00)');
     sgSun.addColorStop(0.24, 'rgba(255,240,192,0.96)');
@@ -680,7 +681,7 @@ export class Sky {
     // BURR: a soft aureole hugging t' disc, brightest just off t' limb, fading long
     // an' smooth — no band, no ring edge. Parented to t' moon, opacity in update().
     const hc = document.createElement('canvas'); hc.width = hc.height = 64;
-    const hx = hc.getContext('2d');
+    const hx = softContext(hc);
     const hg = hx.createRadialGradient(32, 32, 0, 32, 32, 32);
     hg.addColorStop(0.00, 'rgba(220,226,236,0.16)'); // brightest at t' disc — mist scatters
     hg.addColorStop(0.30, 'rgba(218,225,235,0.12)'); // in FRONT o' t' moon too, no hole
@@ -952,7 +953,7 @@ export class Sky {
     rg.setAttribute('position', new THREE.BufferAttribute(rainField.pos, 3));
     rg.setAttribute('aSeed', new THREE.BufferAttribute(rainField.seed, 1));
     const rainC = document.createElement('canvas'); rainC.width = 4; rainC.height = 16;
-    const rcx = rainC.getContext('2d');
+    const rcx = softContext(rainC);
     const grad = rcx.createLinearGradient(0, 0, 0, 16);
     grad.addColorStop(0, 'rgba(190,205,220,0)');
     grad.addColorStop(1, 'rgba(190,205,220,0.8)');
@@ -978,7 +979,7 @@ export class Sky {
     sg.setAttribute('position', new THREE.BufferAttribute(snowField.pos, 3));
     sg.setAttribute('aSeed', new THREE.BufferAttribute(snowField.seed, 1));
     const snowC = document.createElement('canvas'); snowC.width = snowC.height = 8;
-    const scx = snowC.getContext('2d');
+    const scx = softContext(snowC);
     const sgr = scx.createRadialGradient(4, 4, 0, 4, 4, 4);
     sgr.addColorStop(0, 'rgba(255,255,255,0.95)'); sgr.addColorStop(1, 'rgba(255,255,255,0)');
     scx.fillStyle = sgr; scx.fillRect(0, 0, 8, 8);
@@ -1135,6 +1136,8 @@ export class Sky {
       // clear-night gate for t' moonlit lift below: instantaneous overcast estimate —
       // eased snowAmount stands in for snowFall (computed further down), t' same
       // stand-in main.js's glitter drive uses. Overcast nights stay properly dark.
+      // Lying snow is already bright, so it takes less of the daylight.
+      const snowF = (season && season.snowiness > 0.1) ? Math.min(1, season.snowiness) : 0;
       const greyNow = overcastGrey(this.weather, this.snowAmount, this.rainAmount);
       if (moonUp) {
         // [SOLAR] t' lamp stands where t' moon actually is (phase-lagged, ecliptic
@@ -1150,7 +1153,7 @@ export class Sky {
         // [SOLAR] real azimuth: t' day sun arcs on t' −Z (sky-south) side, low
         // an' southerly in winter, high wi' NE/NW risings in summer
         this.sun.position.set(playerPos.x + _dirQ(sol.dir[0] * 70), playerPos.y + _dirQ(Math.max(5, sunY * 85)), playerPos.z + _dirQ(sol.dir[2] * 70));
-        this.sun.intensity = (0.40 + dayness * 1.72) * (1 - this.dread * 0.35) + flashLift; // golden hoisted above ([22])
+        this.sun.intensity = (0.40 + dayness * (2.95 - snowF * 0.9)) * (1 - this.dread * 0.35) + flashLift; // golden hoisted above ([22])
         this.sun.color.setHSL(0.065 + 0.05 * (1 - golden), 0.42 + golden * 0.50, 0.72 + (1 - golden) * 0.14);
       }
       // raised ambient floor: tha can navigate by moonlight, but tha'll still want a
@@ -1160,15 +1163,14 @@ export class Sky {
       // Crisp winter snow bounce: lying snow reflects cool daylight back up so winter
       // doesn't crush to muddy grey under overcast skies.
       const snowBounce = (season && season.snowiness > 0.15) ? season.snowiness * dayness * 0.24 : 0;
-      this.ambient.intensity = (0.34 + dayness * 0.62 + snowBounce + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
+      this.ambient.intensity = (0.34 + dayness * (1.05 - snowF * 0.3) + snowBounce + moonHigh * (0.10 + 0.20 * mwIllum * (1 - greyNow))) * (1 - this.dread * 0.25) + flashLift * 0.7;
       // Natural Lighting 2.0: directional sky zenith vs moorland ground bounce (+ subtle emerald aurora glow!)
       if (this.hemi) {
         const gGold = Math.max(0, Math.min(1, golden)) * (sunY > -0.06 ? 1 : 0);
-        const snowF = (season && season.snowiness > 0.1) ? Math.min(1, season.snowiness) : 0;
         this.hemi.color.copy(HEMI_SKY_NIGHT).lerp(HEMI_SKY_DAY, dayness).lerp(HEMI_SKY_GOLD, gGold * 0.55);
         if (this._auroraS > 0.05) this.hemi.color.lerp(HEMI_AURORA, Math.min(0.65, this._auroraS * 0.55));
         this.hemi.groundColor.copy(HEMI_GND_NIGHT).lerp(HEMI_GND_DAY, dayness).lerp(HEMI_GND_SNOW, snowF * (0.16 + dayness * 0.59));
-        this.hemi.intensity = (0.14 + snowF * (1 - dayness) * 0.09 + dayness * 0.24 + this._auroraS * 0.16) * (1 - this.dread * 0.35);
+        this.hemi.intensity = (0.14 + snowF * (1 - dayness) * 0.09 + dayness * (0.85 - snowF * 0.5) + this._auroraS * 0.16) * (1 - this.dread * 0.35);
       }
     } else {
       if (this.hemi) this.hemi.intensity = 0;
@@ -1501,7 +1503,7 @@ export class Sky {
   // same rule as t' constructor (t' verify gate never constructs Sky).
   _drawMoonPhase() {
     this._moonDay = this.day;
-    const x = this._moonCanvas.getContext('2d');
+    const x = softContext(this._moonCanvas);
     x.clearRect(0, 0, 64, 64);
     const p = moonPhase(this.day);
     const k = Math.cos(p * Math.PI * 2); // +1 new … −1 full: terminator x-scale an' bulge side

@@ -5,6 +5,7 @@ import { unstick } from '../physics.js';
 import { steerAroundObstacles, stepGroundedMob } from '../mobMotion.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { applyNpcLod, consumeLodDt } from '../npcLod.js';
+import { CrowdBatch } from '../crowdBatch.js';
 import { stepMobOnActiveBlocks } from './conveyor.js';
 import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface, spawnSpotForNpc } from './population-ground.js';
@@ -39,8 +40,8 @@ function bodyDims(spec, profile = null) {
 
 export class FreeplayPopulation {
   constructor(scene, world, seed, doors = null) {
-    this.scene = scene; this.world = world; this.doors = doors; this.models = new PopulationModels();
-    this.group = new THREE.Group(); this.group.name = 'freeplay-population'; scene.add(this.group);
+    this.scene = scene; this.world = world; this.doors = doors; this.group = new THREE.Group();
+    this.group.name = 'freeplay-population'; scene.add(this.group); this.models = new PopulationModels(new CrowdBatch(this.group));
     this.clock = 0; this.refresh = 0; this.socialScan = 0; this.disposed = false;
     this._lastOutfitDay = 1; this._spawnerTick = 1.5;
     this.seen = new Set(); this.members = []; this.custom = new Map(); this.penAnimals = [];
@@ -291,6 +292,7 @@ export class FreeplayPopulation {
     for (const m of this.custom.values()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
     for (const m of this.penAnimals) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
     for (const m of this.members) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
+    this.models.crowd.sync();
   }
   stats() { const all = this.allMembers(); return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY }; }
   dispose() { if (this.disposed) return; this.disposed = true; for (const m of this.allMembers()) if (m.rig) { this.models.release(m.rig); m.rig = null; } this.custom.clear(); this.penAnimals.length = 0; this.scene.remove(this.group); this.models.dispose(); this.seen.clear(); }

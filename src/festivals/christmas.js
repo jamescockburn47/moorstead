@@ -1,3 +1,4 @@
+import { softContext } from '../softCanvas.js';
 import { anchorDetail } from '../facadeDetails.js';
 import { litWindowTexture } from '../sash.js';
 // festivals/christmas.js — the Christmas (Christmastide) dressing for the moor.
@@ -934,7 +935,7 @@ function makeSoftGlowMaterial(colorHex, opacity) {
   if (typeof document !== 'undefined') {
     const c = document.createElement('canvas');
     c.width = 64; c.height = 64;
-    const ctx = c.getContext('2d');
+    const ctx = softContext(c);
     if (ctx && typeof ctx.createRadialGradient === 'function') {
       const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
       grad.addColorStop(0.0, 'rgba(255,244,200,1)');

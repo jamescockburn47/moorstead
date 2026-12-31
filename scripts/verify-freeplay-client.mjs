@@ -111,4 +111,8 @@ await import('./verify-freeplay-conveyor.mjs');
 await import('./verify-freeplay-traps.mjs');
 await import('./verify-freeplay-traps-folk.mjs');
 await import('./verify-freeplay-glass.mjs');
+await import('./verify-freeplay-look.mjs');
+await import('./verify-crowd-batch.mjs');
+await import('./verify-light-work.mjs');
+await import('./verify-land-regions.mjs');
 await import('./verify-freeplay-monsters.mjs');

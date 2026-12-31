@@ -32,8 +32,9 @@ export class FreeplayTrains {
 
   update(dt) {
     const { world, player, scene } = this.game, geo = world.gen.geo;
-    if (this.revision !== world.revision) {
-      this.revision = world.revision;
+    const dug = this.trackDigs ?? world.revision; // the scenery counts digging near a line
+    if (this.revision !== dug) {
+      this.revision = dug;
       for (const route of this.routes) route.berth = safeTrainBerth(world, route.path);
     }
     for (const route of this.routes) {

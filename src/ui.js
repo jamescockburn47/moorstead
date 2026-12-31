@@ -1,4 +1,5 @@
 // All DOM UI: title, HUD, inventory/crafting/smelting, chat, quests, pause, death, minimap, toasts.
+import { softContext } from './softCanvas.js';
 import { B, I, RECIPES, SMELTS, FUELS, FOODS, TOOLS, itemName, maxStack, CREATIVE_ITEMS, CHUNK, WATER_LEVEL } from './defs.js';
 import { containerClick, transferBrass } from './save.js';
 import { FARM_THRESHOLD, CHARTER_FEE, farmRegisterCheck, droveValue, spreadHint } from './economy.js';
@@ -2559,7 +2560,7 @@ ${vk
     const w2x = (x, z) => offH + (z - minZ) * sc;
     const w2y = (x, z) => offV + (maxX - x) * sc;
     const base = this.mapBase; base.width = W; base.height = H;
-    const b = base.getContext('2d');
+    const b = softContext(base);
     b.fillStyle = '#0e1118'; b.fillRect(0, 0, W, H);
     const CELLS = 170, stepX = wwX / CELLS, stepZ = wwZ / CELLS;        // coarse terrain tint
     const cw = Math.ceil(stepZ * sc) + 2, ch = Math.ceil(stepX * sc) + 2;

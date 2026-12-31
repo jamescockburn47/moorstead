@@ -3,6 +3,7 @@
 // with registerFxMat (fire.js uTime tick). All ring expansion & fade lives in the
 // GPU shader — steady-state CPU cost is zero allocations, only matrix+birth writes
 // on spawn(). renderOrder 3 sits cleanly above liquid's 2. Headless-safe.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { registerFxMat, unregisterFxMat } from './fire.js';
 
@@ -15,7 +16,7 @@ function ringTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 64; c.height = 64;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   if (!ctx) return null;
   ctx.clearRect(0, 0, 64, 64);
   const g = ctx.createRadialGradient(32, 32, 16, 32, 32, 30);

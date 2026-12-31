@@ -12,14 +12,15 @@ import { cellInstances } from './flora-placement.js';
 import { hash2i } from './noise.js';
 import { B } from './defs.js';
 
-const RADIUS = 40;
+const RADIUS = 60;
+const FADE_FROM = 40;   // flowers shrink away between here and RADIUS, so they grow into view instead of popping up
 const REBUILD_MOVE = 8;
-// Per-frame time budget (ms) for the sliced rebuild. The full 81-wide scan is
+// Per-frame time budget (ms) for the sliced rebuild. The full 121-wide scan is
 // the heavy bit (per-cell height/getBlock/rail/road queries); we scan columns
 // until this much frame time is spent, then yield — so a single frame never
 // carries the whole cost, on any machine. Adapts automatically: a fast CPU
 // finishes in fewer frames, a slow one in more, but each frame stays cheap.
-const SLICE_MS = 6;
+const SLICE_MS = 3;
 
 function crossGeom(tile, glint = 0) {
   const [u0, v0, u1, v1] = tileUV(tile);
@@ -71,7 +72,8 @@ export class FloraLayer {
     const key = this._seasonKey(season);
     // Displayed overlay still covers the player and the season window's unchanged
     if (this.center && Math.abs(cx - this.center[0]) < REBUILD_MOVE &&
-        Math.abs(cz - this.center[1]) < REBUILD_MOVE && key === this.windowKey && this.meshes.length) return;
+        Math.abs(cz - this.center[1]) < REBUILD_MOVE && key === this.windowKey
+        && !(this.patchy && this.patchy !== this.world.meshedCount)) return;
     // A sliced rebuild is already heading for (near) here — let it finish
     if (this._pending && Math.abs(cx - this._pending.cx) < REBUILD_MOVE &&
         Math.abs(cz - this._pending.cz) < REBUILD_MOVE && key === this._pending.key) return;
@@ -97,6 +99,11 @@ export class FloraLayer {
   // meshes stay on screen until the new set is ready (see _finishBuild), so
   // there's no flora flicker while the scan runs.
   _startBuild(cx, cz, season, key) {
+    // If some of the land here has not loaded yet, look again as more of it arrives.
+    this.patchy = 0;
+    if (this.world.chunkAt && this.world.meshedCount) for (let x = cx - RADIUS; x <= cx + RADIUS + 15; x += 16) for (let z = cz - RADIUS; z <= cz + RADIUS + 15; z += 16) {
+      if (!this.world.chunkAt(Math.floor(x / 16), Math.floor(z / 16))) this.patchy = this.world.meshedCount;
+    }
     const scatter = activeScatter(season);
     const adorn = activeAdornments(season);
     const forage = activeForageables(season);
@@ -137,7 +144,8 @@ export class FloraLayer {
       let a = p.byTile.get(tile); if (!a) p.byTile.set(tile, a = []);
       a.push([ax, ay, az, yaw, sc]);
     };
-    for (let z = cz - RADIUS; z <= cz + RADIUS; z++) {
+    const half = Math.floor(Math.sqrt(RADIUS * RADIUS - (x - cx) ** 2)); // the window is round
+    for (let z = cz - half; z <= cz + half; z++) {
       const ri = gen.geo.railInfo(x, z);
       if (ri && ri.d < 4) continue;                       // keep the four-foot clear
       const rd = gen.geo.roadInfo(x, z);
@@ -194,7 +202,9 @@ export class FloraLayer {
       const mesh = new THREE.InstancedMesh(crossGeom(tile, p.glintTiles.has(tile) ? 1 : 0.4), mat, places.length);
       mesh.frustumCulled = false;
       for (let i = 0; i < places.length; i++) {
-        const [px, py, pz, yaw, sc] = places[i];
+        const [px, py, pz, yaw, size] = places[i];
+        const far = (Math.hypot(px - p.cx, pz - p.cz) - FADE_FROM) / (RADIUS - FADE_FROM);
+        const sc = size * Math.min(1, Math.max(0, 1 - far));
         e.set(0, yaw, 0); q.setFromEuler(e);
         m.compose(new THREE.Vector3(px, py, pz), q, new THREE.Vector3(sc, sc, sc));
         mesh.setMatrixAt(i, m);
@@ -215,5 +225,9 @@ export class FloraLayer {
       if (mesh.userData.ownGeometry && mesh.geometry) mesh.geometry.dispose();
     }
     this.meshes.length = 0;
+    this.center = null;
   }
+
+  // Blocks changed nearby: plan the flowers again. The old ones stay up until the new set is ready.
+  refresh() { this.center = null; this._pending = null; this.timer = 0; }
 }

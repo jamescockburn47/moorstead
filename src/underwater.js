@@ -2,6 +2,7 @@
 // schooling North Sea fish & River Esk brown trout, seabed starfish/pebbles/shells,
 // and rising air-bubble columns + swimmer breath trails.
 // 100% procedural, <= 4 draw calls total, zero per-frame allocations, cleanly disposed.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { B, WATER_LEVEL, HEIGHT } from './defs.js';
 import { hash2i } from './noise.js';
@@ -19,7 +20,7 @@ function makeBubbleTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 64; c.height = 64;
-  const g = c.getContext('2d');
+  const g = softContext(c);
   if (!g) return null;
   g.clearRect(0, 0, 64, 64);
   const rad = g.createRadialGradient(32, 32, 4, 32, 32, 28);

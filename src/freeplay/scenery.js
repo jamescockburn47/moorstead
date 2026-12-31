@@ -14,6 +14,8 @@ import { tickFires } from '../fire.js';
 import { isWithinMeshedView } from '../environmentFrame.js';
 import { B } from '../defs.js';
 
+const SETTLE = .15, LONGEST = .6; // seconds to wait for more changes, so one blast is one rebuild
+
 export class FreeplayScenery {
   constructor(game) {
     this.game = game;
@@ -28,12 +30,13 @@ export class FreeplayScenery {
     });
     this.places = new V3WorldLayer(game);
     this.trains = new FreeplayTrains(game);
+    this.trains.trackDigs = 0;
     this.longships = new LongshipFleet(scene, world.gen.geo);
     this.ripples = new RippleLayer(scene);
     this.birds = new MurmurationLayer({ scene, world, sky: game.sky, isFine: !game.settings?.plain });
     this._ripT = 0;
     this.flora = getMaterials() ? new FloraLayer(scene, world) : null;
-    this.revision = world.revision;
+    this.soon = null; // what to dress again once a burst of block changes has settled
     this.quiet = 0;
     this.box = new THREE.Box3();
     this.disposed = false;
@@ -45,7 +48,9 @@ export class FreeplayScenery {
     return this.supportCache.get(key);
   }
 
+  // The whole world was replaced: start again from nothing.
   invalidate() {
+    this.soon = null; this.game.world.news.take();
     this.supportCache.clear();
     this.rails.clear(); this.rails.lastPos = null; this.rails.timer = 0;
     this.roads.clear(); this.roads.timer = 0;
@@ -54,23 +59,56 @@ export class FreeplayScenery {
       this.flora.center = null; this.flora.timer = 0;
     }
     this.places.elapsed = 1;
+    this.trains.trackDigs++;
     for (const route of this.trains.routes) this.trains.hide(route);
     this.quiet = 0.1;
+  }
+
+  // Could digging here have taken the ground from under a line? (The widest bank is 14 blocks.)
+  underTrack(area) {
+    return this.game.world.gen.geo.railPaths().some(({ path }) => path.pts.some((p, i) => i % 4 === 0
+      && p.x > area.x0 - 24 && p.x < area.x1 + 24 && p.z > area.z0 - 24 && p.z < area.z1 + 24));
+  }
+
+  // Somebody changed blocks. Everything stays on screen: each layer swaps its new set in when
+  // that is ready, and only if the change could matter to it. A villager opening a door, or
+  // building away from the track, costs nothing.
+  hearNews(dt) {
+    const { world, player } = this.game, news = world.news.take();
+    if (news) {
+      const near = (area, pad) => area && player.pos.x > area.x0 - pad && player.pos.x < area.x1 + pad
+        && player.pos.z > area.z0 - pad && player.pos.z < area.z1 + pad;
+      this.soon ||= { settle: 0, wait: 0 };
+      this.soon.settle = SETTLE;
+      if (near(news.turf, 60)) this.soon.flora = true;
+      if (near(news.lane, 300)) this.soon.roads = true;
+      if (news.dug && this.underTrack(news.dug)) {
+        this.trains.trackDigs++; this.supportCache.clear();
+        if (near(news.dug, 300)) this.soon.rails = true;
+      }
+    }
+    if (!this.soon) return;
+    this.soon.settle -= dt; this.soon.wait += dt;
+    if (this.soon.settle > 0 && this.soon.wait < LONGEST) return;
+    if (this.soon.rails) { this.rails.lastPos = null; this.rails.timer = 0; }
+    if (this.soon.roads) { this.roads.lastPos = null; this.roads.timer = 0; }
+    if (this.soon.flora) this.flora?.refresh();
+    this.soon = null;
   }
 
   update(dt = 0) {
     if (this.disposed) return;
     const { world, player, sky, season } = this.game;
-    if (world.revision !== this.revision) { this.revision = world.revision; this.invalidate(); }
+    this.hearNews(dt);
     const centerReady = !!world.chunkAt(Math.floor(player.pos.x / 16), Math.floor(player.pos.z / 16))?.meshes;
     if (!centerReady) return;
     this.places.update(dt);
     for (const root of this.places.places.values()) {
-      if (this.placeChecks.get(root) === world.revision) continue;
+      if (this.placeChecks.get(root) === world.news.digs) continue;
       root.updateWorldMatrix(true, true);
       this.box.setFromObject(root);
       root.visible = footprintSupported(world, this.box);
-      this.placeChecks.set(root, world.revision);
+      this.placeChecks.set(root, world.news.digs);
     }
     if (this.quiet > 0) { this.quiet -= dt; return; }
     this.trains.update(dt);

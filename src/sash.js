@@ -1,3 +1,4 @@
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 let _litTex = null;
 export function litWindowTexture() {
@@ -5,7 +6,7 @@ export function litWindowTexture() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 16; c.height = 16;
-  const ctx = c.getContext('2d');
+  const ctx = softContext(c);
   if (!ctx?.createRadialGradient) return null;
   const g = ctx.createRadialGradient(8, 10, 1, 8, 8, 10);
   g.addColorStop(0, '#ffe49e');

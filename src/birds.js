@@ -9,6 +9,7 @@
 // of uniforms a frame (uCentre, uStretch, uFade) — same shape as tickFires'
 // registry. Dark 8px canvas dot: starlings at distance read as near-black
 // flecks, not lit birds.
+import { softContext } from './softCanvas.js';
 import * as THREE from 'three';
 import { mulberry32 } from './noise.js';
 import { registerFxMat, unregisterFxMat } from './fire.js';
@@ -124,7 +125,7 @@ function birdDotTexture() {
   if (_dotTex) return _dotTex;
   const S = 8;
   const c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d');
+  const x = softContext(c);
   const g = x.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
   g.addColorStop(0, 'rgba(10,10,12,0.95)');
   g.addColorStop(0.6, 'rgba(10,10,12,0.7)');

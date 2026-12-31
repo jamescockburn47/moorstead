@@ -36,18 +36,20 @@ import { FreeplayHighlighter } from './highlighter.js';
 import { NpcDoorController, isDoorBlock, isClosedDoor, isDoubleDoorAt } from './doors.js';
 import { villageClock } from './npc-brain.js';
 import { renderPeoplePanel, renderTalkPanel } from './npc-ui.js';
+import { FreeplayLook } from './look.js';
 import { rememberLocalProfile, normalizeProfile } from './npc-profile.js';
 
 // Extra soft light after dark, so there is still something to see when building at night.
 const NIGHT_LIFT=.45;
 
-export class FreeplayGame {
+export class FreeplayGame extends FreeplayLook {
   constructor(ui,connection,settings) {
+    super();
     this.ui=ui;this.connection=connection;this.settings=settings;this.paused=false;this.active=true;this.ready=false;
     this.transactions=[];this.applying=null;this.resyncPending=false;this.frameTimes=[];this.elapsed=0;this.lastPos=0;this.pendingPeers=[];
     this.scene=new THREE.Scene();this.camera=new THREE.PerspectiveCamera(75,1,.08,800);this.camera.rotation.order='YXZ';
-    this.renderer=new THREE.WebGLRenderer({canvas:ui.canvas,antialias:!settings.plain,powerPreference:'high-performance'});
-    this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.05;
+    this.renderer=new THREE.WebGLRenderer({canvas:ui.canvas,antialias:false,powerPreference:'high-performance'});
+    this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     registerSandboxBlocks();
     this.atlas=getMaterials()?.opaque.map||initMaterials();
     paintFutureAtlas(this.atlas);
@@ -79,10 +81,8 @@ export class FreeplayGame {
     this.battle=new FreeplayBattle(this);
     this.sleep=new FreeplaySleep(this);
     this.monsters=new FreeplayMonsters(this);
-    this.resize=()=>{this.renderer.setPixelRatio(Math.min(devicePixelRatio,settings.plain?1:1.5));this.renderer.setSize(innerWidth,innerHeight,false);this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();};
-    window.addEventListener('resize',this.resize);this.resize();
-    this.onLost=e=>{e.preventDefault();this.ui.report('Graphics paused. Reload to return to the saved world.');this.pause(true);};
-    ui.canvas.addEventListener('webglcontextlost',this.onLost);
+    this.resize=()=>{this.applyResolution();this.camera.aspect=innerWidth/innerHeight;this.camera.updateProjectionMatrix();};
+    this.startLook();window.addEventListener('resize',this.resize);this.resize();
     this.previous=performance.now();this.frameId=requestAnimationFrame(now=>this.frame(now));
   }
   home(){
@@ -135,7 +135,7 @@ export class FreeplayGame {
     for(let i=0;i<FREEPLAY.applyCellsPerFrame;i++){next=work.iterator.next();if(next.done)break;rows.push(next.value);}
     this.world.applyEdits(rows);work.done+=rows.length;
     this.ui.message('Changing the moor · '+Math.round(work.done/Math.max(1,work.transfer.count)*100)+'%');
-    if(next?.done){this.applying=null;this.scenery.invalidate();this.complete(work.transfer);}
+    if(next?.done){this.applying=null;this.complete(work.transfer);}
   }
   complete(transfer){
     this.ready=true;
@@ -196,7 +196,7 @@ export class FreeplayGame {
   }
   setting(key,value){
     this.settings[key]=value;this.effects[key]=value;
-    if(key==='plain'){this.world.renderDist=this.viewDist.configure({fine:!value});this.effects.dispose();this.effects=new ExplosionEffects(this.scene,this.settings);this.unlockAudio();this.resize();}
+    if(key==='plain'){this.world.renderDist=this.viewDist.configure({fine:!value});this.effects.dispose();this.effects=new ExplosionEffects(this.scene,this.settings);this.unlockAudio();this.plainChanged();}
     if(key==='muted'){this.audio?.setMuted(!!value);this.effects.audio?.setMuted?.(value);}
   }
   frame(now){
@@ -262,7 +262,7 @@ export class FreeplayGame {
       }else if(this.ui.talkHint&&this.ui.talkHint.textContent!=='')this.ui.talkHint.textContent='';
       this.effects.update(dt,p.pos);this.peers.update(dt,p.pos);this.actions.update(dt);this.highlighter?.update(dt);this.map.update(dt);
       if(this.ready&&!this.applying&&!this.paused){const nd=this.viewDist.update(raw,dt);if(nd!=null)this.world.renderDist=nd;}
-      this.renderer.render(this.scene,this.camera);
+      this.drawLook(dt,raw);
       if(this.elapsed-this.lastPos>.25){
         this.lastPos=this.elapsed;
         const yaw=Math.atan2(Math.sin(p.yaw||0),Math.cos(p.yaw||0));
@@ -276,10 +276,10 @@ export class FreeplayGame {
     meshes:[...this.world.chunks.values()].filter(c=>c.meshes).length,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,
     battle:this.battle.state,battlePlayer:this.battle.me,monsters:this.monsters.stats(),alight:this.activeBlocks.traps.fire.alight.size,
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
-    effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
+    graphics:this.lookStats(),effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){
-    this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);this.ui.canvas.removeEventListener('webglcontextlost',this.onLost);
+    this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.sky.dispose();this.renderer.dispose();
+    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.stopLook();this.sky.dispose();this.renderer.dispose();
   }
 }
