@@ -27,7 +27,7 @@ const ui=new FreeplayUI(root,{
   map:parent=>game?.map.open(parent),
   vehicles:parent=>game?.vehicles.panel(parent),park:()=>game?.vehicles.park(),vehicleView:()=>game?.vehicles.toggleView(),
   people:parent=>game?.peoplePanel(parent),talk:(parent,member)=>game?.talkPanel(parent,member),talkNearest:()=>game?.talkNearest(),
-  sign:(parent,at)=>game?.signs.panel(parent,at),writeSign:()=>game?.signs.openNear(),
+  sign:(parent,at)=>game?.signs.panel(parent,at),writeSign:()=>game?.signs.openNear(),dine:()=>game?.dining.act(),
   battle:parent=>game?.battle.panel(parent),shield:()=>game?.battle.shield(),
   inBattle:()=>!!game?.battle.me,battleLocked:()=>game?.battle.locked(),worldLocked:()=>game?.battle.state?.ctf?.phase==='active',
   bombAllowed:id=>game?.battle.bombAllowed(id)!==false,

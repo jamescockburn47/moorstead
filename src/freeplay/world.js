@@ -4,6 +4,7 @@ import { B, BLOCKS, CHUNK, HEIGHT, isSolid } from '../defs.js';
 import { OverrideStore, voxelIndex as index } from './terrain-overrides.js';
 import { registerFutureBlocks } from './future-blocks.js';
 import { EditNews } from './edit-news.js';
+import { TABLE_ID } from './table-blocks.js';
 
 const chunkKey = (x, z) => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
 const light = id => id === B.LANTERN || id === B.TORCH || id === B.SAFETY_LAMP
@@ -96,11 +97,12 @@ export class FreeplayWorld extends World {
         if (light(next)) this.lanterns.add(k);
         if (light(old) || light(next)) this.lightsDirty = true;
         this.queueRemesh(c.cx, c.cz);
+        const reach = old === TABLE_ID || next === TABLE_ID ? 1 : 0; // a chair looks two blocks away for its table
         const lx = x - c.cx * CHUNK, lz = z - c.cz * CHUNK;
-        if (lx === 0) this.queueRemesh(c.cx - 1, c.cz);
-        if (lx === CHUNK - 1) this.queueRemesh(c.cx + 1, c.cz);
-        if (lz === 0) this.queueRemesh(c.cx, c.cz - 1);
-        if (lz === CHUNK - 1) this.queueRemesh(c.cx, c.cz + 1);
+        if (lx <= reach) this.queueRemesh(c.cx - 1, c.cz);
+        if (lx >= CHUNK - 1 - reach) this.queueRemesh(c.cx + 1, c.cz);
+        if (lz <= reach) this.queueRemesh(c.cx, c.cz - 1);
+        if (lz >= CHUNK - 1 - reach) this.queueRemesh(c.cx, c.cz + 1);
         this.onBlockSet?.(x, y, z, next);
       }
       changed++;

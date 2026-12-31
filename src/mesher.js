@@ -4,6 +4,7 @@ import { B, BLOCKS, CHUNK, HEIGHT, TILE, WATER_LEVEL, isOpaque, isLiquid, isCuto
 import { tileUV, buildAtlas, getCutoutAtlas } from './textures.js';
 import { hash2i, noise2 } from './noise.js';
 import { snowLineFor, freezableWater } from './snow.js';
+import { modelQuads } from './blockModel.js';
 
 let materials = null;
 
@@ -968,6 +969,16 @@ export function buildChunkMeshes(world, chunk) {
         const id = data[row + lx];
         if (id === B.AIR) continue;
         const def = BLOCKS[id];
+
+        if (def.model) {
+          // Tables, chairs and food: a few small boxes that may join up with the block beside them.
+          const cl = hasLampField ? lampAt(lx, y, lz) : 0;
+          modelQuads(id, def.model, (dx, dz) => get(lx + dx, y, lz + dz), (f, corners) => {
+            for (const c of corners) { c[0] += lx; c[1] += y; c[2] += lz; }
+            cutout.quad(corners, FACES[f].dir, tileUV(def.tex.s), _fullAo, FACE_LIGHT[f], 0, 0, null, null, null, 0, 0, 0, cl);
+          });
+          continue;
+        }
 
         if (isCutout(id)) {
           const uvr = tileUV(def.tex.t);

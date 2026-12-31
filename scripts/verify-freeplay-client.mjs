@@ -112,6 +112,7 @@ await import('./verify-freeplay-traps.mjs');
 await import('./verify-freeplay-traps-folk.mjs');
 await import('./verify-freeplay-glass.mjs');
 await import('./verify-freeplay-signs.mjs');
+await import('./verify-freeplay-table.mjs');
 await import('./verify-freeplay-look.mjs');
 await import('./verify-crowd-batch.mjs');
 await import('./verify-light-work.mjs');

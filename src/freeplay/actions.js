@@ -14,6 +14,7 @@ import { bombById, DEFAULT_BLOCK } from './catalogue.js';
 import { BuildPreview } from './build-preview.js';
 import { WeaponController } from './weapon-effects.js';
 import { weaponById } from './weapons.js';
+import { TABLE_ID, foodById } from './table-blocks.js';
 
 export class FreeplayActions {
   constructor(game) {
@@ -130,10 +131,12 @@ export class FreeplayActions {
       this.fuse={bomb,elapsed:0,epoch:g.connection.epoch,socket:g.connection.socket,origin:g.camera.position.clone(),target:new THREE.Vector3(hit.x,Math.min(63,hit.y+1),hit.z)};
       this.projectile.visible=true;g.unlockAudio();return;
     }
-    const [dx,dy,dz]=hit.face,x=hit.x+dx,y=hit.y+dy,z=hit.z+dz,p=g.player;
+    // Food aimed at any part of a table goes on top of it.
+    const food=foodById(this.selected.id),on=food&&(g.world.getBlock(hit.x,hit.y,hit.z)===TABLE_ID?1:foodById(g.world.getBlock(hit.x,hit.y,hit.z))?0:null);
+    const [dx,dy,dz]=on==null||on===false?hit.face:[0,on,0],x=hit.x+dx,y=hit.y+dy,z=hit.z+dz,p=g.player;
     const check=canPlaceBlockAt(g.world,x,y,z,this.selected.id,p.pos,{hw:p.hw,h:p.h});
     if(!check.ok){
-      const msgs={bounds:'Build between the bedrock and the sky.',unloaded:'Wait for that part of the moor to load.',overlap:'Take a step back to place that block.',support:'Plants need solid ground underneath.'};
+      const msgs={bounds:'Build between the bedrock and the sky.',unloaded:'Wait for that part of the moor to load.',overlap:'Take a step back to place that block.',support:food?'Put food on a table.':'Plants need solid ground underneath.',occupied:food?'Something is already on that table.':null};
       if(msgs[check.reason])g.ui.message(msgs[check.reason]);
       return;
     }
