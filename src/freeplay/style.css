@@ -90,3 +90,7 @@
 .fp-sleep[hidden]{display:none}.fp-sleep strong{font-size:30px}.fp-sleep p{margin:0;font-size:17px}
 .fp-sleep-deep{background:#060c1c}.fp-sleep-deep button{visibility:hidden}
 .fp-burning::before{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(to top,rgba(255,96,16,.55),rgba(255,170,40,.16) 32%,transparent 60%)}
+.fp-sign-form{display:grid;gap:12px;justify-items:start}.fp-sign-form label{display:grid;gap:6px;width:100%;font-weight:650}
+.fp-sign-form .fp-textarea{font-size:18px}.fp-sign-form .fp-primary{width:auto;margin:0}.fp-sign-note{margin:0}
+.fp-sign-preview{width:150px;height:150px;border:9px solid #8f6236;outline:3px solid #5f3d20;outline-offset:-3px;background:#f0e2bd}
+.fp-talk-hint.fp-hint-low{top:auto;bottom:120px}@media(pointer:coarse){.fp-talk-hint.fp-hint-low{display:none}}

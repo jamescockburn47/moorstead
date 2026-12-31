@@ -41,11 +41,11 @@ class PackTests(unittest.TestCase):
         self.apply("undo")
         self.assertEqual(self.cells(), before)
 
-    def test_trap_and_glass_blocks_are_accepted_and_the_next_id_is_not(self):
-        for block in range(230, 240):
+    def test_trap_glass_and_sign_blocks_are_accepted_and_the_next_id_is_not(self):
+        for block in range(230, 241):
             validate_command(self.command("edit", edits=[[block, 10, 0, block]]))
             validate_command(self.build("floor", block=block))
-        for command in (self.command("edit", edits=[[0, 10, 0, 240]]), self.build("floor", block=240)):
+        for command in (self.command("edit", edits=[[0, 10, 0, 241]]), self.build("floor", block=241)):
             with self.assertRaises(Refused):
                 validate_command(command)
 

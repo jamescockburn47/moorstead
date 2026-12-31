@@ -9,6 +9,7 @@ from pathlib import Path
 from freeplay_builds import build_cells
 import freeplay_chunks as chunks
 import freeplay_npcs as npcs
+import freeplay_signs as signs
 import freeplay_vehicles as vehicles
 from freeplay_rules import (MAX_CELLS, MAX_CHUNKS, MAX_HISTORY, MAX_INVERSE_CELLS, MAX_RECEIPTS,
                             ROOM, SEED, Refused, blast_cells, packed, validate_command, weapon_cells)
@@ -40,6 +41,12 @@ class Store:
               CREATE TABLE IF NOT EXISTS checkpoint_vehicles (id TEXT PRIMARY KEY, body TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS npcs (id TEXT PRIMARY KEY, body TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS checkpoint_npcs (id TEXT PRIMARY KEY, body TEXT NOT NULL);
+              CREATE TABLE IF NOT EXISTS signs (
+                x INTEGER, y INTEGER, z INTEGER, text TEXT NOT NULL,
+                PRIMARY KEY(x,y,z)) WITHOUT ROWID;
+              CREATE TABLE IF NOT EXISTS checkpoint_signs (
+                x INTEGER, y INTEGER, z INTEGER, text TEXT NOT NULL,
+                PRIMARY KEY(x,y,z)) WITHOUT ROWID;
               CREATE TABLE IF NOT EXISTS history (
                 revision INTEGER PRIMARY KEY, actor TEXT NOT NULL,
                 kind TEXT NOT NULL, bomb TEXT, count INTEGER NOT NULL,
@@ -55,6 +62,7 @@ class Store:
             if tuple(meta) != (ROOM, str(SEED)):
                 raise ValueError("Free Play database belongs to another room or seed")
             chunks.rebuild(db)
+            signs.prune(db)
             # Content 5 adds persistent player-spawned town NPCs; older adapters must refuse it.
             db.execute("PRAGMA user_version=5")
 
@@ -90,6 +98,10 @@ class Store:
     def npcs(self):
         with self.connect() as db:
             return npcs.all_npcs(db)
+
+    def signs(self):
+        with self.connect() as db:
+            return signs.all_signs(db)
 
     def vehicle(self, vehicle_id):
         with self.connect() as db:
@@ -128,22 +140,27 @@ class Store:
             kind = command["type"]
             vehicle_changes = {}
             npc_changes = {}
+            sign_changes = []
             replace = kind in {"reset", "restore"}
             if replace:
                 self.replace(db, kind, state)
                 epoch += 1
                 changes = None  # Stream the replacement from disk, never load all cells.
             elif kind == "undo":
-                changes, vehicle_changes, npc_changes = self.undo(db)
+                changes, vehicle_changes, npc_changes, sign_changes = self.undo(db)
             else:
                 vehicle_inverse = {}
                 npc_inverse = {}
+                sign_inverse = []
                 if kind == "edit":
                     edits = command["edits"]
                 elif kind == "vehicle-convert":
                     edits, vehicle_inverse, vehicle_changes = vehicles.convert(db, command)
                 elif kind == "vehicle-edit":
                     edits, vehicle_inverse, vehicle_changes = vehicles.materialise(db, command["vehicleId"])
+                elif kind == "sign":
+                    edits = []
+                    sign_inverse, sign_changes = signs.write(db, command)
                 elif kind == "npc-spawn":
                     edits = []
                     npc_inverse, npc_changes = npcs.spawn(db, command)
@@ -157,14 +174,22 @@ class Store:
                 else:
                     edits = blast_cells(command["bomb"], command["center"])
                 changes, inverse = self.edit(db, edits, state["count"])
-                if inverse or vehicle_inverse or npc_inverse:
-                    if vehicle_inverse or npc_inverse:
-                        payload = {"cells": inverse, "vehicles": vehicle_inverse, "npcs": npc_inverse}
+                lost = signs.remove_with_blocks(db, inverse)
+                sign_inverse += lost
+                sign_changes += [[*row[:3], None] for row in lost]
+                if kind == "vehicle-edit":
+                    words = vehicle_inverse[command["vehicleId"]].get("signs", [])
+                    sign_changes += [[*edits[index][:3], text] for index, text in words]
+                    signs.put(db, sign_changes)
+                if inverse or vehicle_inverse or npc_inverse or sign_inverse:
+                    if vehicle_inverse or npc_inverse or sign_inverse:
+                        payload = {"cells": inverse, "vehicles": vehicle_inverse, "npcs": npc_inverse,
+                                   "signs": sign_inverse}
                     else:
                         payload = inverse
                     cost = (len(inverse)
                             + sum(len(body["cells"]) for body in vehicle_inverse.values() if body)
-                            + len(npc_inverse))
+                            + len(npc_inverse) + len(sign_inverse))
                     db.execute("INSERT INTO history VALUES (?,?,?,?,?,?)", (
                         revision, display or actor, kind, command.get("bomb"), cost,
                         zlib.compress(packed(payload).encode(), 1)))
@@ -177,7 +202,7 @@ class Store:
             result = {"type": "operation", "kind": kind, "actor": display or actor,
                       "requestId": command["requestId"], "replace": replace,
                       "changes": changes, "vehicleChanges": vehicle_changes,
-                      "npcChanges": npc_changes, **self.state(db)}
+                      "npcChanges": npc_changes, "signChanges": sign_changes, **self.state(db)}
             if kind == "blast":
                 result.update(bomb=command["bomb"], center=command["center"])
             elif kind == "weapon":
@@ -232,11 +257,13 @@ class Store:
         changes = payload if isinstance(payload, list) else payload.get("cells", [])
         vehicle_changes = {} if isinstance(payload, list) else payload.get("vehicles", {})
         npc_changes = {} if isinstance(payload, list) else payload.get("npcs", {})
+        sign_rows = [] if isinstance(payload, list) else payload.get("signs", [])
         chunks.restore_cells(db, changes)
+        sign_changes = signs.undo(db, sign_rows, changes)
         vehicles.restore(db, vehicle_changes)
         npcs.restore(db, npc_changes)
         db.execute("DELETE FROM history WHERE revision=?", (row["revision"],))
-        return changes, vehicle_changes, npc_changes
+        return changes, vehicle_changes, npc_changes, sign_changes
 
     @staticmethod
     def replace(db, kind, state):
@@ -258,6 +285,11 @@ class Store:
             db.execute("INSERT INTO npcs SELECT * FROM checkpoint_npcs")
             db.execute("DELETE FROM checkpoint_npcs")
             db.execute("INSERT INTO checkpoint_npcs SELECT * FROM swap_npcs")
+            db.execute("CREATE TEMP TABLE swap_signs AS SELECT * FROM signs")
+            db.execute("DELETE FROM signs")
+            db.execute("INSERT INTO signs SELECT * FROM checkpoint_signs")
+            db.execute("DELETE FROM checkpoint_signs")
+            db.execute("INSERT INTO checkpoint_signs SELECT * FROM swap_signs")
         else:
             # A second reset of pristine terrain must not erase the useful checkpoint.
             if state["count"] or state["vehicleCount"] or state["npcCount"]:
@@ -267,9 +299,12 @@ class Store:
                 db.execute("INSERT INTO checkpoint_vehicles SELECT * FROM vehicles")
                 db.execute("DELETE FROM checkpoint_npcs")
                 db.execute("INSERT INTO checkpoint_npcs SELECT * FROM npcs")
+                db.execute("DELETE FROM checkpoint_signs")
+                db.execute("INSERT INTO checkpoint_signs SELECT * FROM signs")
                 db.execute("UPDATE meta SET has_checkpoint=1")
             db.execute("DELETE FROM cells")
             db.execute("DELETE FROM vehicles")
             db.execute("DELETE FROM npcs")
+            db.execute("DELETE FROM signs")
         db.execute("DELETE FROM history")
         chunks.rebuild(db)

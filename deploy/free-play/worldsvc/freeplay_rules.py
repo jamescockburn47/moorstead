@@ -17,6 +17,7 @@ MAX_PLAYERS = 8
 MAX_HISTORY = 20
 MAX_INVERSE_CELLS = 400_000
 MAX_RECEIPTS = 4096
+SIGN_ID = 240
 BOMBS = {
     "grenade": (4, 3, 6),
     "dynamite": (7, 5, 10),
@@ -51,7 +52,7 @@ def coordinate(value):
 def block_id(value, air=True):
     return (integer(value, 0 if air else 1, 62)
             or integer(value, 200, 208)
-            or integer(value, 210, 239))
+            or integer(value, 210, SIGN_ID))
 
 
 def validate_command(value):
@@ -63,6 +64,7 @@ def validate_command(value):
         "weapon": {"weapon", "center"}, "build": {"shape", "origin", "rotation", "block"},
         "vehicle-convert": {"core", "from", "to", "mode"}, "vehicle-edit": {"vehicleId"},
         "npc-spawn": {"role", "name", "pos"}, "npc-remove": {"npcId"},
+        "sign": {"pos", "text"},
         "undo": set(), "reset": {"confirm"}, "restore": {"confirm"},
     }
     if not isinstance(kind, str) or kind not in extra:
@@ -115,6 +117,9 @@ def validate_command(value):
         from freeplay_npcs import valid_id
         if not valid_id(value["npcId"]):
             raise Refused("npc", "Invalid townsperson identifier.")
+    elif kind == "sign":
+        from freeplay_signs import validate
+        validate(value)
     elif kind == "edit":
         edits = value["edits"]
         if not isinstance(edits, list) or not 1 <= len(edits) <= MAX_EDIT:

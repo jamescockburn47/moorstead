@@ -4,6 +4,7 @@ import { OverrideStore } from './terrain-overrides.js';
 import { validVehicle, validPose, MAX_VEHICLES } from './vehicle-data.js';
 import { validBattleState, validBattleEvent } from './battle-protocol.js';
 import { DayClock } from './day-clock.js';
+import { validSignRows } from './sign-block.js';
 import { validNpc, legacyRoleFor, MAX_NPCS } from './npc-catalogue.js';
 
 export class FreeplayConnection {
@@ -61,7 +62,7 @@ export class FreeplayConnection {
   }
   startStage(meta, snapshot = false) {
     if (this.stage || !versioned(meta) || !integer(meta.count, 0, FREEPLAY.maxCells)) throw new Error('Invalid world transfer');
-    this.stage = { meta, snapshot, store: new OverrideStore(), received: 0, vehicles: new Map(), npcs: new Map() };
+    this.stage = { meta, snapshot, store: new OverrideStore(), received: 0, vehicles: new Map(), npcs: new Map(), signs: [] };
     this.callbacks.state('syncing');
   }
   receive(m) {
@@ -74,7 +75,7 @@ export class FreeplayConnection {
         this.startStage(m, true); this.history = m.history; this.checkpoint = m.checkpoint === true;
         this.callbacks.peers?.(m.players.filter(validPosition)); break;
       }
-      case 'snapshot': this.append(m.edits, true); break;
+      case 'snapshot': this.append(m.edits, true, m.signs); break;
       case 'vehicle-snapshot': {
         if(!this.stage||!(this.stage.snapshot||this.stage.meta.replace)||!validVehicle(m.vehicle)
           ||this.stage.vehicles.has(m.vehicle.id)||this.stage.vehicles.size>=MAX_VEHICLES)throw Error('Invalid vehicle snapshot');
@@ -118,7 +119,7 @@ export class FreeplayConnection {
       }
       case 'delta': {
         if (!this.stage || m.epoch !== this.stage.meta.epoch || m.revision !== this.stage.meta.revision) throw new Error('Wrong delta');
-        this.append(m.edits, false); break;
+        this.append(m.edits, false, m.signs); break;
       }
       case 'commit': {
         if (!this.stage || !versioned(m) || m.epoch !== this.stage.meta.epoch || m.revision !== this.stage.meta.revision
@@ -180,9 +181,11 @@ export class FreeplayConnection {
       default: throw new Error('Unknown free-play protocol message');
     }
   }
-  append(rows, snapshot) {
+  append(rows, snapshot, signs = []) {
     const stage = this.stage;
     if (!stage || stage.snapshot !== snapshot || !validCells(rows, !snapshot)) throw new Error('Invalid cells');
+    if (!validSignRows(signs)) throw new Error('Invalid sign words');
+    stage.signs.push(...signs);
     stage.received += rows.length;
     if (stage.received > stage.meta.count) throw new Error('Too many cells');
     for (const [x, y, z, id] of rows) stage.store.setCell(x, y, z, id);
@@ -197,7 +200,7 @@ export class FreeplayConnection {
     this.stage = null; this.epoch = commit.epoch; this.revision = commit.revision; this.connected = true;
     if (stage.meta.replace) {this.callbacks.peers?.([]);this.callbacks.resetVote?.({voters:[],remaining:0});}
     if (commit.requestId === this.pending || stage.snapshot) { this.pending = null; this.lastNpcSpawn = null; }
-    this.callbacks.transaction({ ...stage.meta, ...commit, snapshot: stage.snapshot, edits: stage.store, vehicles:stage.vehicles, npcs:stage.npcs });
+    this.callbacks.transaction({ ...stage.meta, ...commit, snapshot: stage.snapshot, edits: stage.store, vehicles:stage.vehicles, npcs:stage.npcs, signs:stage.signs });
     this.callbacks.state('ready');
   }
   command(type, fields = {}) {

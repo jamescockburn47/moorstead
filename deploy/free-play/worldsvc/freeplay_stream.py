@@ -7,6 +7,7 @@ from fastapi import WebSocketDisconnect
 
 from freeplay_builds import MAX_BUILD
 from freeplay_npcs import MAX_NPCS
+from freeplay_signs import ROWS_PER_FRAME
 from freeplay_vehicles import MAX_VEHICLES, MAX_VEHICLE_CELLS
 from freeplay_rules import (BATCH_SIZE, CONTENT_VERSION, MAX_CELLS, MAX_CHUNKS, MAX_EDIT,
                             PROTOCOL, ROOM, SEED, packed)
@@ -40,6 +41,12 @@ class Peer:
             pass
 
 
+def sign_frames(kind, rows, **fields):
+    """Words travel inside cell frames: released clients close on message types they do not know."""
+    for start in range(0, len(rows), ROWS_PER_FRAME):
+        yield {"type": kind, "edits": [], "signs": rows[start:start + ROWS_PER_FRAME], **fields}
+
+
 async def send_snapshot(peer, store, players, pilots=None, clock=None):
     state = store.state()
     await peer.send({"type": "init", "protocol": PROTOCOL, "freeplay": True,
@@ -56,6 +63,8 @@ async def send_snapshot(peer, store, players, pilots=None, clock=None):
             await asyncio.sleep(0)
     finally:
         batches.close()
+    for frame in sign_frames("snapshot", store.signs()):
+        await peer.send(frame)
     for vehicle in store.vehicles():
         await peer.send({"type": "vehicle-snapshot", "vehicle": {**vehicle, "pilot": (pilots or {}).get(vehicle["id"])}})
     for npc in store.npcs():
@@ -83,6 +92,9 @@ async def send_operation(peer, result, store, pilots=None):
             await asyncio.sleep(0)
     finally:
         batches.close()
+    for frame in sign_frames("delta", store.signs() if result["replace"] else result["signChanges"],
+                             epoch=result["epoch"], revision=result["revision"]):
+        await peer.send(frame)
     vehicles = ({vehicle["id"]: vehicle for vehicle in store.vehicles()}
                 if result["replace"] else result["vehicleChanges"])
     for vehicle_id, vehicle in vehicles.items():

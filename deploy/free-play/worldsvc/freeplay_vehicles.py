@@ -3,10 +3,12 @@ import json
 import math
 import uuid
 
-from freeplay_rules import LIMIT, Refused, coordinate, integer, packed
+from freeplay_rules import LIMIT, SIGN_ID, Refused, coordinate, integer, packed
+import freeplay_signs as signs
 
 MAX_VEHICLES = 16
 MAX_VEHICLE_CELLS = 512
+MAX_VEHICLE_SIGNS = 40  # with words; keeps a vehicle within one frame
 MODES = {"car", "plane", "submarine"}
 SPEEDS = {"car": 34, "plane": 56, "submarine": 28}
 
@@ -64,6 +66,13 @@ def convert(db, command):
                "core": [command["core"][i] - low[i] for i in range(3)],
                "cells": [[x - low[0], y - low[1], z - low[2], block] for x, y, z, block in rows],
                "pose": {"x": low[0], "y": low[1], "z": low[2], "yaw": 0}}
+    # Words ride along as [index into cells, text].
+    words = [[index, signs.get(db, row[:3])] for index, row in enumerate(rows) if row[3] == SIGN_ID]
+    words = [row for row in words if row[1] is not None]
+    if len(words) > MAX_VEHICLE_SIGNS:
+        raise Refused("vehicle-limit", f"A vehicle can carry up to {MAX_VEHICLE_SIGNS} signs with words.")
+    if words:
+        vehicle["signs"] = words
     save(db, vehicle)
     return [[x, y, z, 0] for x, y, z, _ in rows], {vehicle["id"]: None}, {vehicle["id"]: vehicle}
 
