@@ -33,7 +33,7 @@ const CATS = [
 
 export function renderBuildCatalogue(ui, parent) {
   let shape = 'single', size = 5, cat = 'all';
-  el('p', '', 'Pick a brush, then tap any material — including Molten Lava, Bouncy Slime, TNT Barrels, Jump Geysers, Viking Runestones and Sci-Fi plating! R rotates; Undo removes the whole build.', parent);
+  el('p', '', 'Pick a brush, then tap any material — including Molten Lava, Bouncy Slime, TNT Barrels, Jump Geysers, Viking Runestones and Sci-Fi plating! R rotates a build, or writes on a Sign block; Undo removes the whole build.', parent);
 
   const brushes = el('div', 'fp-build-choices', null, parent);
   const options = [{ id: 'single', name: 'One block' }, ...BUILD_SHAPES.filter(row => !row.prefab)];

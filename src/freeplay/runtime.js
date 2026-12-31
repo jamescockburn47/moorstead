@@ -28,6 +28,7 @@ import { paintSandboxAtlas, registerSandboxBlocks } from './sandbox-blocks.js';
 import { ActiveBlocksController } from './active-blocks.js';
 import { FreeplayWaterSync } from './water-sync.js';
 import { FreeplayHomeBase } from './home-base.js';
+import { FreeplaySigns } from './signs.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
@@ -78,6 +79,7 @@ export class FreeplayGame extends FreeplayLook {
     this.input=new FreeplayInput(this,ui.canvas,ui.root);this.actions=new FreeplayActions(this);
     this.highlighter=new FreeplayHighlighter(this);this.population.highlighter=this.highlighter;
     this.vehicles=new FreeplayVehicles(this);
+    this.signs=new FreeplaySigns(this);
     this.battle=new FreeplayBattle(this);
     this.sleep=new FreeplaySleep(this);
     this.monsters=new FreeplayMonsters(this);
@@ -142,7 +144,7 @@ export class FreeplayGame extends FreeplayLook {
     if(transfer.replace){this.battle?.disconnected();this.monsters.clear();}
     this.monsters.struck(transfer);
     this.homeBase?.syncEpoch(transfer.epoch,!!transfer.replace);
-    this.vehicles?.apply(transfer);
+    this.vehicles?.apply(transfer);this.signs?.apply(transfer);
     if(!transfer.snapshot&&transfer.kind==='weapon'){
       this.actions.weapons.impact(transfer);
       if(transfer.actor===this.player.name&&transfer.center)this.waterSync?.seedFromBlast(transfer.center,7,5);
@@ -220,7 +222,7 @@ export class FreeplayGame extends FreeplayLook {
       p.pos.x=Math.max(-FREEPLAY.worldLimit+1,Math.min(FREEPLAY.worldLimit-1,p.pos.x));
       p.pos.z=Math.max(-FREEPLAY.worldLimit+1,Math.min(FREEPLAY.worldLimit-1,p.pos.z));
       this.camera.position.set(p.pos.x,p.pos.y+p.eye,p.pos.z);this.camera.rotation.set(p.pitch,p.yaw,0,'YXZ');this.camera.updateMatrixWorld();
-      this.vehicles.camera(dt);this.monsters.update(dt);
+      this.vehicles.camera(dt);this.monsters.update(dt);this.signs.update(dt);
       if(this.effects.applyShake)this.effects.applyShake(this.camera.position);
       this.camera.updateMatrixWorld();
       const fine=!this.settings.plain;
@@ -251,12 +253,14 @@ export class FreeplayGame extends FreeplayLook {
           const near=aimed||this.population.nearestTalkable(p.pos,this._talkDir,16);
           const hit=this.actions?.hit;
           const hitDoor=hit&&isDoorBlock(this.world.getBlock(hit.x,hit.y,hit.z));
-          const hideTalk=!near;if(this.ui.talk.hidden!==hideTalk)this.ui.talk.hidden=hideTalk;
+          // At a sign, Write takes Talk's place in the bar, and the hint moves off the words.
+          const atSign=!aimed&&!!this.signs.near();if(this.ui.sign.hidden===atSign){this.ui.sign.hidden=!atSign;this.ui.talkHint.classList.toggle('fp-hint-low',atSign);}
+          const hideTalk=!near||atSign;if(this.ui.talk.hidden!==hideTalk)this.ui.talk.hidden=hideTalk;
           if(near){const lbl='💬 Talk: '+(near.name||'Folk').split(' ')[0]+' (T)';if(this.ui.talk.textContent!==lbl)this.ui.talk.textContent=lbl;}
           const doorName=hitDoor&&isDoubleDoorAt(this.world,hit.x,hit.y,hit.z)?'double door':'door';
           const vHit=!this.vehicles?.driving&&this.vehicles?.aimedHit?.();
           const atVehCore=vHit&&this.vehicles.aimedAtCore?.(vHit);
-          const nextHint=this.activeBlocks?.onLift?'🛗 On Lift · Hold Space = UP · Hold Shift = DOWN':atVehCore?'🚗 Click to break vehicle back into blocks · Right-click/E to drive':hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):'';
+          const nextHint=this.activeBlocks?.onLift?'🛗 On Lift · Hold Space = UP · Hold Shift = DOWN':atVehCore?'🚗 Click to break vehicle back into blocks · Right-click/E to drive':hitDoor?(isClosedDoor(this.world.getBlock(hit.x,hit.y,hit.z))?`🚪 Click / Place to open ${doorName}`:`🚪 Click / Place to close ${doorName}`):aimed?'💬 Click or press T to talk to '+(aimed.name||'Folk'):atSign?'✏️ Press R to write on the sign':'';
           if(this.ui.talkHint&&this.ui.talkHint.textContent!==nextHint)this.ui.talkHint.textContent=nextHint;
         }
       }else if(this.ui.talkHint&&this.ui.talkHint.textContent!=='')this.ui.talkHint.textContent='';
@@ -276,10 +280,10 @@ export class FreeplayGame extends FreeplayLook {
     meshes:[...this.world.chunks.values()].filter(c=>c.meshes).length,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,
     battle:this.battle.state,battlePlayer:this.battle.me,monsters:this.monsters.stats(),alight:this.activeBlocks.traps.fire.alight.size,
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
-    graphics:this.lookStats(),effects:this.effects.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
+    graphics:this.lookStats(),effects:this.effects.stats(),signs:this.signs.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.stopLook();this.sky.dispose();this.renderer.dispose();
+    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.signs.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.stopLook();this.sky.dispose();this.renderer.dispose();
   }
 }

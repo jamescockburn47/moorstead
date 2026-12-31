@@ -116,7 +116,8 @@ export class ConveyorBlockRiders {
       const dir = resolveConveyorDir(w, cx, by - 1, cz, null, { x: -dx, z: -dz });
       if (dir.dx === -dx && dir.dz === -dz) woken.push({ x: cx, y: by, z: cz, id, dir });
     }
-    return woken;
+    // A sign with words stays put: sliding away would lose what it says.
+    return woken.filter(b => !this.game.signs?.words.has(`${b.x},${b.y},${b.z}`));
   }
 
   _removeRider(rider) {

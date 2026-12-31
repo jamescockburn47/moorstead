@@ -27,6 +27,7 @@ const ui=new FreeplayUI(root,{
   map:parent=>game?.map.open(parent),
   vehicles:parent=>game?.vehicles.panel(parent),park:()=>game?.vehicles.park(),vehicleView:()=>game?.vehicles.toggleView(),
   people:parent=>game?.peoplePanel(parent),talk:(parent,member)=>game?.talkPanel(parent,member),talkNearest:()=>game?.talkNearest(),
+  sign:(parent,at)=>game?.signs.panel(parent,at),writeSign:()=>game?.signs.openNear(),
   battle:parent=>game?.battle.panel(parent),shield:()=>game?.battle.shield(),
   inBattle:()=>!!game?.battle.me,battleLocked:()=>game?.battle.locked(),worldLocked:()=>game?.battle.state?.ctf?.phase==='active',
   bombAllowed:id=>game?.battle.bombAllowed(id)!==false,
@@ -96,6 +97,7 @@ if(PLAYTEST){
     target:()=>game?.actions.target()||null,
     monster:(kind,x,y,z)=>{const m=game.monsters.add(kind,{x,y,z});m.yaw=0;m.recovery=2;},
     edit:edits=>game.send('edit',{edits}),
+    send:(type,fields)=>game.send(type,fields),
     animals:()=>game.population.allMembers().filter(m=>m.animal&&!m.spawner&&m.rig&&m.pos),
   };
 }

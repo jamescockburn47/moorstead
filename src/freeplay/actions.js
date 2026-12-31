@@ -47,7 +47,7 @@ export class FreeplayActions {
     const g=this.game,hit=this.target(),bomb=bombById(this.selected.id);
     this.builder.update(this.selected,hit);this.weapons.update(dt,this.selected);
     if(!g.paused&&!g.vehicles?.driving&&g.input?.firing&&weaponById(this.selected.id)?.automatic)this.use();
-    this.hit=hit;this.box.visible=!!hit&&!g.paused;this.ring.visible=!!hit&&!!bomb&&this.selected.type==='bomb'&&!g.paused;
+    this.hit=hit;this.box.visible=!!hit&&!g.paused&&!g.signs?.words.has(`${hit.x},${hit.y},${hit.z}`);this.ring.visible=!!hit&&!!bomb&&this.selected.type==='bomb'&&!g.paused;
     if(hit){this.box.position.set(hit.x+.5,hit.y+.5,hit.z+.5);this.ring.position.set(hit.x+.5,hit.y+1.04,hit.z+.5);if(bomb)this.ring.scale.setScalar(bomb.radius);}
     if(!this.fuse)return;
     if(g.battle&&!g.battle.bombAllowed(this.fuse.bomb.id)){
