@@ -5,6 +5,7 @@ import { makeFatherChristmas } from './fatherChristmas.js';
 import { B, I, BLOCKS, isSolid } from './defs.js';
 import { FARM_THRESHOLD } from './economy.js';
 import { moveEntity, boxCollides } from './physics.js';
+import { bumpAnimals, stepBounce } from './animalBump.js';
 import { stepUpOneBlock, steerAroundObstacles, stepGroundedMob } from './mobMotion.js';
 import { getIconURL, tileColor } from './textures.js';
 import { hash2i } from './noise.js';
@@ -2697,6 +2698,14 @@ export class Entities {
     }
   }
 
+  // Which mobs are solid to each other: land animals this browser runs. Night monsters, fliers,
+  // boats, props, villagers an' folk streamed frae other players keep out of it.
+  isSolidBeast(m) {
+    const t = m.t;
+    return !(m.dead || !t || t.fly || t.special || t.vehicle || t.hostile || m.flushing || m.type === 'villager'
+      || m.streamed || m.isRemotePlayer || !this.world.isLoaded(m.pos.x, m.pos.z));
+  }
+
   updateMobs(dt, player, isNight, audio) {
     const geo = this.world.gen.geo;
     this.foldScanT = (this.foldScanT || 0) - dt;
@@ -2718,6 +2727,9 @@ export class Entities {
 
     // the multi-phase Count: summons (a hound + a flutter of bats) + warding, every frame
     this.updateDraculaBoss(dt, player, audio);
+
+    // beasts are solid: part any that overlap an' bounce any that walked into each other
+    bumpAnimals(this.world, this.mobs.filter(m => this.isSolidBeast(m)), dt);
 
     for (const mob of this.mobs) {
       if (mob.dead) continue;
@@ -3040,22 +3052,10 @@ export class Entities {
       mob.vel.x += (wishX * speed - mob.vel.x) * Math.min(1, 10 * dt);
       mob.vel.z += (wishZ * speed - mob.vel.z) * Math.min(1, 10 * dt);
 
-      // ground-animal separation: stop beasts merging into one blob. A quick scan
-      // of nearby ground mobs — skip flyers, cobles, villagers an' remote/streamed folk.
-      // O(n²) in the worst case; the dist² early-out keeps it cheap for sparse worlds.
-      if (!t.fly && mob.type !== 'coble' && mob.type !== 'villager' && !mob.streamed && !mob.isRemotePlayer && !mob.chatting) {
-        const SEP_R2 = 0.64; // 0.8² — separation radius in blocks²
-        const SEP_FORCE = 6;  // nudge strength
-        let sx = 0, sz = 0;
-        for (const o of this.mobs) {
-          if (o === mob || o.dead || o.t.fly || o.type === 'coble' || o.type === 'villager' || o.streamed || o.isRemotePlayer) continue;
-          const ox = mob.pos.x - o.pos.x, oz = mob.pos.z - o.pos.z;
-          const dd = ox * ox + oz * oz;
-          if (dd >= SEP_R2) continue; // early out — mobs are far apart, skip inner work
-          if (dd > 0.0001) { const d = Math.sqrt(dd); sx += ox / d; sz += oz / d; }
-        }
-        if (sx !== 0 || sz !== 0) { mob.vel.x += sx * SEP_FORCE * dt; mob.vel.z += sz * SEP_FORCE * dt; }
-      }
+      // beasts are solid to each other (bumpAnimals above): one that's just bumped another is
+      // carried back by the bounce afore she can walk on
+      const bounce = stepBounce(this.world, mob, dt);
+      if (bounce) { mob.vel.x = bounce.x; mob.vel.z = bounce.z; }
 
       // t' lineside fence: shove any beast that wanders onto t' track back off it
       if (!t.fly && mob.type !== 'coble') {
@@ -3132,7 +3132,7 @@ export class Entities {
 
       // face movement direction
       const sp = Math.hypot(mob.vel.x, mob.vel.z);
-      if (sp > 0.3) mob.yaw = Math.atan2(mob.vel.x, mob.vel.z);
+      if (sp > 0.3 && !mob.bounce) mob.yaw = Math.atan2(mob.vel.x, mob.vel.z); // knocked back, not turned round
 
       // animate — bedded-down beasts ease into a folded-leg, settled pose instead o' t' stride
       mob.restEase = (mob.restEase || 0) + ((mob.resting ? 1 : 0) - (mob.restEase || 0)) * Math.min(1, 4 * dt);

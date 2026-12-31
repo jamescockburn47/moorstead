@@ -242,7 +242,7 @@ export class FreeplayGame extends FreeplayLook {
         this.audio.update(dt,{windiness:Math.min(1,Math.max(0,(p.pos.y-26)/24)),season:this.season,nearWater:nearRiver,onCoast:coast,underwater:this._uwState.blend>0.35});
       }
       if(this.population?.group)this.population.group.visible=centerReady;
-      if(!this.applying){this.scenery.update(dt);this.doors.update();this.population.update(dt,p.pos,this.audio,p.yaw);this.npcAi.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
+      if(!this.applying){this.scenery.update(dt);this.doors.update();this.population.update(dt,p.pos,this.audio,p.yaw,this.actions?.weapons?.sheep.walking());this.npcAi.update(dt,p.pos);this.npcChat.update(dt,p.pos);}
       if(this.ui.talk&&!this.paused){
         if((this._hintT=(this._hintT||0)-dt)<=0){
           this._hintT=.08;

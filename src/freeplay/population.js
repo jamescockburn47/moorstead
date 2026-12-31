@@ -11,11 +11,10 @@ import { PopulationModels } from './population-models.js';
 import { safeSurface, nearbySurface, spawnSpotForNpc } from './population-ground.js';
 import { npcRoleById, defaultNpcName, fallbackRemark } from './npc-catalogue.js';
 import { normalizeProfile, lookupLocalProfile, analyzePersonality } from './npc-profile.js';
-import {
-  pickSmartGoal, advanceRouteGoal, recoverStuckRoute, stepBabyBehavior, stepDailyOutfits,
-  stepPenSpawners, stepExpressionsAndReactions, scanSocialPairs,
-} from './npc-brain.js';
+import { pickSmartGoal, advanceRouteGoal, recoverStuckRoute, stepBabyBehavior, stepDailyOutfits,
+  stepPenSpawners, stepExpressionsAndReactions, scanSocialPairs } from './npc-brain.js';
 import { findVoxelPath } from './npc-pathfind.js';
+import { bumpPopulation, stepBounced } from './population-solid.js';
 import { pickNpc, findNearestTalkable } from './npc-pick.js';
 
 const CAPACITY = 100, RANGE = 130;
@@ -270,7 +269,7 @@ export class FreeplayPopulation {
       } else {
         m.recovery = Math.max(0, m.recovery - dt);
         if (m.recovery) stepGroundedMob(this.world, m, 0, 0, dt, { isAnimal: m.animal, climbBuilt: !m.animal, updateYaw: false });
-        else if (!stepMobOnActiveBlocks(this.world, m, dt)) this._steer(m, dt, playerPos);
+        else if (!stepMobOnActiveBlocks(this.world, m, dt) && !stepBounced(this.world, m, dt)) this._steer(m, dt, playerPos);
       }
       rig.group.rotation.z = m.recovery ? Math.sin(m.recovery * 10) * .1 : 0;
     }
@@ -283,10 +282,10 @@ export class FreeplayPopulation {
 
   pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers().filter(m => !m.spawner), origin, dir, maxDist); }
   nearestTalkable(playerPos, camDir = null, maxDist = 16) { return findNearestTalkable(this.allMembers().filter(m => !m.spawner), playerPos, camDir, maxDist); }
-  update(dt, playerPos, audio = null, playerYaw = 0) {
+  update(dt, playerPos, audio = null, playerYaw = 0, visitors = []) {
     if (this.disposed || !playerPos || !Number.isFinite(dt) || dt < 0) return;
     dt = Math.min(dt, .1); this.clock += dt; this.refresh -= dt; this.socialScan -= dt;
-    stepDailyOutfits(this); stepPenSpawners(this, dt);
+    stepDailyOutfits(this); stepPenSpawners(this, dt); bumpPopulation(this, dt, visitors);
     if (this.refresh <= 0) { this.refreshVisible(playerPos); this.refresh = .75; }
     if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; }
     for (const m of this.custom.values()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
@@ -294,6 +293,6 @@ export class FreeplayPopulation {
     for (const m of this.members) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
     this.models.crowd.sync();
   }
-  stats() { const all = this.allMembers(); return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, capacity: CAPACITY }; }
+  stats() { const all = this.allMembers(); return { active: all.filter(m => m.rig).length, total: all.length, custom: this.custom.size, flying: all.filter(m => m.launch).length, bumps: this.bumps || 0, capacity: CAPACITY }; }
   dispose() { if (this.disposed) return; this.disposed = true; for (const m of this.allMembers()) if (m.rig) { this.models.release(m.rig); m.rig = null; } this.custom.clear(); this.penAnimals.length = 0; this.scene.remove(this.group); this.models.dispose(); this.seen.clear(); }
 }

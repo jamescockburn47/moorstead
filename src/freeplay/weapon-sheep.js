@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { PopulationModels } from './population-models.js';
 import { nearbySurface, safeSurface } from './population-ground.js';
+import { stepBounce } from '../animalBump.js';
 import { CONVEYOR_ID, BELT_MOB_SPEED, resolveConveyorDir } from './conveyor.js';
 
 const CAPACITY = 8, FLIGHT = .8, AMBLE = 10;
@@ -22,11 +23,13 @@ export class SheepProjectiles {
     this.epoch = this.game.connection?.epoch; this.socket = this.game.connection?.socket;
     let slot = this.slots.find(item => !item.active);
     if (!slot && this.slots.length < CAPACITY) {
-      slot = { rig: this.models.acquire('sheep', 0), from: new THREE.Vector3(), target: new THREE.Vector3() };
+      slot = { rig: this.models.acquire('sheep', 0), from: new THREE.Vector3(), target: new THREE.Vector3(),
+        role: 'sheep', solidScale: .85, hw: .4, h: 1, vel: { x: 0, y: 0, z: 0 }, onGround: false };
+      slot.pos = slot.rig.group.position; // shared, so other animals can bump this one along
       this.slots.push(slot); this.group.add(slot.rig.group);
     }
     if (!slot) slot = this.slots.reduce((a, b) => a.started < b.started ? a : b);
-    slot.active = true; slot.age = 0; slot.started = this.clock; slot.landed = false;
+    slot.active = true; slot.age = 0; slot.started = this.clock; slot.landed = false; slot.bounce = slot.away = null;
     slot.from.set(...origin); slot.target.set(center[0] + .5, center[1], center[2] + .5);
     slot.heading = Math.atan2(slot.target.x - slot.from.x, slot.target.z - slot.from.z);
     slot.rig.group.position.copy(slot.from); slot.rig.group.rotation.set(0, slot.heading, 0);
@@ -71,7 +74,12 @@ export class SheepProjectiles {
       } else {
         slot.beltDir = null;
         const direction = slot.heading + Math.sin(slot.age * .4) * .35;
-        const x = pos.x + Math.sin(direction) * dt * .7, z = pos.z + Math.cos(direction) * dt * .7;
+        const knocked = stepBounce(world, slot, dt);
+        slot.vel.x = knocked?.x ?? Math.sin(direction) * .7; slot.vel.z = knocked?.z ?? Math.cos(direction) * .7;
+        // Having bumped into somebody, wander off the other way once the bounce is over.
+        if (knocked) slot.away = Math.atan2(knocked.x, knocked.z);
+        else if (slot.away != null) { slot.heading = slot.away - Math.sin(slot.age * .4) * .35; slot.away = null; }
+        const x = pos.x + slot.vel.x * dt, z = pos.z + slot.vel.z * dt;
         const next = safeSurface(world, x, z);
         if (next != null && Math.abs(next - pos.y) <= 1) { pos.set(x, next, z); rig.group.rotation.y = direction; }
       }
@@ -88,6 +96,13 @@ export class SheepProjectiles {
     }
     dt = Math.min(.1, dt); this.clock += dt;
     for (const slot of this.slots) if (slot.active) this.step(slot, dt);
+  }
+
+  // Landed sheep are as solid as any other animal; the ones still in the air fly over.
+  walking() {
+    const down = this.slots.filter(slot => slot.active && slot.landed);
+    for (const slot of down) slot.yaw = slot.rig.group.rotation.y;
+    return down;
   }
 
   clear() { for (const slot of this.slots) this.retire(slot); }
