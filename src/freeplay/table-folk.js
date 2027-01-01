@@ -2,13 +2,13 @@
 // round if there are few), and stay for the party (table-party.js) until the food has gone.
 // Folk walk separately in every browser, so only the browser whose player is nearest changes
 // the shared world: eating food up, and putting down a pie or cake somebody has brought.
-import { stepGroundedMob } from '../mobMotion.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { findVoxelPath, isStandable } from './npc-pathfind.js';
 import { TABLE_ID, foodById } from './table-blocks.js';
 import { findTables, cellKey } from './table-plan.js';
 import { TableParty } from './table-party.js';
 import { Talk } from './table-talk.js';
+import { walkPath } from './path-walk.js';
 import { TableWaiter } from './table-waiter.js';
 import { poseDiner, resetDiner } from './table-props.js';
 
@@ -23,7 +23,7 @@ export class FreeplayTableFolk {
   // Grown-ups and children. Babies come along in somebody's arms, and riders stay on their ponies.
   // Somebody the player is talking to can still be asked to sit down.
   invited(m, asked = false) {
-    return m.rig && m.pos && !m.dining && !m.animal && !m.spawner && !m.launch && !m.recovery && (asked || !m.talking) && !(m.huffTimer > 0)
+    return m.rig && m.pos && !m.dining && !m.bed && !m.animal && !m.spawner && !m.launch && !m.recovery && (asked || !m.talking) && !(m.huffTimer > 0)
       && m.profile?.ageGroup !== 'baby' && !npcRoleById(m.role)?.mounted && m.rig.legs.length >= 4 && !(m.tableRest > this.clock);
   }
   people() { const g = this.game; return [{ name: g.player.name, x: g.player.pos.x, y: g.player.pos.y, z: g.player.pos.z }, ...(g.peers?.locations?.() || [])]; }
@@ -68,6 +68,7 @@ export class FreeplayTableFolk {
   // Shows one villager to the nearest table with a free place, even if there is no food on it yet.
   seat(m) {
     if (m.dining) return true;
+    if (m.bed) this.game.bedtime.leave(m); // up again, if somebody asks
     if (!this.invited(m, true)) return false;
     const cells = new Map([...this.game.world.overrides.find(TABLE_ID)].filter(([x, y, z]) => Math.hypot(x - m.pos.x, z - m.pos.z) < SEAT_RANGE && Math.abs(y - m.pos.y) < 4).map(at => [cellKey(...at), at]));
     const tables = findTables(this.game.world, m.pos, 0, [{ cells }]).sort((a, b) => flat(a, m.pos) - flat(b, m.pos)).slice(0, 3);
@@ -133,16 +134,9 @@ export class FreeplayTableFolk {
   }
   walk(m, d, dt) {
     if (m.talking) return false; // stop and chat to the player, then carry on
-    while (d.path.length && flat(d.path[0], m.pos) < (d.path.length > 1 ? .22 : .3)) d.path.shift();
-    if (!d.path.length) { this.arrive(m, d); return true; }
-    d.left -= dt;
-    if ((d.still += dt) > 2) { const stuck = flat(d.spot, m.pos) < .4; d.still = 0; d.spot = { ...m.pos }; if (stuck) d.left = 0; }
-    if (d.left <= 0) { this.leave(m, { rest: 12 }); return false; }
-    const heading = Math.atan2(d.path[0].x - m.pos.x, d.path[0].z - m.pos.z), age = m.profile?.ageGroup;
-    const speed = Math.min((npcRoleById(m.role)?.speed || 1.45) * (age === 'elderly' ? .85 : 1.3), flat(d.path[0], m.pos) / Math.max(dt, .001));
-    this.game.doors?.openAheadForNpc(m, heading);
-    m.moved += stepGroundedMob(this.game.world, m, Math.sin(heading) * speed, Math.cos(heading) * speed, dt, { climbBuilt: true, updateYaw: false }).moved;
-    const gap = heading - m.yaw; m.yaw += Math.atan2(Math.sin(gap), Math.cos(gap)) * Math.min(1, dt * 9);
+    const went = walkPath(this.game, m, d, dt);
+    if (went === 'there') this.arrive(m, d);
+    else if (went === 'stuck') { this.leave(m, { rest: 12 }); return false; }
     return true;
   }
   arrive(m, d) {

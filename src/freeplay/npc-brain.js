@@ -183,12 +183,13 @@ export function pickSmartGoal(pop, m) {
 export function stepBabyBehavior(pop, m, dt) {
   if (m.profile?.ageGroup !== 'baby' || !m.rig || !m.pos) return false;
   m.crawlTimer = (m.crawlTimer ?? (18 + (m.phase % 12))) - dt;
-  if (m.crawlTimer <= 0) {
+  const parent = findParentForBaby(m, pop.allMembers()), asleep = parent?.bed?.phase === 'there';
+  if (asleep) m.crawling = false;
+  else if (m.crawlTimer <= 0) {
     m.crawling = !m.crawling;
     m.crawlTimer = m.crawling ? (11 + (m.phase % 7)) : (26 + (m.phase % 18));
     if (m.crawling) m.currentActivity = 'crawling around curiously!';
   }
-  const parent = findParentForBaby(m, pop.allMembers());
   if (!m.crawling && parent && parent.rig && parent.pos && !parent.launch) {
     // Carried snugly in parent's arms!
     m.carriedBy = parent.name;
@@ -196,11 +197,11 @@ export function stepBabyBehavior(pop, m, dt) {
     const fwdX = Math.sin(parent.yaw), fwdZ = Math.cos(parent.yaw);
     const hold = parent.dining?.phase === 'there' ? 0.16 : 0.34; // on a lap, clear of the table
     const bob = Math.abs(Math.sin((parent.moved || 0) * 4.5)) * 0.04;
-    m.pos.set(parent.pos.x + fwdX * hold, parent.pos.y + 0.72 + bob, parent.pos.z + fwdZ * hold);
-    m.yaw = parent.yaw + Math.PI * 0.25;
+    m.pos.set(parent.pos.x + fwdX * hold, parent.pos.y + (asleep ? 0.56 : 0.72) + bob, parent.pos.z + fwdZ * hold);
+    m.yaw = parent.yaw + (asleep ? 0 : Math.PI * 0.25);
     m.rig.group.position.copy(m.pos);
     m.rig.group.rotation.set(0, m.yaw, 0);
-    if (m.rig.inner) { m.rig.inner.rotation.set(0, 0, 0); m.rig.inner.position.set(0, 0, 0); }
+    if (m.rig.inner) { m.rig.inner.rotation.set(asleep ? -Math.PI / 2 : 0, 0, 0); m.rig.inner.position.set(0, 0, 0); }
     m.rig.legs.forEach((leg, i) => { if (leg) leg.rotation.x = i < 2 ? -0.45 : 0.2; });
     applyNpcExpression(m.rig, m.expression || 'smile');
     return true;
@@ -258,7 +259,7 @@ export function stepExpressionsAndReactions(m, dt, clock) {
 export function scanSocialPairs(allMembers) {
   const active = allMembers.filter(m => m.rig && m.pos && !m.animal && !m.spawner
     && m.profile?.ageGroup !== 'baby' && !m.launch && !m.talking && !m.recovery
-    && m.huffTimer <= 0 && !m.dining && m.state !== 'social' && m.socialCool <= 0);
+    && m.huffTimer <= 0 && !m.dining && !m.bed && m.state !== 'social' && m.socialCool <= 0);
   for (let i = 0; i < active.length; i++) {
     const a = active[i]; if (a.partner) continue;
     const ta = analyzePersonality(a.profile?.personality);

@@ -104,7 +104,7 @@ export class FreeplayNpcAiMind {
     };
 
     const res = await decideNpcAction(payload);
-    if (!g.active || !member.rig || !member.pos || member.talking || member.launch || member.dining) return false;
+    if (!g.active || !member.rig || !member.pos || member.talking || member.launch || member.dining || member.bed) return false;
     if (!res || !res.action) return false;
 
     const routineText = p.routines?.[vt.period] || '';
@@ -152,7 +152,7 @@ export class FreeplayNpcAiMind {
 
     const candidates = (g.population?.customList?.() || []).filter(m =>
       m.rig && m.pos && !m.animal && !m.spawner && m.profile?.ageGroup !== 'baby'
-      && !m.talking && !m.launch && !m.dining && m.state !== 'social' && (m.huffTimer || 0) <= 0
+      && !m.talking && !m.launch && !m.dining && !m.bed && m.state !== 'social' && (m.huffTimer || 0) <= 0
       && Math.hypot(m.pos.x - playerPos.x, m.pos.z - playerPos.z) < 42
     );
     if (!candidates.length) { this.nextThinkAt = 4; return; }
