@@ -26,7 +26,7 @@ export class TableParty {
     const monsters = (g.monsters?.list || []).some(m => m.pos && Math.hypot(m.pos.x - this.x, m.pos.z - this.z) < 30);
     const time = (g.connection?.dayClock?.total?.() ?? .5) % 1;
     // Still waiting for the food to come: nobody says how nice it is.
-    const bare = !this.foods.length && this.folk.waiter.waiting(this).length;
+    const bare = !this.foods.length && (this.folk.waiter.waiting(this).length || this.folk.staff.expecting(this));
     return { food: bare ? '' : (this.foods[0]?.food.name || this.lastFood || 'pie').toLowerCase().replace('apples', 'apple'), player: pick(this.folk.playersAt(this)) || g.player.name,
       who: pick(away)?.name.replace(/^(PC|Dr|Sir|Jarl) /, '').split(' ')[0], monsters, night: time < .18 || time >= .82, vehicle: !!g.vehicles?.vehicles?.size };
   }
@@ -122,7 +122,7 @@ export class TableParty {
     this.at++;
     if (this.at >= ROUNDS.length) this.at = 0;
     // The food has gone, and everybody has had their tea, game and song: time to go.
-    if (this.at === 0 && !this.foods.length && !this.folk.waiter.waiting(this).length) { this.folk.goHome(this); return; }
+    if (this.at === 0 && !this.foods.length && !this.folk.waiter.waiting(this).length && !this.folk.staff.expecting(this) && !this.top.dishes.size) { this.folk.goHome(this); return; }
     const kind = ROUNDS[this.at];
     if (kind === 'eat' && !this.foods.length) { const wish = this.folk.waiter.wish(this); if (wish) this.interrupt(...wish, 'smile'); return; }
     if (kind === 'natter' && this.folk.natter(this, all)) return;

@@ -259,7 +259,7 @@ export function stepExpressionsAndReactions(m, dt, clock) {
 export function scanSocialPairs(allMembers) {
   const active = allMembers.filter(m => m.rig && m.pos && !m.animal && !m.spawner
     && m.profile?.ageGroup !== 'baby' && !m.launch && !m.talking && !m.recovery
-    && m.huffTimer <= 0 && !m.dining && !m.bed && m.state !== 'social' && m.socialCool <= 0);
+    && m.huffTimer <= 0 && !m.dining && !m.serving && !m.bed && m.state !== 'social' && m.socialCool <= 0);
   for (let i = 0; i < active.length; i++) {
     const a = active[i]; if (a.partner) continue;
     const ta = analyzePersonality(a.profile?.personality);

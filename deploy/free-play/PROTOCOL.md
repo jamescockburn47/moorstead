@@ -29,6 +29,7 @@ fields are refused, including room/radius/damage/privilege fields.
 | `weapon` | `weapon`: plasma/rocket/gravity/machinegun/sheep; `center:[x,y,z]`; sheep also requires `origin:[x,y,z]` |
 | `build` | `shape`: line/wall/floor/box/base/tower/bridge/trench/bunker/barricade/watchpost; `origin:[x,y,z]`; `rotation`: 0–3; `block`: 1–62, 200–208 or 210–246 (230–238 are traps, 239 is glass, 240 is a sign, 241 a table, 242 a chair, 243–246 food); `size`: 3/5/7 required only for line/wall/floor/box, forbidden for prefabs |
 | `vehicle-convert` | `core:[x,y,z]`, `from:[x,y,z]`, `to:[x,y,z]`, `mode`: car/plane/submarine |
+| `npc-job` | `npcId`; `job`: `waiter`, or null to end it; `at:[x,y,z]` of the table where they work, null with a null job. Kept on the villager as `job:{kind,at}` and sent as an ordinary `npc-delta` |
 | `sign` | `pos:[x,y,z]` of a sign block (240); `text`: up to 120 characters, empty rubs it out |
 | `vehicle-edit` | `vehicleId`: the 32-character server-issued lowercase hex id |
 | `undo` | none; latest retained shared terrain action |

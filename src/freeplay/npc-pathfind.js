@@ -87,6 +87,7 @@ export function findVoxelPath(world, start, goal, { allowDoors = true, allowWate
       let ny = null;
       for (const dy of [0, 1, -1, -2]) {
         if (dy === 1 && !isPassableCell(world, cur.x, cur.y + 2, cur.z, opts)) continue;
+        if (dy < 0 && !isPassableCell(world, nx, cur.y + 1, nz, opts)) continue; // would bump their head stepping down
         if (isStandable(world, nx, cur.y + dy, nz, opts)) { ny = cur.y + dy; break; }
       }
       if (ny == null) continue;

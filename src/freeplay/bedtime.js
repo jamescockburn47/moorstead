@@ -60,7 +60,7 @@ export class FreeplayBedtime {
 
   sleepy(m) {
     if (m.talking) { m.bedRest = this.clock + 25; return false; } // time to do what the player asked
-    return m.rig && m.pos && !m.bed && !m.dining && !m.launch && !m.recovery && !(m.huffTimer > 0) && !(m.bedRest > this.clock)
+    return m.rig && m.pos && !m.bed && !m.dining && !m.serving && !m.launch && !m.recovery && !(m.huffTimer > 0) && !(m.bedRest > this.clock)
       && !npcRoleById(m.role)?.mounted && m.rig.legs.length >= 4 && !this.game.tableFolk?.waiter.orders.has(m);
   }
   ownRoomReady(m, free) { return !this.roomOf(m)?.owners.has(m) && this.rooms.some(r => r.owners.has(m) && free.get(r).length && flat(r.middle, m.pos) < OWN_RANGE && !(m.noWay?.get(r.id) > this.clock)); }

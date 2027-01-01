@@ -8,7 +8,7 @@ import { createNameplateSprite } from '../npcSpeech.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { AGE_GROUP_BY_ID } from './npc-profile.js';
 import { applyNpcExpression } from './npc-expressions.js';
-import { resetDiner } from './table-props.js';
+import { resetDiner, wear } from './table-props.js';
 import { prepareNpcLod, disposeNpcLod } from '../npcLod.js';
 
 const ANIMALS = { sheep: makeSheep, cow: makeCow, dog: makeDog, pony: makePony };
@@ -181,9 +181,18 @@ export class PopulationModels {
     return rig;
   }
 
+  // New words on the same nameplate, for somebody who has started or finished a job.
+  retag(rig, label, roleLabel) {
+    const old = rig.tag, tag = old && createNameplateSprite(label, roleLabel);
+    if (!tag) return;
+    tag.spr.position.copy(old.spr.position); rig.group.add(tag.spr);
+    old.spr.removeFromParent(); old.tex.dispose(); old.mat.dispose(); this.tags.delete(old);
+    rig.tag = tag; this.tags.add(tag);
+  }
+
   release(rig) {
     if (!rig) return;
-    this.crowd?.drop(rig); resetDiner(rig);
+    this.crowd?.drop(rig); resetDiner(rig); wear(rig, null); rig.badged = false;
     if (rig.tag) {
       rig.tag.spr.removeFromParent();
       rig.tag.tex.dispose(); rig.tag.mat.dispose();

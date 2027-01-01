@@ -164,7 +164,7 @@ export class FreeplayGame extends FreeplayLook {
     else{
       this.population.apply(transfer);
       const spawned=[...(transfer.npcs?.values()||[])].find(Boolean);
-      this.ui.message(transfer.snapshot?'The moor is yours. Build, populate a town, fly or choose a bomb.':transfer.kind==='npc-spawn'?((spawned?.name||'New townsperson')+' moved in!'):transfer.kind==='npc-remove'?'Townsperson sent on their way.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
+      this.ui.message(transfer.snapshot?'The moor is yours. Build, populate a town, fly or choose a bomb.':transfer.kind==='npc-spawn'?((spawned?.name||'New townsperson')+' moved in!'):transfer.kind==='npc-job'?(!spawned?'Saved for both of thee.':(spawned.name||'The villager')+(spawned.job?' is a waiter now!':' has finished being a waiter.')):transfer.kind==='npc-remove'?'Townsperson sent on their way.':transfer.kind==='undo'?'Latest shared change undone.':'Saved for both of thee.');
     }
     this.ui.undo.disabled=!this.connection.history.length;
     this.ui.error.hidden=true;

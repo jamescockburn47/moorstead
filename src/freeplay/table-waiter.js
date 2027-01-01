@@ -8,10 +8,10 @@ const MENU = [[243, 'a pie', /\bpies?\b/], [244, 'some bread', /\b(bread|loaf|to
 const PATIENCE = 300, SIT_RANGE = 16, NEAR = 8; // seconds, blocks, blocks
 const EATERY = /\b(restaurants?|caf[eé]s?|tea ?rooms?|tea ?shops?|diner|inn|pub|kitchen|canteen|bistro|dining|pizzeria|chippy)(?![a-z])/i;
 // Signs that tell people something, rather than saying what a place is called.
-const NOTICE = /[:;<>→←↑↓]|\b(keep|do not|don't|no|beware|danger|warning|please|private|toilets?|exit|way out|this way|push|pull|closed|open|ignore|you|your|i|my name)\b/i;
+const NOTICE = /[:;<>→←↑↓]|\b(keep|do not|don't|no|beware|danger|warning|please|private|toilets?|exit|way out|this way|push|pull|closed|open|ignore|you|your|i|my name|order|here|quiet|rooms?|till|menu)\b|^(bar|out|in)\W*$/i;
 // Anybody can write on a sign, so its words are only ever used as a short name, never as a sentence to obey.
 export const nameOnly = text => String(text || '').replace(/’/g, "'").replace(/[^\p{L}\p{N}' &!-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 32).trim();
-export const signName = text => { const name = nameOnly(text); return name && (EATERY.test(name) || !NOTICE.test(text)) && name.split(' ').length <= 5 && String(text).trim().length <= 32 ? name : null; };
+export const signName = text => { const name = nameOnly(text); return name && /\p{L}{3}/u.test(name) && (EATERY.test(name) || !NOTICE.test(text)) && name.split(' ').length <= 5 && String(text).trim().length <= 32 ? name : null; };
 const SIGN_RANGE = 18;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
@@ -102,6 +102,8 @@ export class TableWaiter {
   // A reply to waiter talk, or null to let them chat as usual.
   answer(m, message, player) {
     if (m.profile?.ageGroup === 'baby' || !m.pos) return null;
+    const job = this.folk.staff.answer(m, message, player);
+    if (job) return job;
     const s = this.sense(m), order = this.orders.get(m), facts = { player, ...(order ? named(order.food) : { food: m.served || s.foods[0] || 'pie' }) };
     if (WHERE.test(message) || s.sitting && HERE.test(message) && !WAITER.test(message)) return this.where(m, s);
     if (THEM.test(message)) return null;
@@ -120,7 +122,7 @@ export class TableWaiter {
     return this.order(m, yes, no, s, !!order);
   }
   order(m, yes, no, s, change) {
-    const ids = MENU.map(row => row[0]), can = (yes.length ? yes : ids).filter(id => !no.includes(id)), others = [...this.orders.values()].map(o => o.food);
+    const ids = MENU.map(row => row[0]), can = (yes.length ? yes : ids).filter(id => !no.includes(id)), others = [...[...this.orders.values()].map(o => o.food), ...[...this.folk.staff.dishes.values()].map(d => d.food.id)];
     if (!can.length) return 'Oh dear, is there nothing left? I’ll just have a cup of tea, then!';
     // Left to choose, they pick something nobody is waiting for and that is not already there, so a table orders a mix.
     const fresh = can.filter(id => !others.includes(id) && !s.foods.includes(named(id).food)), from = fresh.length ? fresh : can, food = from[Math.floor(this.folk.random() * from.length)];
@@ -159,11 +161,16 @@ export class TableWaiter {
     }
   }
   serve(m, party, { x, y, z, food }) {
-    this.orders.delete(m); m.served = food.name.toLowerCase(); m.servedUntil = this.folk.clock + 75; // time to eat it, even between meals
     for (const other of this.orders.values()) other.seen.add(cellKey(x, y, z) + ':' + food.id); // one each: this one is spoken for
-    m.currentActivity = `tucking into the ${m.served} the waiter brought`;
-    party.interrupt(m, this.line('thanks', { ...named(food.id), player: this.folk.game.player.name }), 'smile');
+    this.enjoy(m, party, food, this.folk.game.player.name);
     party.at = -1; // a fresh meal: tuck in next
+  }
+  // Their order has come, from a player or from a villager with the job.
+  enjoy(m, party, food, player) {
+    this.orders.delete(m); m.served = food.name.toLowerCase(); m.servedUntil = this.folk.clock + 75; // time to eat it, even between meals
+    m.fed = this.folk.staff.meal();
+    m.currentActivity = `tucking into the ${m.served} the waiter brought`;
+    party.interrupt(m, this.line('thanks', { ...named(food.id), player }), 'smile');
   }
   // Something to say while the table is still bare.
   wish(party) { const m = this.waiting(party).find(o => o.dining?.phase === 'there' && !o.talking); return m ? [m, this.line('waiting', named(this.orders.get(m).food))] : null; }

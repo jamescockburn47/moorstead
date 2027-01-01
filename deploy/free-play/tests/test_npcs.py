@@ -66,6 +66,32 @@ class NpcStoreTests(unittest.TestCase):
         self.apply("restore", confirm=True)
         self.assertEqual({n["id"] for n in self.store.npcs()}, {id1, id2})
 
+    def test_job_is_kept_undone_and_ended(self):
+        spawned = self.apply("npc-spawn", role="baker", name="Ada Raw", pos=[4, 35, 4])
+        npc = next(iter(spawned["npcChanges"].values()))
+        hired = self.apply("npc-job", npcId=npc["id"], job="waiter", at=[8, 37, 9])
+        expected = {**npc, "job": {"kind": "waiter", "at": [8, 37, 9]}}
+        self.assertEqual(hired["npcChanges"], {npc["id"]: expected})
+        self.assertEqual(hired["npcCount"], 1)
+        self.assertEqual(self.store.npcs(), [expected])
+        self.apply("undo")
+        self.assertEqual(self.store.npcs(), [npc])
+        self.apply("npc-job", npcId=npc["id"], job="waiter", at=[8, 37, 9])
+        self.apply("reset", confirm=True)
+        self.apply("restore", confirm=True)
+        self.assertEqual(self.store.npcs(), [expected])
+        history = len(self.store.state()["history"])
+        self.assertEqual(self.apply("npc-job", npcId=npc["id"], job="waiter", at=[8, 37, 9])["npcChanges"], {})
+        self.assertEqual(len(self.store.state()["history"]), history)
+        self.apply("npc-job", npcId=npc["id"], job=None, at=None)
+        self.assertEqual(self.store.npcs(), [npc])
+        sheep = next(iter(self.apply("npc-spawn", role="sheep", name="", pos=[1, 35, 1])["npcChanges"]))
+        for bad in ({"npcId": sheep, "job": "waiter", "at": [1, 35, 1]}, {"npcId": npc["id"], "job": "pirate", "at": [1, 35, 1]},
+                    {"npcId": npc["id"], "job": ["waiter"], "at": [1, 35, 1]}, {"npcId": npc["id"], "job": "waiter", "at": None},
+                    {"npcId": npc["id"], "job": None, "at": [1, 35, 1]}, {"npcId": "f" * 32, "job": "waiter", "at": [1, 35, 1]}):
+            with self.assertRaises(Refused):
+                self.apply("npc-job", **bad)
+
     def test_validation_and_cap(self):
         with self.assertRaises(Refused):
             self.apply("npc-spawn", role="dragon", name="Bad", pos=[0, 35, 0])

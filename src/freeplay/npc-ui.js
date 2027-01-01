@@ -254,7 +254,7 @@ function renderRosterTab(parent, game) {
     const p = npc.profile;
     const tag = npc.spawner ? 'Pen Spawner'
       : npc.animal ? (p?.animalPersonality ? `${spec?.name} · ${p.animalPersonality}` : spec?.name)
-      : `${spec?.name || npc.role}${p ? ` · ${p.ageGroup} (${p.age}, ${p.gender})` : ''} · ${MOOD_LABELS[npc.expression || 'neutral']}`;
+      : `${npc.job ? 'Waiter' : spec?.name || npc.role}${p ? ` · ${p.ageGroup} (${p.age}, ${p.gender})` : ''} · ${MOOD_LABELS[npc.expression || 'neutral']}`;
     element('strong', '', npc.name || spec?.name || npc.role, info);
     element('span', '', `${tag} · (${hx}, ${hz})`, info);
     const btns = element('div', 'fp-npc-row-btns', null, row);

@@ -167,6 +167,9 @@ class Store:
                 elif kind == "npc-remove":
                     edits = []
                     npc_inverse, npc_changes = npcs.remove(db, command["npcId"])
+                elif kind == "npc-job":
+                    edits = []
+                    npc_inverse, npc_changes = npcs.employ(db, command)
                 elif kind == "build":
                     edits = build_cells(command)
                 elif kind == "weapon":

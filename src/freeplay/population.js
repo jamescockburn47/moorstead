@@ -85,7 +85,7 @@ export class FreeplayPopulation {
         this.custom.delete(id);
         continue;
       }
-      if (existing) continue;
+      if (existing) { existing.job = data.job || null; continue; }
       const rawProfile = data.profile || lookupLocalProfile({ id, role: data.role, name: data.name, home: data.home });
       const profile = rawProfile ? normalizeProfile(rawProfile, data.role) : null;
       const spec = npcRoleById(data.role);
@@ -94,7 +94,7 @@ export class FreeplayPopulation {
       const traits = analyzePersonality(profile?.personality);
       this.custom.set(id, {
         id, kind: data.role, role: data.role, variant: id.slice(0, 8), custom: true,
-        animal: !!spec?.animal, spawner: !!spec?.spawner, name: displayName, profile,
+        animal: !!spec?.animal, spawner: !!spec?.spawner, name: displayName, profile, job: data.job || null,
         home: { x: data.home[0] + 0.5, y: data.home[1], z: data.home[2] + 0.5 },
         pos: null, rig: null, phase: rng() * Math.PI * 2, yaw: rng() * Math.PI * 2,
         state: 'pause', timer: 1.5 + rng() * 2, goal: null, partner: null, socialCool: 0,
