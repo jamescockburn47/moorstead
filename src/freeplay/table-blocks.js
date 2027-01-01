@@ -79,6 +79,8 @@ const COLOURS = {
   245: [0xe9ecef, 0xf0cd7c, 0xc4283c, 0xf9d3df, 0xd81f35],
   246: [0x8f6236, 0xd23b2e, 0x86b83a, 0x4d3218],
 };
+// A food's boxes with their colours, for carrying one about.
+export const foodBoxes = id => foods.get(id).model().map(box => [...box.slice(0, 6), COLOURS[id][box[6]]]);
 export function paintTableTile(id, { rect, dot }) {
   if (COLOURS[id]) {
     for (let i = 0; i < 16; i++) rect(i % 4 * 4, (i >> 2) * 4, 4, 4, COLOURS[id][i] ?? COLOURS[id][0]);

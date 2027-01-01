@@ -155,7 +155,7 @@ export class FreeplayNpcChat {
     return text;
   }
 
-  async banter(a, b) {
+  async banter(a, b, scene = '') {
     if (this.banterBusy || !a?.rig || !b?.rig) return;
     this.banterBusy = true;
     try {
@@ -168,8 +168,8 @@ export class FreeplayNpcChat {
           const tone = clash ? 'Have a funny, family-friendly minor disagreement because your personalities clash.' : 'Say ONE brief friendly sentence.';
           const r1 = await talkGeneric(
             { name: nameA, role: a.role, village: 'our town', mood: clash ? 'grumpy' : 'cheerful' },
-            `You meet ${nameB} on the street.`, null,
-            `You are ${nameA} (${profileSummary(a, this.game.population?.villageClock)}). Meeting ${nameB}. ${tone} No asterisks.`
+            scene || `You meet ${nameB} on the street.`, null,
+            `You are ${nameA} (${profileSummary(a, this.game.population?.villageClock)}). ${scene || `Meeting ${nameB}.`} ${tone} No asterisks.`
           );
           lineA = r1?.reply?.trim() || '';
         } catch { this.brainFailedUntil = Date.now() + 20000; }
@@ -189,7 +189,7 @@ export class FreeplayNpcChat {
           const r2 = await talkGeneric(
             { name: nameB, role: b.role, village: 'our town', mood: clash ? 'cheeky' : 'cheerful' },
             lineA, null,
-            `You are ${nameB} (${profileSummary(b, this.game.population?.villageClock)}). ${nameA} just said: "${lineA}". ${tone} No asterisks.`
+            `You are ${nameB} (${profileSummary(b, this.game.population?.villageClock)}). ${scene ? `You are both at a table sharing food and tea. ` : ''}${nameA} just said: "${lineA}". ${tone} No asterisks.`
           );
           lineB = r2?.reply?.trim() || '';
         } catch { this.brainFailedUntil = Date.now() + 20000; }
