@@ -124,7 +124,7 @@ export function stepMonster(game, m, dt, targets, people = []) {
 // in every browser, so each browser does this for itself.
 export function scareFolk(game, monsters, clock) {
   for (const f of game.population?.allMembers?.() || []) {
-    if (!f.rig || !f.pos || f.spawner || f.launch || f.recovery || f.carriedBy || f.talking || f.profile?.ageGroup === 'baby') continue;
+    if (!f.rig || !f.pos || f.spawner || f.launch || f.recovery || f.carriedBy || f.talking || f.bed?.phase === 'there' || f.profile?.ageGroup === 'baby') continue;
     let near = null, gap = 8;
     for (const m of monsters) if (canCatch(m.mood) && Math.abs(m.pos.y - f.pos.y) < 2.5 && flat(m.pos, f.pos) < gap) { near = m; gap = flat(m.pos, f.pos); }
     if (!near) continue;

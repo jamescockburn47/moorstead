@@ -32,6 +32,9 @@ const SHAPES = {
     [-.025, .1, .13, .025, .15, .22, BLUE], [-.025, .15, .19, .025, .23, .24, BLUE], [-.02, .05, -.2, .02, .2, -.17, CREAM], [-.02, .17, -.18, .02, .2, -.13, CREAM]],
   hand: () => [-.1, -.035, .035, .1].flatMap((x, i) => [[x - .045, -.02 + (i % 3 ? .02 : 0), i * .006, x + .045, .14 + (i % 3 ? .02 : 0), i * .006 + .004, i % 2 ? 0xa83a3a : 0x35618f],
     [x - .03, 0, i * .006 - .001, x + .03, .12, i * .006, WHITE]]),
+  // A mattress, pillow, patchwork blanket and sleep mask, for somebody who will be lying on their back.
+  bed: () => [[-.38, -.06, -.24, .38, 1.66, -.15, CREAM], [-.31, 1.16, -.2, .31, 1.62, -.06, WHITE], [-.17, 1.325, .17, .17, 1.435, .222, BLUE], [-.39, 1, -.16, .39, 1.12, .27, WHITE],
+    ...[0, 1, 2, 3].flatMap(row => [0, 1, 2].map(i => [-.39 + i * .26, -.04 + row * .26, -.16, -.13 + i * .26, .22 + row * .26, .255, [RED, BLUE, 0xe0b64a, 0x5c8a4c][(row + i * 2) % 4]]))],
   morsel: () => [[-.045, -.03, -.045, .045, .04, .045, 0xd99a45]],
   ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6, 7].map(i => ['card' + i, () => card(0, 0, 0, i % 2 ? RED : INK)])),
   domino: () => [[-.045, 0, -.09, .045, .035, .09, INK], [-.04, .035, -.004, .04, .037, .004, WHITE],
@@ -48,7 +51,7 @@ export function makeProp(kind) {
 }
 
 // What is in somebody's hands, kept on their own model so it moves and scales with them.
-function hold(rig, kind) {
+export function hold(rig, kind) {
   if (rig.held?.kind === kind) return rig.held?.mesh;
   rig.held?.mesh.removeFromParent(); rig.held = null;
   if (kind == null) return null;

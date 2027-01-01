@@ -122,7 +122,7 @@ export class FreeplayPopulation {
       if (m.rig) continue;
       const site = m.pos || m.home;
       const ground = m.spawner ? { x: m.home.x, y: m.home.y, z: m.home.z }
-        : (m.custom && !m.pos ? spawnSpotForNpc(this.world, site) : nearbySurface(this.world, site.x, site.z));
+        : (m.custom ? spawnSpotForNpc(this.world, site) : nearbySurface(this.world, site.x, site.z));
       if (!ground) continue;
       m.pos = new THREE.Vector3(ground.x, ground.y, ground.z);
       m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true;
@@ -261,7 +261,7 @@ export class FreeplayPopulation {
         const l = nearbySurface(this.world, pos.x, pos.z);
         if (l) { pos.set(l.x, l.y, l.z); m.vel.x = m.vel.y = m.vel.z = 0; m.onGround = true; m.recovery = 1.5; m.launch = null; }
       }
-    } else if (!this.tables?.step(m, dt)) {
+    } else if (!this.tables?.step(m, dt) && !this.beds?.step(m, dt)) {
       unstick(this.world, m);
       if (pos.y < 1) {
         const n = nearbySurface(this.world, pos.x, pos.z);
@@ -277,7 +277,7 @@ export class FreeplayPopulation {
     const moving = m.moved > prevMoved + 0.001, stride = m.launch ? Math.sin(this.clock * 16) * .75 : moving ? Math.sin(m.moved * 4.5) * .42 : 0;
     rig.legs.forEach((leg, i) => { if (leg) leg.rotation.x = stride * (i % 2 ? 1 : -1); });
     if (rig.riderBody) rig.riderBody.position.y = 0.92 + (moving ? Math.abs(Math.sin(m.moved * 4.5)) * 0.07 : 0);
-    rig.group.rotation.y = m.yaw; rig.group.position.copy(pos); this.tables?.pose(m);
+    rig.group.rotation.y = m.yaw; rig.group.position.copy(pos); this.tables?.pose(m); this.beds?.pose(m);
   }
 
   pickNpc(origin, dir, maxDist = 16) { return pickNpc(this.allMembers().filter(m => !m.spawner), origin, dir, maxDist); }
@@ -287,7 +287,7 @@ export class FreeplayPopulation {
     dt = Math.min(dt, .1); this.clock += dt; this.refresh -= dt; this.socialScan -= dt;
     stepDailyOutfits(this); stepPenSpawners(this, dt); bumpPopulation(this, dt, visitors);
     if (this.refresh <= 0) { this.refreshVisible(playerPos); this.refresh = .75; }
-    if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; } this.tables?.update(dt, playerPos);
+    if (this.socialScan <= 0) { this._scanSocial(); this.socialScan = 2.0; } this.tables?.update(dt, playerPos); this.beds?.update(dt, playerPos);
     for (const m of this.custom.values()) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
     for (const m of this.penAnimals) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);
     for (const m of this.members) if (m.rig) this.step(m, dt, playerPos, audio, playerYaw);

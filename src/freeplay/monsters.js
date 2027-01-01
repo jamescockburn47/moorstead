@@ -66,12 +66,13 @@ export class FreeplayMonsters {
     this.add(this.turn, spot); this.wait = 7;
   }
 
-  // Everyone a monster may chase: players who have not opted out, then folk and animals.
+  // Everyone a monster may chase: players who have not opted out, then folk and animals. Anybody
+  // asleep in a room with a sign is left in peace.
   targets() {
     const g = this.game, found = [];
     if (!this.victim.safe()) found.push({ pos: g.player.pos, want: .6 });
     for (const peer of g.peers.locations()) if (this.others.get(peer.pid)?.safe === false) found.push({ pos: peer, want: .6 });
-    for (const m of g.population.allMembers()) if (m.rig && m.pos && !m.spawner && !m.launch && !m.recovery && m.profile?.ageGroup !== 'baby') found.push({ pos: m.pos, want: 1, folk: true });
+    for (const m of g.population.allMembers()) if (m.rig && m.pos && !m.spawner && !m.launch && !m.recovery && m.bed?.phase !== 'there' && m.profile?.ageGroup !== 'baby') found.push({ pos: m.pos, want: 1, folk: true });
     return found;
   }
 
