@@ -25,7 +25,9 @@ export class TableParty {
     const away = g.population.allMembers().filter(m => m.rig && !m.animal && !m.spawner && !this.guests.has(m) && m.profile?.ageGroup !== 'baby');
     const monsters = (g.monsters?.list || []).some(m => m.pos && Math.hypot(m.pos.x - this.x, m.pos.z - this.z) < 30);
     const time = (g.connection?.dayClock?.total?.() ?? .5) % 1;
-    return { food: (this.foods[0]?.food.name || this.lastFood || 'pie').toLowerCase().replace('apples', 'apple'), player: pick(this.folk.playersAt(this)) || g.player.name,
+    // Still waiting for the food to come: nobody says how nice it is.
+    const bare = !this.foods.length && this.folk.waiter.waiting(this).length;
+    return { food: bare ? '' : (this.foods[0]?.food.name || this.lastFood || 'pie').toLowerCase().replace('apples', 'apple'), player: pick(this.folk.playersAt(this)) || g.player.name,
       who: pick(away)?.name.replace(/^(PC|Dr|Sir|Jarl) /, '').split(' ')[0], monsters, night: time < .18 || time >= .82, vehicle: !!g.vehicles?.vehicles?.size };
   }
 
@@ -91,7 +93,7 @@ export class TableParty {
       at(over + 2.4, () => { this.act([all[winner]], null); this.say(all[(winner + 1) % all.length], talk.say('lose', facts)); });
       at(over + 4.6, () => this.top.clearGame()); time = over + 5;
     } else if (kind === 'song') {
-      const song = talk.draw(SONGS);
+      const song = talk.draw(SONGS, rows => this.foods.length || !/pie/.test(rows[0]));
       at(0, () => this.say(next(0), talk.say('sing', facts), 'smile')); at(2, () => this.act(all, 'bang'));
       song.forEach((line, i) => at(2.2 + i * 2.8, () => { this.say(next(i), line, 'laugh', 3); all.forEach(m => this.feel(m, 'laugh')); }));
       for (let i = 0; i < 32; i++) at(2.2 + i * .35, () => { const note = TUNE[(i + (i >> 3) * 3) % 8]; this.sound(note, note, .3, .035, 'triangle'); if (i % 2 === 0) this.sound(120, 60, .09, .09); });
@@ -101,6 +103,8 @@ export class TableParty {
   }
 
   start(kind, all) { this.round = { kind, all, t: 0, beats: this.plan(kind, all) }; }
+  // One thing said straight away, before the table carries on.
+  interrupt(m, text, feeling) { this.stop(); this.round = { kind: 'said', all: this.sitting(), t: 0, beats: [[0, () => this.say(m, text, feeling)], [TURN + .2]] }; }
   // Somebody left or joined, or the food went: finish tidily and carry on with the next thing.
   stop() { if (this.round) this.act(this.round.all, null); this.top.clearGame(); this.round = null; }
 
@@ -118,9 +122,9 @@ export class TableParty {
     this.at++;
     if (this.at >= ROUNDS.length) this.at = 0;
     // The food has gone, and everybody has had their tea, game and song: time to go.
-    if (this.at === 0 && !this.foods.length) { this.folk.goHome(this); return; }
+    if (this.at === 0 && !this.foods.length && !this.folk.waiter.waiting(this).length) { this.folk.goHome(this); return; }
     const kind = ROUNDS[this.at];
-    if (kind === 'eat' && !this.foods.length) return;
+    if (kind === 'eat' && !this.foods.length) { const wish = this.folk.waiter.wish(this); if (wish) this.interrupt(...wish, 'smile'); return; }
     if (kind === 'natter' && this.folk.natter(this, all)) return;
     this.start(kind, all);
   }

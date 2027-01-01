@@ -102,8 +102,11 @@ export class FreeplayNpcChat {
     const hl = this.game?.highlighter;
     const hlPlace = hl?.matchText?.(message);
     const wantsGo = hlPlace && /\b(go|head|walk|run|pop|come|visit|check|meet|off|take|try|relax|spend)\b/i.test(message);
-    let text = '';
-    if (wantsGo && !cls.huff) {
+    // Playing restaurants, or asking where they are: answered from what is really around them.
+    const waiter = this.game.tableFolk?.waiter, cross = cls.tone === 'unkind' || member.mood === 'grumpy';
+    const served = cross ? null : waiter?.answer(member, message, speaker);
+    let text = served || '';
+    if (!text && wantsGo && !cls.huff) {
       const spot = hl.findWalkableTarget(this.game.world, hlPlace, member.pos);
       if (spot) {
         const path = findVoxelPath(this.game.world, member.pos, spot, { allowDoors: true, allowWater: false, maxNodes: 360 });
@@ -119,7 +122,8 @@ export class FreeplayNpcChat {
     }
     const canTryBrain = !text && Date.now() > this.brainFailedUntil && member.profile?.ageGroup !== 'baby';
     if (canTryBrain && !(wasGrumpy && cls.tone === 'neutral') && !cls.huff) {
-      const activity = member.currentActivity || (member.recovery > 0 ? 'just recovered from a big cartoon blast' : 'strolling around the town');
+      const here = waiter?.describe(member);
+      const activity = here && (member.dining || !member.currentActivity) ? here : [here, member.currentActivity].filter(Boolean).join(', ') || (member.recovery > 0 ? 'just recovered from a big cartoon blast' : 'strolling around the town');
       const era = spec?.viking ? 'viking' : '1900';
       const extra = profileSummary(member, clock);
       const moodHint = cls.tone === 'unkind' ? 'Someone just said something unkind — react grumpily.'
@@ -142,7 +146,7 @@ export class FreeplayNpcChat {
 
     const traits = analyzePersonality(member.profile?.personality);
     const surpriseRate = member.profile?.ageGroup === 'baby' ? 0 : (0.12 + traits.cheeky * 0.16);
-    if (cls.tone !== 'unkind' && cls.tone !== 'apology' && !cls.isQuestion && Math.random() < surpriseRate) {
+    if (!served && cls.tone !== 'unkind' && cls.tone !== 'apology' && !cls.isQuestion && Math.random() < surpriseRate) {
       const aside = SURPRISE_ASIDES[Math.floor(Math.random() * SURPRISE_ASIDES.length)];
       text = `${text} ${aside}`.slice(0, 180);
     }
