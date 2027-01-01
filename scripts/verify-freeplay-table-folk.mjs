@@ -86,6 +86,16 @@ const there = s => s.members.filter(m => m.dining?.phase === 'there');
   s.put(1, TOP + 1, 0, CAKE); assert(s.run(40, () => there(s).length === 4) != null, 'but more food brings them back');
 }
 
+// Between meals food waits, and the player is told when it will be eaten. Nobody is thrown out in mid-order.
+{
+  const s = setUp({ blocks: set4, folk: far4, player: { x: 0, y: TOP, z: 3 } }); let time = .6; s.game.connection.dayClock.total = () => 3 + time;
+  s.run(2); s.put(0, TOP + 1, 0, PIE); s.run(15); assert(s.members.every(m => !m.dining)); assert.deepEqual(s.news, ['🍽️ Villagers will come for supper in the evening.']);
+  time = .7; assert(s.run(40, () => there(s).length === 4) != null, 'supper'); const keep = s.members[0];
+  s.tables.waiter.orders.set(keep, { food: CAKE, left: 300, seen: new Set(), told: false });
+  time = .815; s.run(1); assert.deepEqual(there(s).map(m => m.name), [keep.name]); s.put(1, TOP + 1, 0, CAKE); s.run(20); assert.equal(s.tables.waiter.orders.size, 0); assert.deepEqual(there(s).map(m => m.name), [keep.name], 'time to eat it');
+  s.run(70); assert(!keep.dining, 'and then home'); assert.equal(s.tables.parties.filter(p => p.guests.size).length, 0);
+}
+
 // Turns: never two voices at once inside a chat.
 {
   const s = setUp({ blocks: [...set4, [0, TOP + 1, 0, PIE]], folk: far4 });
