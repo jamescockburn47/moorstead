@@ -194,8 +194,9 @@ export function stepBabyBehavior(pop, m, dt) {
     m.carriedBy = parent.name;
     m.currentActivity = `being carried by ${parent.name}`;
     const fwdX = Math.sin(parent.yaw), fwdZ = Math.cos(parent.yaw);
+    const hold = parent.dining?.phase === 'there' ? 0.16 : 0.34; // on a lap, clear of the table
     const bob = Math.abs(Math.sin((parent.moved || 0) * 4.5)) * 0.04;
-    m.pos.set(parent.pos.x + fwdX * 0.34, parent.pos.y + 0.72 + bob, parent.pos.z + fwdZ * 0.34);
+    m.pos.set(parent.pos.x + fwdX * hold, parent.pos.y + 0.72 + bob, parent.pos.z + fwdZ * hold);
     m.yaw = parent.yaw + Math.PI * 0.25;
     m.rig.group.position.copy(m.pos);
     m.rig.group.rotation.set(0, m.yaw, 0);
@@ -257,7 +258,7 @@ export function stepExpressionsAndReactions(m, dt, clock) {
 export function scanSocialPairs(allMembers) {
   const active = allMembers.filter(m => m.rig && m.pos && !m.animal && !m.spawner
     && m.profile?.ageGroup !== 'baby' && !m.launch && !m.talking && !m.recovery
-    && m.huffTimer <= 0 && m.state !== 'social' && m.socialCool <= 0);
+    && m.huffTimer <= 0 && !m.dining && m.state !== 'social' && m.socialCool <= 0);
   for (let i = 0; i < active.length; i++) {
     const a = active[i]; if (a.partner) continue;
     const ta = analyzePersonality(a.profile?.personality);

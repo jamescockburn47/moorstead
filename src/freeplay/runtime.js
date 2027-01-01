@@ -30,6 +30,7 @@ import { FreeplayWaterSync } from './water-sync.js';
 import { FreeplayHomeBase } from './home-base.js';
 import { FreeplaySigns } from './signs.js';
 import { FreeplayDining } from './dining.js';
+import { FreeplayTableFolk } from './table-folk.js';
 import { FreeplayVehicles } from './vehicles.js';
 import { FreeplayBattle } from './battle.js';
 import { FreeplayNpcChat } from './npc-chat.js';
@@ -80,7 +81,7 @@ export class FreeplayGame extends FreeplayLook {
     this.input=new FreeplayInput(this,ui.canvas,ui.root);this.actions=new FreeplayActions(this);
     this.highlighter=new FreeplayHighlighter(this);this.population.highlighter=this.highlighter;
     this.vehicles=new FreeplayVehicles(this);
-    this.signs=new FreeplaySigns(this);this.dining=new FreeplayDining(this);
+    this.signs=new FreeplaySigns(this);this.dining=new FreeplayDining(this);this.tableFolk=new FreeplayTableFolk(this);this.population.tables=this.tableFolk;
     this.battle=new FreeplayBattle(this);
     this.sleep=new FreeplaySleep(this);
     this.monsters=new FreeplayMonsters(this);
@@ -158,7 +159,7 @@ export class FreeplayGame extends FreeplayLook {
         if(transfer.actor===this.player.name)this.waterSync?.seedFromBlast(transfer.center,bomb.radius,bomb.depth);
       }
     }
-    if(transfer.replace){this.doors.dispose();this.npcAi.dispose();this.npcChat.dispose();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);this.population.highlighter=this.highlighter;this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
+    if(transfer.replace){this.doors.dispose();this.npcAi.dispose();this.npcChat.dispose();this.tableFolk.clear();this.population.dispose();this.population=new FreeplayPopulation(this.scene,this.world,FREEPLAY.seed,this.doors);this.population.highlighter=this.highlighter;this.population.tables=this.tableFolk;this.population.apply(transfer);this.ui.message(transfer.kind==='restore'?'The saved moor is back.':'A fresh moor for both of thee.');}
     else{
       this.population.apply(transfer);
       const spawned=[...(transfer.npcs?.values()||[])].find(Boolean);
@@ -281,10 +282,10 @@ export class FreeplayGame extends FreeplayLook {
     meshes:[...this.world.chunks.values()].filter(c=>c.meshes).length,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,
     battle:this.battle.state,battlePlayer:this.battle.me,monsters:this.monsters.stats(),alight:this.activeBlocks.traps.fire.alight.size,
     vehicles:[...this.vehicles.vehicles.values()].map(v=>({id:v.id,mode:v.mode,pose:{...v.pose},cells:v.cells,core:v.core,pilot:v.pilot})),driving:this.vehicles.driving,
-    graphics:this.lookStats(),effects:this.effects.stats(),signs:this.signs.stats(),dining:this.dining.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
+    graphics:this.lookStats(),effects:this.effects.stats(),signs:this.signs.stats(),dining:this.dining.stats(),tableFolk:this.tableFolk.stats(),population:this.population.stats(),frameTimes:[...this.frameTimes]};}
   dispose(){
     this.active=false;cancelAnimationFrame(this.frameId);window.removeEventListener('resize',this.resize);
     this.transactions.length=0;this.applying=null;this.resyncPending=false;this.waterSync?.cancel();
-    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.signs.dispose();this.dining.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.stopLook();this.sky.dispose();this.renderer.dispose();
+    this.monsters.dispose();this.sleep.dispose();this.battle.dispose();this.signs.dispose();this.dining.dispose();this.vehicles.dispose();this.map.dispose();this.input.dispose();this.actions.dispose();this.highlighter?.dispose();this.peers.dispose();this.npcAi.dispose();this.npcChat.dispose();this.doors.dispose();this.tableFolk.clear();this.population.dispose();this.underwater.dispose();this.horizon?.dispose();this.homeBase.dispose();this.activeBlocks.dispose();this.effects.dispose();this.scenery.dispose();this.world.dispose();this.stopLook();this.sky.dispose();this.renderer.dispose();
   }
 }

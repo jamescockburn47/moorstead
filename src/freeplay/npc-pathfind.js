@@ -4,6 +4,7 @@
 import { B, isSolid } from '../defs.js';
 import { CONVEYOR_ID } from './conveyor.js';
 import { isDoorBlock, isClosedDoor } from './doors.js';
+import { TABLE_ID, CHAIR_ID } from './table-blocks.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
@@ -21,7 +22,7 @@ export function isStandable(world, x, y, z, opts = {}) {
   const below = world.getBlock(x, y - 1, z);
   if (below === B.WATER || below === B.BOG) {
     if (!opts.allowWater) return false;
-  } else if (!isSolid(below) || isDoorBlock(below)) {
+  } else if (!isSolid(below) || isDoorBlock(below) || below === TABLE_ID || below === CHAIR_ID) { // nobody walks over the dinner table
     return false;
   }
   return isPassableCell(world, x, y, z, opts) && isPassableCell(world, x, y + 1, z, opts);

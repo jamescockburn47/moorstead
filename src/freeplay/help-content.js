@@ -49,6 +49,7 @@ export const PLAY_GUIDE = [
       'Want windows? The Glass block is in Build → 1900 Classic. It is see-through, but nobody can walk through it.',
       'Want to write something? The Sign block is in Build → 1900 Classic. Walk up to it, press R (or Write on a tablet), type your words and press Enter. Everyone can read it, and pressing R again changes it. Signs keep their words on vehicles too.',
       'Hungry? Build → Table & Food has a table, a chair and things to eat. Tables side by side join into one long table, and a chair next to a table tucks itself under. Press R at a chair to sit down (or Sit on a tablet), put food on the table with Place, and press R to eat it. Eating gives you hearts back. Walk or jump to get up.',
+      'Put food on a table and nearby villagers come running! They sit on the free chairs, pour tea, natter, tell jokes, play cards and dominoes and sing. They eat the food up, and sometimes bring a pie or cake to share. Sit with them: they will always give you their chair.',
       'Use Undo to reverse the newest shared action. One Undo reverses a whole brush or prefab placement.'],
     facts: ['No supplies are consumed. Keep building without gathering resources.',
       'Walls and hills block shots. Leave doorways, wide routes and steps so soldiers can move.',

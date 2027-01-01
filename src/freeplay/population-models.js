@@ -8,6 +8,7 @@ import { createNameplateSprite } from '../npcSpeech.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { AGE_GROUP_BY_ID } from './npc-profile.js';
 import { applyNpcExpression } from './npc-expressions.js';
+import { resetDiner } from './table-props.js';
 import { prepareNpcLod, disposeNpcLod } from '../npcLod.js';
 
 const ANIMALS = { sheep: makeSheep, cow: makeCow, dog: makeDog, pony: makePony };
@@ -182,7 +183,7 @@ export class PopulationModels {
 
   release(rig) {
     if (!rig) return;
-    this.crowd?.drop(rig);
+    this.crowd?.drop(rig); resetDiner(rig);
     if (rig.tag) {
       rig.tag.spr.removeFromParent();
       rig.tag.tex.dispose(); rig.tag.mat.dispose();
