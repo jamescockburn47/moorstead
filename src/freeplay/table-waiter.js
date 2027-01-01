@@ -159,7 +159,7 @@ export class TableWaiter {
     }
   }
   serve(m, party, { x, y, z, food }) {
-    this.orders.delete(m); m.served = food.name.toLowerCase();
+    this.orders.delete(m); m.served = food.name.toLowerCase(); m.servedUntil = this.folk.clock + 75; // time to eat it, even between meals
     for (const other of this.orders.values()) other.seen.add(cellKey(x, y, z) + ':' + food.id); // one each: this one is spoken for
     m.currentActivity = `tucking into the ${m.served} the waiter brought`;
     party.interrupt(m, this.line('thanks', { ...named(food.id), player: this.folk.game.player.name }), 'smile');

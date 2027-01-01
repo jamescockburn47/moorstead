@@ -1,7 +1,9 @@
-// Villagers come to any table with food on it: they walk over, sit on free chairs (or stand
-// round if there are few), and stay for the party (table-party.js) until the food has gone.
+// At breakfast, dinner and supper villagers come to any table with food on it: they walk over, sit on free chairs (or stand
+// round if there are few), and stay for the party (table-party.js) until the food has gone or
+// the meal is over. Anybody a player serves as a waiter may eat at any time.
 // Folk walk separately in every browser, so only the browser whose player is nearest changes
 // the shared world: eating food up, and putting down a pie or cake somebody has brought.
+import { mealAt, nextMeal } from './day-clock.js';
 import { npcRoleById } from './npc-catalogue.js';
 import { findVoxelPath, isStandable } from './npc-pathfind.js';
 import { TABLE_ID, foodById } from './table-blocks.js';
@@ -19,6 +21,26 @@ const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class FreeplayTableFolk {
   constructor(game, random = Math.random) { this.game = game; this.random = random; this.talk = new Talk(random); this.parties = []; this.clock = 0; this.look = 0; this.eaten = 0; this.brought = 0; this.waiter = new TableWaiter(this); }
+
+  time() { return this.game.connection.dayClock.total() % 1; }
+  // Who may be at a table just now: everybody at mealtimes, otherwise only a waiter's customers.
+  welcome(m) { return !!mealAt(this.time()) || this.waiter.orders.has(m) || m.servedUntil > this.clock; }
+  // The meal is over: back to the village, or to bed. Customers stay to finish.
+  mealOver(party) {
+    const going = [...party.guests.keys()].filter(m => !this.welcome(m));
+    if (!going.length) return false;
+    if (going.length === party.guests.size) { this.goHome(party); return true; }
+    for (const m of going) this.leave(m, { rest: 2 });
+    return false;
+  }
+  // Somebody has put food out between meals: say when it will be eaten, so it does not look broken.
+  noticeFood(pos) {
+    const close = this.parties.filter(p => flat(p, pos) < 7).reduce((sum, p) => sum + p.foods.length, 0), more = close > (this.foodBy ?? close);
+    this.foodBy = close;
+    if (!more || mealAt(this.time()) || this.noticeRest > this.clock) return;
+    this.noticeRest = this.clock + 45; const { name, when } = nextMeal(this.time());
+    this.announce(`🍽️ Villagers will come for ${name} ${when}.`);
+  }
 
   // Grown-ups and children. Babies come along in somebody's arms, and riders stay on their ponies.
   // Somebody the player is talking to can still be asked to sit down.
@@ -45,6 +67,7 @@ export class FreeplayTableFolk {
 
   // One more villager sets off: the nearest to any table with food and room.
   invite() {
+    if (!mealAt(this.time())) return;
     let best = null;
     const folk = this.game.population.allMembers().filter(m => this.invited(m));
     for (const party of this.parties) {
@@ -100,9 +123,10 @@ export class FreeplayTableFolk {
   update(dt, pos) {
     this.clock += dt;
     if (this.news && (this.news.left -= dt) <= 0) { this.game.ui.message(this.news.text); this.news = null; }
-    if ((this.look -= dt) <= 0) { this.look = LOOK; if (!this.game.applying) this.lookAround(pos); this.invite(); }
+    if ((this.look -= dt) <= 0) { this.look = LOOK; if (!this.game.applying) { this.lookAround(pos); this.noticeFood(pos); } this.invite(); }
     this.waiter.update(dt);
-    for (const party of this.parties) {
+    for (const party of [...this.parties]) {
+      if (this.mealOver(party)) continue;
       for (const [m, key] of [...party.guests]) {
         const place = party.places.get(key);
         if (!m.rig || m.launch) this.leave(m, { rest: 8, stand: false });
@@ -186,7 +210,7 @@ export class FreeplayTableFolk {
     const d = m.dining;
     if (!d) return;
     const place = d.party.places.get(d.party.guests.get(m));
-    d.party.guests.delete(m); d.party.top.clearMug(m); m.dining = null; m.served = null; m.tableRest = this.clock + rest; m.socialCool = 6;
+    d.party.guests.delete(m); d.party.top.clearMug(m); m.dining = null; m.served = null; m.servedUntil = 0; m.tableRest = this.clock + rest; m.socialCool = 6;
     if (d.party.speaker === m) d.party.speaker = null;
     resetDiner(m.rig);
     if (stand && d.phase === 'there') {

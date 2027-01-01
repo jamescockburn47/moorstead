@@ -61,12 +61,7 @@ export class FreeplayBedtime {
   sleepy(m) {
     if (m.talking) { m.bedRest = this.clock + 25; return false; } // time to do what the player asked
     return m.rig && m.pos && !m.bed && !m.dining && !m.launch && !m.recovery && !(m.huffTimer > 0) && !(m.bedRest > this.clock)
-      && !npcRoleById(m.role)?.mounted && m.rig.legs.length >= 4 && !this.peckish(m);
-  }
-  // Food on a table, or a meal they have ordered, still comes before bed.
-  peckish(m) {
-    const tables = this.game.tableFolk;
-    return !!tables && (tables.waiter.orders.has(m) || tables.invited(m) && tables.parties.some(p => p.foods.length && flat(p, m.pos) < 24 && tables.free(p).length));
+      && !npcRoleById(m.role)?.mounted && m.rig.legs.length >= 4 && !this.game.tableFolk?.waiter.orders.has(m);
   }
   ownRoomReady(m, free) { return !this.roomOf(m)?.owners.has(m) && this.rooms.some(r => r.owners.has(m) && free.get(r).length && flat(r.middle, m.pos) < OWN_RANGE && !(m.noWay?.get(r.id) > this.clock)); }
   // One more villager sets off: their own room first, otherwise the nearest with space.

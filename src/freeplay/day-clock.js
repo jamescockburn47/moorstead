@@ -12,6 +12,11 @@ const SUN_PHASE = 0.125;
 export const sunSeason = season => ({ ...(season || seasonStateAtPhase(SUN_PHASE)), yearPhase: SUN_PHASE });
 export const isNightAt = time => time < NIGHT_ENDS || time >= NIGHT_STARTS;
 
+// When villagers sit down to eat: long enough to eat, play and sing, and never at night.
+export const MEALS = Object.freeze([[.21, .33, 'breakfast', 'in the morning'], [.46, .58, 'dinner', 'at midday'], [.69, .81, 'supper', 'in the evening']]);
+export const mealAt = time => MEALS.find(([from, to]) => time >= from && time < to)?.[2] || null;
+export const nextMeal = time => { const [, , name, when] = MEALS.find(([from]) => time < from) || MEALS[0]; return { name, when }; };
+
 const PARTS = [
   [NIGHT_ENDS, 'Night', '🌙'], [0.25, 'Dawn', '🌅'], [0.47, 'Morning', '☀️'], [0.54, 'Midday', '☀️'],
   [0.7, 'Afternoon', '☀️'], [NIGHT_STARTS, 'Evening', '🌇'], [1, 'Night', '🌙'],

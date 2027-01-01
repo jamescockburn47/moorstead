@@ -10,7 +10,7 @@ test('villagers come to food on a table, sit down and have a party', async ({ pa
   test.setTimeout(240000);
   const shot = name => page.screenshot({ path: testInfo.outputPath(name + '.png') });
   const errors = await prepare(page);
-  await page.request.post(freeplayFixtureOptions().origin + '/clock', { data: { time: .5 } });
+  await page.request.post(freeplayFixtureOptions().origin + '/clock', { data: { time: .46 } }); // the start of dinner
   await login(page, 'Henry');
   await view(page, X + .5, 58, Z + .5, 0, -1.5);
   await expect.poll(() => page.evaluate(([x, z]) => window.moorsteadTest.rendered(x, z), [X, Z]), { timeout: 60000 }).toBe(true);

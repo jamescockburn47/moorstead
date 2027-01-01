@@ -114,12 +114,21 @@ const ada = { name: 'Ada Raw', at: [6, TOP, 8] }, ned = { name: 'Ned Medd', at: 
   s.write(1, TOP + 1, 4, 'Ada'); assert(s.run(40, () => asleep(s).length === 1) != null, 'but it can still be her own room');
   s.write(11, TOP + 1, 4, ''); assert(s.run(40, () => asleep(s).length === 2) != null, 'a blank sign is for anybody');
 }
-// Food first, then bed. Once asleep they stay asleep, unless the waiter asks for them.
+// Food out at night does not keep anybody up, or wake them, unless the waiter asks for them.
 {
   const s = setUp({ blocks: [...house(-2, -2, 2, 2), [0, TOP, 9, TABLE], [0, TOP + 1, 9, PIE]], signs: [[1, TOP + 1, 4, 'Bedroom']], folk: [ada, ned] });
-  s.run(20); assert(s.members.every(m => m.dining && !m.bed)); s.put(0, TOP + 1, 9, B.AIR);
-  assert(s.run(90, () => asleep(s).length === 2) != null); s.put(0, TOP + 1, 9, PIE); s.run(10); assert.equal(asleep(s).length, 2);
-  assert(s.game.tableFolk.seat(s.members[0])); assert(!s.members[0].bed && s.members[0].dining);
+  assert(s.run(60, () => { assert(s.members.every(m => !m.dining)); return asleep(s).length === 2; }) != null);
+  s.game.tableFolk.waiter.orders.set(s.members[0], { food: PIE, left: 300, seen: new Set(), told: false });
+  assert(s.game.tableFolk.seat(s.members[0])); assert(!s.members[0].bed && s.members[0].dining); s.run(20); assert.equal(s.members[0].dining?.phase, 'there', 'a customer may eat at night');
+  s.game.tableFolk.waiter.orders.clear(); assert(s.run(110, () => asleep(s).length === 2) != null, 'then back to bed');
+}
+// A whole day with food always on the table: three meals, the village in between, and bed.
+{
+  const s = setUp({ blocks: [...house(-2, -2, 2, 2), [0, TOP, 9, TABLE], ...[0, 1, 2].map(i => [i, TOP, 12, TABLE]), ...[0, 1, 2].map(i => [i, TOP + 1, 12, PIE]), [0, TOP + 1, 9, PIE]], signs: [[1, TOP + 1, 4, 'Bedroom']], folk: [ada, ned, bess] });
+  for (const [time, doing] of [[.19, 'about'], [.22, 'eat'], [.34, 'about'], [.44, 'about'], [.48, 'eat'], [.58, 'about'], [.68, 'about'], [.71, 'eat'], [.815, 'about'], [.83, 'bed'], [.99, 'bed'], [.1, 'bed'], [.19, 'about']]) {
+    s.clock.time = time; s.run(doing === 'about' ? 7 : 45, () => doing === 'eat' && s.members.every(m => m.dining?.phase === 'there') || doing === 'bed' && asleep(s).length === 3);
+    for (const m of s.members) assert.equal(m.dining ? 'eat' : m.bed ? 'bed' : 'about', doing, `${m.name} at ${time}`);
+  }
 }
 // Monsters leave sleepers alone; a blast, a request or a missing wall gets them up.
 {
