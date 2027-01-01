@@ -11,8 +11,12 @@ function button(parent, text, action, className = '') {
   return el;
 }
 
-function quickPromptsFor(member) {
+function quickPromptsFor(member, waiter) {
   const prompts = [];
+  if (member.mood !== 'grumpy' && member.profile?.ageGroup !== 'baby') {
+    if (waiter?.orders.has(member)) prompts.push('Would you like anything else?');
+    else if (waiter?.sense(member).near) prompts.push("Hello, I'm your waiter! What would you like today?");
+  }
   if (member.mood === 'grumpy') {
     prompts.push("I'm really sorry! Can we be friends again?");
     prompts.push("You're actually really nice, please smile!");
@@ -94,7 +98,7 @@ export function renderTalkPanel(parent, game, member) {
   let busy = false;
   const renderQuick = () => {
     quick.replaceChildren();
-    for (const prompt of quickPromptsFor(member)) button(quick, prompt, () => send(prompt));
+    for (const prompt of quickPromptsFor(member, game.tableFolk?.waiter)) button(quick, prompt, () => send(prompt));
   };
 
   const send = async (text) => {
