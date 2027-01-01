@@ -65,6 +65,7 @@ def validate_command(value):
         "weapon": {"weapon", "center"}, "build": {"shape", "origin", "rotation", "block"},
         "vehicle-convert": {"core", "from", "to", "mode"}, "vehicle-edit": {"vehicleId"},
         "npc-spawn": {"role", "name", "pos"}, "npc-remove": {"npcId"},
+        "npc-job": {"npcId", "job", "at"},
         "sign": {"pos", "text"},
         "undo": set(), "reset": {"confirm"}, "restore": {"confirm"},
     }
@@ -118,6 +119,9 @@ def validate_command(value):
         from freeplay_npcs import valid_id
         if not valid_id(value["npcId"]):
             raise Refused("npc", "Invalid townsperson identifier.")
+    elif kind == "npc-job":
+        from freeplay_npcs import validate_job
+        validate_job(value)
     elif kind == "sign":
         from freeplay_signs import validate
         validate(value)

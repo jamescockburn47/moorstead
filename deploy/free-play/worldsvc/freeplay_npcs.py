@@ -13,6 +13,7 @@ NPC_ROLES = {
     "sheep", "cow", "pony", "dog",
     "spawner-sheep", "spawner-cow", "spawner-pony", "spawner-dog",
 }
+NPC_JOBS = {"waiter"}  # work a player has asked somebody to do, kept apart from their role
 AGE_GROUPS = {"baby", "child", "adult", "elderly"}
 GENDERS = {"boy", "girl"}
 NAME_CLEAN = re.compile(r"[^\w \-'\.]")
@@ -99,6 +100,16 @@ def validate_spawn(command):
         clean_profile(command["profile"])
 
 
+def validate_job(command):
+    if not valid_id(command["npcId"]):
+        raise Refused("npc", "Invalid townsperson identifier.")
+    job = command["job"]
+    if job is not None and (not isinstance(job, str) or job not in NPC_JOBS):
+        raise Refused("npc-job", "Choose a job they know how to do.")
+    if not (command["at"] is None if job is None else coordinate(command["at"])):
+        raise Refused("npc-job", "Show them where they will work.")
+
+
 def get(db, npc_id):
     row = db.execute("SELECT body FROM npcs WHERE id=?", (npc_id,)).fetchone()
     if row is None:
@@ -144,3 +155,17 @@ def remove(db, npc_id):
     existing = get(db, npc_id)
     db.execute("DELETE FROM npcs WHERE id=?", (npc_id,))
     return {npc_id: existing}, {npc_id: None}
+
+
+def employ(db, command):
+    """Gives somebody a job at a place, or ends it. Everything else about them stays as it was."""
+    before = get(db, command["npcId"])
+    if str(before["role"]).startswith("spawner-") or before["role"] in {"sheep", "cow", "pony", "dog"}:
+        raise Refused("npc-job", "Only people can have a job.")
+    after = {key: value for key, value in before.items() if key != "job"}
+    if command["job"] is not None:
+        after["job"] = {"kind": command["job"], "at": list(command["at"])}
+    if after == before:
+        return {}, {}
+    save(db, after)
+    return {before["id"]: before}, {before["id"]: after}

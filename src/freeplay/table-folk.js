@@ -12,6 +12,7 @@ import { TableParty } from './table-party.js';
 import { Talk } from './table-talk.js';
 import { walkPath } from './path-walk.js';
 import { TableWaiter } from './table-waiter.js';
+import { TableStaff } from './table-staff.js';
 import { poseDiner, resetDiner } from './table-props.js';
 
 const TABLE_RANGE = 48; // from the player: nobody tucks in unseen across the moor
@@ -20,7 +21,7 @@ const TREATS = [243, 245]; // a pie or a cake
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class FreeplayTableFolk {
-  constructor(game, random = Math.random) { this.game = game; this.random = random; this.talk = new Talk(random); this.parties = []; this.clock = 0; this.look = 0; this.eaten = 0; this.brought = 0; this.waiter = new TableWaiter(this); }
+  constructor(game, random = Math.random) { this.game = game; this.random = random; this.talk = new Talk(random); this.parties = []; this.clock = 0; this.look = 0; this.eaten = 0; this.brought = 0; this.waiter = new TableWaiter(this); this.staff = new TableStaff(this); }
 
   time() { return this.game.connection.dayClock.total() % 1; }
   // Who may be at a table just now: everybody at mealtimes, otherwise only a waiter's customers.
@@ -45,7 +46,7 @@ export class FreeplayTableFolk {
   // Grown-ups and children. Babies come along in somebody's arms, and riders stay on their ponies.
   // Somebody the player is talking to can still be asked to sit down.
   invited(m, asked = false) {
-    return m.rig && m.pos && !m.dining && !m.bed && !m.animal && !m.spawner && !m.launch && !m.recovery && (asked || !m.talking) && !(m.huffTimer > 0)
+    return m.rig && m.pos && !m.dining && !m.serving && !m.bed && !m.animal && !m.spawner && !m.launch && !m.recovery && (asked || !m.talking) && !(m.huffTimer > 0)
       && m.profile?.ageGroup !== 'baby' && !npcRoleById(m.role)?.mounted && m.rig.legs.length >= 4 && !(m.tableRest > this.clock);
   }
   people() { const g = this.game; return [{ name: g.player.name, x: g.player.pos.x, y: g.player.pos.y, z: g.player.pos.z }, ...(g.peers?.locations?.() || [])]; }
@@ -54,7 +55,7 @@ export class FreeplayTableFolk {
   nearest(party) { const g = this.game, mine = flat(g.player.pos, party); return (g.peers?.locations?.() || []).every(p => flat(p, party) >= mine); }
 
   lookAround(pos) {
-    const found = findTables(this.game.world, pos, TABLE_RANGE, this.parties), kept = [];
+    const found = findTables(this.game.world, pos, TABLE_RANGE, [...this.parties, ...this.staff.sites]), kept = [];
     for (const party of this.parties) {
       // Tables can be joined, cut in two or taken away in the middle of a meal.
       const at = found.findIndex(table => [...party.cells.keys()].some(k => table.cells.has(k)));
@@ -62,30 +63,32 @@ export class FreeplayTableFolk {
       party.set(found.splice(at, 1)[0]); kept.push(party);
     }
     this.parties = kept;
-    for (const table of found) if (table.foods.length) this.parties.push(new TableParty(this, table));
+    for (const table of found) if (table.foods.length || this.staff.covers(table)) this.parties.push(new TableParty(this, table));
   }
 
   // One more villager sets off: the nearest to any table with food and room.
   invite() {
     if (!mealAt(this.time())) return;
     let best = null;
-    const folk = this.game.population.allMembers().filter(m => this.invited(m));
+    const meal = this.staff.meal(), folk = this.game.population.allMembers().filter(m => this.invited(m) && !(m.job && this.staff.siteOf(m)));
     for (const party of this.parties) {
-      if (!party.foods.length) continue;
-      const free = this.free(party);
-      if (free.length) for (const m of folk) { const d = flat(m.pos, party); if (d < COME_RANGE && Math.abs(m.pos.y - party.y) < 12 && (!best || d < best.d)) best = { m, party, free, d }; }
+      // With a waiter at work the table can be bare, but everybody gets one sitting a meal, on a chair.
+      const bare = !party.foods.length;
+      if (bare && !this.staff.covers(party)) continue;
+      const free = this.free(party).filter(place => place.seat || !bare);
+      if (free.length) for (const m of folk) { if (bare && m.fed === meal) continue; const d = flat(m.pos, party); if (d < COME_RANGE && Math.abs(m.pos.y - party.y) < 12 && (!best || d < best.d)) best = { m, party, free, d }; }
     }
     if (!best) return;
-    const { m, party, free } = best, chosen = this.route(m, free);
+    const { m, party, free } = best, chosen = this.route(m, free, this.staff.covers(party) && this.staff.siteAt(party));
     if (!chosen) { m.tableRest = this.clock + 15; return; } // no way there just now
-    this.join(m, party, chosen, 'heading for the food on the table!');
-    if (party.brought < MAX_BROUGHT && party.clear.length && !this.waiter.waiting(party).length && this.random() < BRING_CHANCE) { party.brought++; m.dining.carry = TREATS[Math.floor(this.random() * 2)]; }
+    this.join(m, party, chosen, party.foods.length ? 'heading for the food on the table!' : 'off to the restaurant for a meal');
+    if (party.foods.length && party.brought < MAX_BROUGHT && party.clear.length && !this.waiter.waiting(party).length && this.random() < BRING_CHANCE) { party.brought++; m.dining.carry = TREATS[Math.floor(this.random() * 2)]; }
   }
   free(party) { const taken = new Set(party.guests.values()); return [...party.places.values()].filter(place => !taken.has(place.key) && !this.playerOn(place)); }
   join(m, party, chosen, doing) {
     m.goal = m.path = m.partner = m.routeQueue = null; m.state = 'pause'; m.timer = 1;
     party.guests.set(m, chosen.place.key);
-    m.dining = { party, phase: 'walk', path: chosen.path, left: WALK_LIMIT, act: null, t: 0, carry: null, spot: { ...m.pos }, still: 0 };
+    m.dining = { party, phase: 'walk', path: chosen.path, left: WALK_LIMIT + chosen.path.length / 2, act: null, t: 0, carry: null, spot: { ...m.pos }, still: 0 };
     m.currentActivity = doing;
   }
   // Shows one villager to the nearest table with a free place, even if there is no food on it yet.
@@ -106,8 +109,12 @@ export class FreeplayTableFolk {
     }
     return false;
   }
-  route(m, free) {
+  route(m, free, site = null) {
     const places = free.sort((a, b) => b.seat - a.seat || flat(a, m.pos) - flat(b, m.pos)).slice(0, 2);
+    if (site && Math.abs(m.pos.y - site.at[1]) >= 3) { // up or down the stairs to a restaurant
+      for (const place of places) { const path = this.staff.wayIn(site, m.pos, place.ways[0]); if (path) return { place, path }; }
+      return null;
+    }
     for (const place of places) for (const way of place.ways.slice().sort((a, b) => flat(a, m.pos) - flat(b, m.pos))) {
       const path = findVoxelPath(this.game.world, m.pos, way, { allowDoors: true, maxNodes: 900 }), end = path?.at(-1);
       if (end && flat(end, way) < .1) return { place, path };
@@ -124,13 +131,13 @@ export class FreeplayTableFolk {
     this.clock += dt;
     if (this.news && (this.news.left -= dt) <= 0) { this.game.ui.message(this.news.text); this.news = null; }
     if ((this.look -= dt) <= 0) { this.look = LOOK; if (!this.game.applying) { this.lookAround(pos); this.noticeFood(pos); } this.invite(); }
-    this.waiter.update(dt);
+    this.waiter.update(dt); this.staff.update(dt, pos);
     for (const party of [...this.parties]) {
       if (this.mealOver(party)) continue;
       for (const [m, key] of [...party.guests]) {
         const place = party.places.get(key);
         if (!m.rig || m.launch) this.leave(m, { rest: 8, stand: false });
-        else if (!place || m.dining.phase === 'walk' && !party.foods.length && !this.waiter.orders.has(m)) this.leave(m, { rest: 2 });
+        else if (!place || m.dining.phase === 'walk' && !party.foods.length && !this.waiter.orders.has(m) && !this.staff.covers(party)) this.leave(m, { rest: 2 });
         else if (place.seat && this.playerOn(place)) { if (m.dining.phase === 'there') party.say(m, this.talk.say('swap', {}), 'smile'); this.leave(m, { rest: 1 }); }
       }
       party.update(dt);
@@ -140,7 +147,7 @@ export class FreeplayTableFolk {
   // True while the table is looking after this villager, so nothing else should move them.
   step(m, dt) {
     const d = m.dining;
-    if (!d) return false;
+    if (!d) return this.staff.step(m, dt);
     // A monster, a trap, hurt feelings or a player's request all come before food.
     if (m.recovery > 0 || m.huffTimer > 0 || m.goal) { this.leave(m, { rest: 15 }); return false; }
     const place = d.party.places.get(d.party.guests.get(m));
@@ -210,7 +217,7 @@ export class FreeplayTableFolk {
     const d = m.dining;
     if (!d) return;
     const place = d.party.places.get(d.party.guests.get(m));
-    d.party.guests.delete(m); d.party.top.clearMug(m); m.dining = null; m.served = null; m.servedUntil = 0; m.tableRest = this.clock + rest; m.socialCool = 6;
+    d.party.guests.delete(m); d.party.top.clearMug(m); d.party.top.clearDish(m); m.dining = null; m.served = null; m.servedUntil = 0; m.tableRest = this.clock + rest; m.socialCool = 6;
     if (d.party.speaker === m) d.party.speaker = null;
     resetDiner(m.rig);
     if (stand && d.phase === 'there') {
@@ -228,11 +235,11 @@ export class FreeplayTableFolk {
   end(party) { for (const m of [...party.guests.keys()]) this.leave(m, { rest: 1 }); party.dispose(); }
 
   // After the ordinary walking pose, so sitting and holding things win.
-  pose(m) { const d = m.dining; if (d) poseDiner(m.rig, { seat: d.phase === 'there' && d.party.places.get(d.party.guests.get(m))?.seat, act: d.phase === 'there' ? d.act : null, t: d.t, carry: d.carry }); }
+  pose(m) { const d = m.dining; this.staff.pose(m); if (d) poseDiner(m.rig, { seat: d.phase === 'there' && d.party.places.get(d.party.guests.get(m))?.seat, act: d.phase === 'there' ? d.act || (this.staff.dishes.has(m) ? 'eat' : null) : null, t: d.t, carry: d.carry }); }
 
   stats() {
-    return { orders: [...this.waiter.orders].map(([m, o]) => ({ name: m.name, food: o.food })), eaten: this.eaten, brought: this.brought, tables: this.parties.map(p => ({ foods: p.foods.length, places: p.places.size, mugs: p.top.mugs.size, round: p.round?.kind || null, said: p.said || null,
+    return { staff: this.staff.stats(), orders: [...this.waiter.orders].map(([m, o]) => ({ name: m.name, food: o.food })), eaten: this.eaten, brought: this.brought, tables: this.parties.map(p => ({ foods: p.foods.length, places: p.places.size, mugs: p.top.mugs.size, round: p.round?.kind || null, said: p.said || null,
       guests: [...p.guests].map(([m, key]) => ({ name: m.name, at: key, phase: m.dining.phase, act: m.dining.act, carry: m.dining.carry, x: m.pos.x, y: m.pos.y, z: m.pos.z })) })) };
   }
-  clear() { for (const party of this.parties) this.end(party); this.parties = []; this.waiter.orders.clear(); }
+  clear() { for (const party of this.parties) this.end(party); this.parties = []; this.waiter.orders.clear(); this.staff.clear(); }
 }

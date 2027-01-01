@@ -14,8 +14,10 @@ function button(parent, text, action, className = '') {
 function quickPromptsFor(member, waiter) {
   const prompts = [];
   if (member.mood !== 'grumpy' && member.profile?.ageGroup !== 'baby') {
+    if (member.job) prompts.push('You can stop being a waiter now. Thank you!');
+    else if (waiter?.folk.staff.nearestTable(member.pos)) prompts.push('Will you be a waiter, please?');
     if (waiter?.orders.has(member)) prompts.push('Would you like anything else?');
-    else if (waiter?.sense(member).near) prompts.push("Hello, I'm your waiter! What would you like today?");
+    else if (!member.serving && waiter?.sense(member).near) prompts.push("Hello, I'm your waiter! What would you like today?");
   }
   if (member.mood === 'grumpy') {
     prompts.push("I'm really sorry! Can we be friends again?");
@@ -37,7 +39,7 @@ export function renderTalkPanel(parent, game, member) {
   }
   const spec = npcRoleById(member.role);
   const npcName = member.name || spec?.name || 'Villager';
-  const roleLabel = spec?.name || member.role || 'Villager';
+  const roleLabel = member.job ? 'Waiter' : spec?.name || member.role || 'Villager';
   if (game.npcChat.activeMember && game.npcChat.activeMember !== member) {
     game.npcChat.activeMember.talking = false;
   }

@@ -114,6 +114,7 @@ await import('./verify-freeplay-glass.mjs');
 await import('./verify-freeplay-signs.mjs');
 await import('./verify-freeplay-table.mjs');
 await import('./verify-freeplay-table-folk.mjs');
+await import('./verify-freeplay-staff.mjs');
 await import('./verify-freeplay-bedtime.mjs');
 await import('./verify-freeplay-look.mjs');
 await import('./verify-crowd-batch.mjs');

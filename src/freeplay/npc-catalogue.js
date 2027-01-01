@@ -129,5 +129,6 @@ export function validNpc(value) {
     && Array.isArray(value.home) && value.home.length === 3
     && value.home.every(n => Number.isSafeInteger(n))
     && value.home[1] >= 1 && value.home[1] <= 63
+    && (value.job == null || typeof value.job.kind === 'string' && Array.isArray(value.job.at) && value.job.at.length === 3 && value.job.at.every(Number.isSafeInteger))
     && validNpcProfile(value.profile);
 }
