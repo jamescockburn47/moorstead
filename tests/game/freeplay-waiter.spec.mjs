@@ -25,6 +25,7 @@ test('a villager orders from the waiter, sits down to wait and says thank you', 
     await send('edit', { edits });
   }
   await send('edit', { edits: [[X, y, Z, TABLE], [X + 1, y, Z, TABLE], [X, y, Z + 1, CHAIR], [X + 1, y, Z - 1, CHAIR]] });
+  await send('edit', { edits: [[X - 1, y, Z - 2, 240]] }); await send('sign', { pos: [X - 1, y, Z - 2], text: 'Le Gourmet' });
   await send('npc-spawn', { role: 'baker', name: 'Ada Raw', pos: [X - 3, y, Z + 2], profile: { ageGroup: 'adult', age: 30, gender: 'girl', clothesSeed: 5, personality: 'friendly' } });
   await view(page, X + 3.4, y + 1.6, Z + 3.4, .78, -.42);
 
@@ -36,8 +37,12 @@ test('a villager orders from the waiter, sits down to wait and says thank you', 
   await page.locator('.fp-chat-form button[type=submit]').click();
   const answer = page.locator('.fp-chat-log .fp-chat-npc').last();
   await expect(answer).toContainText(/pie|bread|cake|apples/);
+  await expect(answer).toContainText('Le Gourmet');
   const [order] = (await state(page)).tableFolk.orders;
   expect((await answer.textContent()).toLowerCase()).toContain(Object.keys(FOODS).find(name => FOODS[name] === order.food));
+  await page.locator('.fp-chat-form input').fill('What is this restaurant called?');
+  await page.locator('.fp-chat-form button[type=submit]').click();
+  await expect(page.locator('.fp-chat-log .fp-chat-npc')).toHaveCount(2); await expect(answer).toContainText('Le Gourmet');
   await shot('order');
   await page.keyboard.press('Escape');
 

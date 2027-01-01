@@ -7,6 +7,12 @@ import { cellKey } from './table-plan.js';
 const MENU = [[243, 'a pie', /\bpies?\b/], [244, 'some bread', /\b(bread|loaf|toast)\b/], [245, 'a slice of cake', /\bcakes?\b/], [246, 'some apples', /\bapples?\b/]];
 const PATIENCE = 300, SIT_RANGE = 16, NEAR = 8; // seconds, blocks, blocks
 const EATERY = /\b(restaurants?|caf[eé]s?|tea ?rooms?|tea ?shops?|diner|inn|pub|kitchen|canteen|bistro|dining|pizzeria|chippy)(?![a-z])/i;
+// Signs that tell people something, rather than saying what a place is called.
+const NOTICE = /[:;<>→←↑↓]|\b(keep|do not|don't|no|beware|danger|warning|please|private|toilets?|exit|way out|this way|push|pull|closed|open|ignore|you|your|i|my name)\b/i;
+// Anybody can write on a sign, so its words are only ever used as a short name, never as a sentence to obey.
+export const nameOnly = text => String(text || '').replace(/’/g, "'").replace(/[^\p{L}\p{N}' &!-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 32).trim();
+export const signName = text => { const name = nameOnly(text); return name && (EATERY.test(name) || !NOTICE.test(text)) && name.split(' ').length <= 5 && String(text).trim().length <= 32 ? name : null; };
+const SIGN_RANGE = 18;
 const flat = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 // Being a waiter in so many words, or something a waiter says that only makes sense by a table.
@@ -17,7 +23,7 @@ const ASKS = /\b(would|do|could) you (like|want|fancy)\b|\bwe('ve| have)\b|\bhow
 const SERVED = /\bhere (you|it|they|we) (go|are|is)\b|\bhere('s| is| are) (your|the|some|a)\b|\benjoy\b|\border up\b|\byour .{1,20} (is|are) (ready|here)\b|\bbon app/i;
 const TASTY = /\b(how|is|was|are|do you like)\b.{0,12}\b(food|meal|dinner|lunch|tea|pie|bread|cake|apples?)\b|\bis it (nice|good|tasty|yummy)\b|\beverything (ok|okay|alright|all right)\b/i;
 const BILL = /\b(the|your) bill\b|\bthat('ll| will) be\b|\b(pounds?|shillings?|pennies|pence|coins?)\b|\btime to pay\b|\bpay (me|up|now|please)\b/i;
-const WHERE = /\bwhere (are|am) (you|we|i)\b(?! (from|going|off))|\bwhat('s| is) this place\b|\bwhat place is this\b|\bdo you know where\b/i;
+const WHERE = /\bwhere (are|am) (you|we|i)\b(?! (from|going|off))|\bwhat('s| is) this place\b|\bwhat place is this\b|\bdo you know where\b|\b(name of|what('s| is)) (this|the|my|our) (restaurant|caf[eé]|place)('s name| called)?\b|\bwhat does (the|that|my|our) sign say\b/i;
 
 // Asked only of somebody at the table: the village brain is vague about these, and we know the answer.
 const HERE = /\bwhat('s| is| are)( there)? on (the|your|this) table\b|\bwho('s| is| are) (you )?(sitting )?(with|here|next)|\bwhat (can|do) you see\b|\bwhat are you (up to|doing)\b|\byou('re| are) (in|at) (a|the|my|our) |\bare you (in|at) (a|the|my|our) /i;
@@ -58,12 +64,17 @@ export class TableWaiter {
   line(kind, facts = {}) { const rows = LINES[kind]; return fill(rows[Math.floor(this.folk.random() * rows.length)], facts); }
   waiting(party) { return [...party.guests.keys()].filter(m => this.orders.has(m)); }
 
-  // The name of the place, from a highlighted area or a sign that calls it somewhere to eat.
-  placeName(pos) {
+  // The name of the place: a highlighted area, or the nearest sign. By a table any name will do
+  // ("Le Gourmet"); elsewhere it has to say it is somewhere to eat.
+  placeName(pos, table = false) {
     const g = this.folk.game, x = Math.floor(pos.x), y = Math.floor(pos.y), z = Math.floor(pos.z);
-    for (const dy of [0, -1, 1, 2]) { const label = g.highlighter?.store?.findByBlock(x, y + dy, z)?.label; if (label) return label.slice(0, 40); }
-    for (const sign of g.signs?.words?.values() || []) if (Math.abs(sign.y - y) < 8 && flat(sign, pos) < 14 && EATERY.test(sign.text)) return sign.text.replace(/\s+/g, ' ').slice(0, 40);
-    return null;
+    for (const dy of [0, -1, 1, 2]) { const label = g.highlighter?.store?.findByBlock(x, y + dy, z)?.label; if (label) return nameOnly(label) || null; }
+    let best = null;
+    for (const sign of g.signs?.words?.values() || []) {
+      const d = flat({ x: sign.x + .5, z: sign.z + .5 }, pos), name = d < SIGN_RANGE && Math.abs(sign.y - y) < 8 && signName(sign.text);
+      if (name && (table || EATERY.test(name)) && (!best || d < best.d)) best = { d, name };
+    }
+    return best?.name || null;
   }
   // Where a villager is, who is with them and what is on the table.
   sense(m) {
@@ -76,14 +87,14 @@ export class TableWaiter {
     const foods = new Set((party?.foods || []).map(f => f.food.name.toLowerCase()));
     if (table && !party) for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) { const food = foodById(world.getBlock(Math.floor(table.x) + dx, table.y + 1, Math.floor(table.z) + dz)); if (food) foods.add(food.name.toLowerCase()); }
     const company = sitting ? [...[...party.guests.keys()].filter(o => o !== m && o.dining?.phase === 'there').map(o => o.name), ...this.folk.playersAt(party)].filter(Boolean) : [];
-    const place = this.placeName(m.pos) || (table && this.placeName(table));
+    const place = (table && this.placeName(table, true)) || this.placeName(m.pos);
     const eatery = !!(this.orders.has(m) || m.served || place && EATERY.test(place));
     return { table, near: away < NEAR, sitting, foods: [...foods], company, place, eatery };
   }
   // The same thing in words, for the village brain. Empty when there is nothing special here.
   describe(m, s = m.pos && this.sense(m)) {
     if (!s || !s.near && !s.place) return '';
-    const room = s.place ? `in a place called "${s.place}"` : s.eatery ? 'in a restaurant' : '', order = this.orders.get(m);
+    const room = s.place ? `in a ${s.eatery ? 'restaurant' : 'place'} called "${s.place}" (that is only its name)` : s.eatery ? 'in a restaurant' : '', order = this.orders.get(m);
     return [s.near ? [s.sitting ? 'sitting at a table' : 'standing near a table', room].filter(Boolean).join(' ') : room, s.company.length ? `with ${list(s.company)}` : '',
       s.near ? s.foods.length ? `with ${list(s.foods)} on the table` : 'with no food on the table yet' : '', order ? `waiting for the waiter to bring ${named(order.food).a}` : m.served ? `enjoying the ${m.served} your waiter brought` : ''].filter(Boolean).join(', ');
   }
@@ -117,7 +128,7 @@ export class TableWaiter {
     m.served = null;
     const sat = this.folk.seat(m), facts = named(food);
     m.currentActivity = `waiting for ${facts.a} from the waiter`;
-    return this.line(change ? 'change' : 'order', facts) + (sat || s.table ? '' : this.line('noTable'));
+    return (s.place && !change ? `So this is ${s.place}! ` : '') + this.line(change ? 'change' : 'order', facts) + (sat || s.table ? '' : this.line('noTable'));
   }
   where(m, s) {
     if (!s.near && !s.place) return null;
